@@ -243,18 +243,11 @@ function renderDrawing(
         : centeredY) +
       placement.y * pixelsPerMillimetre,
     projected = raw.map(([x, y, z]) => [originX + x * scale, originY + y * scale, z]),
-    depth = new Float32Array(width * height).fill(-Infinity),
-    occlusion = { owners: new Uint32Array(width * height), faces: [null] },
-    paint = rendering !== 'linework' ? new ImageData(width, height) : null,
     sun = unit([-0.4, 1, 0.65]),
     cutLines = [];
-  const outline =
-    pens.silhouette || pens.componentOutlines
-      ? {
-          depth: new Float32Array(width * height).fill(-Infinity),
-          owner: new Uint16Array(width * height)
-        }
-      : null;
+  const { depth, occlusion, pixels, outline, kernel } = createDrawingRaster(width, height, {
+    occlusion: true, paint: rendering !== 'linework', outline: pens.silhouette || pens.componentOutlines
+  });
   const clips = modelClips.map(({ x, y, z, level }) => ({
     x: x / scale, y: y / scale, z, level: level + (x * originX + y * originY) / scale
   }));
@@ -283,18 +276,19 @@ function renderDrawing(
     const polygon = trimDrawingFace(triangle, clips);
     if (polygon.length < 3) continue;
     if (!face.glazing || !seeThrough) {
-      const color = paint && drawingFaceColor(face, sun, rendering === 'flat');
+      const color = pixels && drawingFaceColor(face, sun, rendering === 'flat');
       const body = face.body || (pens.silhouette ? 1 : 0);
       rasterDrawingPolygon(
         depth,
         width,
         height,
         optics ? polygon.map(optics.project) : polygon,
-        paint?.data,
+        pixels,
         color,
         body ? outline : null,
         body,
-        occlusion
+        occlusion,
+        kernel
       );
     }
     for (const plane of clips) {
@@ -468,12 +462,12 @@ function renderDrawing(
       groundLine = 'M' + coordinate([left, originY]) + 'L' + coordinate([right, originY]);
   }
   let wash = '';
-  if (paint) {
+  if (pixels) {
     const image = document.createElement('canvas');
     image.width = width;
     image.height = height;
     const ctx = image.getContext('2d');
-    ctx.putImageData(paint, 0, 0);
+    ctx.putImageData(new ImageData(pixels, width, height), 0, 0);
     wash = image.toDataURL('image/png');
   }
   function joinPaths({ ink, texture, silhouetteInk, componentInk, section }) {
@@ -501,11 +495,11 @@ function renderDrawing(
     originY,
     midX,
     midY,
-    depth,
+    depth: kernel ? depth.slice() : depth,
     optics,
     perspectiveCameraFallback,
     wash,
-    exportFills: paint
+    exportFills: pixels
       ? () => drawingExportFills(geometry, projected, seeThrough, clips, sheetEdges, width, height, sun, rendering === 'flat', optics)
       : null,
     width,

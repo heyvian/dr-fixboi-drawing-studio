@@ -1,0 +1,249 @@
+name: Verify Drawing Studio desktop apps
+
+on:
+  push:
+    branches: [main, 'desktop/**']
+    tags: ['desktop-preview-v*']
+    paths-ignore:
+      - '**/*.md'
+      - '.github/workflows/pages.yml'
+      - '.github/scripts/public-downloads.mjs'
+      - 'src/js/desktop-downloads.js'
+      - 'tools/Poly-Nation-SVG-to-Layers.jsx'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright-core install --with-deps chromium
+      - run: npm run build:web
+      - name: Test the web app and create the round-trip project
+        shell: bash
+        run: |
+          node tests/serve.js &
+          trap 'kill "$!" 2>/dev/null || true' EXIT
+          for wait in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:8080/ -o /dev/null; then break; fi
+            sleep 1
+          done
+          export APP_URL=http://127.0.0.1:8080/
+          export BROWSER_EXECUTABLE="$(node -e 'process.stdout.write(require("playwright-core").chromium.executablePath())')"
+          npm test
+          node --test tests/feedback-worker.test.mjs
+          STUDIO_PROJECT_OUT=web.fixboi node tests/desktop-parity.cjs
+          node tests/rhino-link.test.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-project
+          path: web.fixboi
+
+  rhino-plugin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet build rhino-live/DrawingStudioRhinoLive.csproj -c Release --nologo
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rhino-live-plugin
+          path: rhino-live/bin/Release/net7.0/DrawingStudioRhinoLive.rhp
+
+  windows:
+    needs: web
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: jurplel/install-qt-action@v4
+        with:
+          no-qt-binaries: true
+          setup-python: false
+          tools: 'tools_ifw,qt.tools.ifw.47'
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-project
+      - run: npm ci --no-audit --no-fund
+      - run: python -m pip install -r desktop/requirements.txt
+      - name: Build installer and update repository
+        env:
+          STUDIO_UPDATE_URL: https://heyvian.github.io/dr-fixboi-drawing-studio/updates/windows-x64
+          STUDIO_FEEDBACK_URL: ${{ vars.STUDIO_FEEDBACK_URL }}
+        run: python desktop/build.py --ifw-bin (Get-Command binarycreator).Source.Replace('binarycreator.exe', '')
+      - name: Archive the Windows installer
+        run: |
+          $installer = @(Get-ChildItem 'desktop/dist/*-Installer.exe')
+          if ($installer.Count -ne 1) { throw "Expected one Windows installer." }
+          Copy-Item $installer[0].FullName DrawingStudio-Setup-Windows-x64.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer-candidate
+          path: DrawingStudio-Setup-Windows-x64.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-update-repository
+          path: desktop/dist/updates/
+          if-no-files-found: error
+      - name: Install, test, and benchmark on Windows
+        run: python desktop/install_test.py --root "$env:RUNNER_TEMP/studio-test" -- --project-in web.fixboi --project-out windows.fixboi --bench-out windows-benchmark.json
+      - name: Verify an installed Windows update
+        run: |
+          npm version patch --no-git-tag-version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python desktop/build.py --repository-only --ifw-bin (Get-Command binarycreator).Source.Replace('binarycreator.exe', '')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python desktop/update_test.py --root "$env:RUNNER_TEMP/studio-test" --project windows.fixboi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-project
+          path: windows.fixboi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-verification
+          path: windows-benchmark.json
+
+  macos:
+    needs: web
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: jurplel/install-qt-action@v4
+        with:
+          no-qt-binaries: true
+          setup-python: false
+          tools: 'tools_ifw,qt.tools.ifw.47'
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-project
+      - run: npm ci --no-audit --no-fund
+      - run: python -m pip install -r desktop/requirements.txt
+      - name: Build installer and update repository
+        env:
+          STUDIO_FEEDBACK_URL: ${{ vars.STUDIO_FEEDBACK_URL }}
+        run: |
+          case "$(uname -m)" in
+            arm64) target=arm64 ;;
+            x86_64) target=x64 ;;
+            *) echo "Unsupported macOS architecture" >&2; exit 1 ;;
+          esac
+          python desktop/build.py --ifw-bin "$(dirname "$(command -v binarycreator)")" \
+            --update-url "https://heyvian.github.io/dr-fixboi-drawing-studio/updates/macos-$target"
+      - name: Archive installer bundle
+        run: |
+          case "$(uname -m)" in
+            arm64) target=arm64 ;;
+            x86_64) target=x64 ;;
+            *) echo "Unsupported macOS architecture" >&2; exit 1 ;;
+          esac
+          ditto -c -k --keepParent "$(find desktop/dist -maxdepth 1 -name '*-Installer.app' -print -quit)" \
+            "DrawingStudio-Setup-macOS-$target.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-installer-candidate
+          path: DrawingStudio-Setup-macOS-*.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-update-repository
+          path: desktop/dist/updates/
+          if-no-files-found: error
+      - name: Install, test, and benchmark on macOS
+        run: python desktop/install_test.py --root "$RUNNER_TEMP/studio-test" -- --project-in web.fixboi --project-out macos-native.fixboi --bench-out macos-benchmark.json
+      - name: Verify an installed macOS update
+        run: |
+          npm version patch --no-git-tag-version
+          python desktop/build.py --repository-only --ifw-bin "$(dirname "$(command -v binarycreator)")"
+          python desktop/update_test.py --root "$RUNNER_TEMP/studio-test" --project macos-native.fixboi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-verification
+          path: macos-benchmark.json
+
+  macos-round-trip:
+    needs: [windows, macos]
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-project
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-installer-candidate
+          path: mac-setup
+      - run: npm ci --no-audit --no-fund
+      - name: Reopen the Windows project on macOS
+        run: |
+          ditto -x -k mac-setup/DrawingStudio-Setup-macOS-*.zip desktop/dist
+          python desktop/install_test.py --root "$RUNNER_TEMP/studio-roundtrip" -- --project-in windows.fixboi --project-out macos.fixboi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-project
+          path: macos.fixboi
+
+  round-trip:
+    needs: macos-round-trip
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-project
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright-core install --with-deps chromium
+      - run: npm run build:web
+      - name: Reopen the project on the web
+        run: |
+          node tests/serve.js &
+          trap 'kill "$!" 2>/dev/null || true' EXIT
+          for wait in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:8080/ -o /dev/null; then break; fi
+            sleep 1
+          done
+          STUDIO_PROJECT_IN=macos.fixboi node tests/desktop-parity.cjs

@@ -3,6 +3,11 @@ name: Deploy GitHub Pages
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'desktop/**'
+      - 'rhino-live/**'
+      - '.github/workflows/desktop.yml'
   workflow_run:
     workflows: ['Verify Drawing Studio desktop apps']
     types: [completed]
@@ -20,7 +25,10 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name != 'workflow_run' || (github.event.workflow_run.head_repository.full_name == github.repository && startsWith(github.event.workflow_run.head_branch, 'desktop-preview-v'))
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow_run.head_branch == 'main' || startsWith(github.event.workflow_run.head_branch, 'desktop-preview-v')))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -34,12 +42,9 @@ jobs:
       - name: Assemble static site
         env:
           PAGES_URL: ${{ steps.pages.outputs.base_url }}
+          STUDIO_FEEDBACK_URL: ${{ vars.STUDIO_FEEDBACK_URL }}
         run: |
-          mkdir -p _site/vendor/rhino3dm
-          cp index.html site.webmanifest _site/
-          cp -R src tools _site/
-          cp node_modules/rhino3dm/{rhino3dm.module.min.js,rhino3dm.wasm} _site/vendor/rhino3dm/
-          cp node_modules/rhino3dm/README.md _site/vendor/rhino3dm/
+          npm run build:web
           node -e 'const fs = require("node:fs"); const file = "_site/index.html"; const base = process.env.PAGES_URL; if (base) fs.writeFileSync(file, fs.readFileSync(file, "utf8").replaceAll("https://heyvian.github.io/dr-fixboi-drawing-studio/", base.replace(/\/$/, "") + "/"));'
       - name: Stage public downloads
         env:

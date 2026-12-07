@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
 const repo = process.env.GITHUB_REPOSITORY;
@@ -16,6 +16,8 @@ const windowsFile = 'DrawingStudio-Setup-Windows-x64.exe';
 const macFile = /^DrawingStudio-Setup-macOS-(?:arm64|x64)\.zip$/;
 const rhinoFile = 'DrawingStudioRhinoLive.rhp';
 const installerJobs = ['windows', 'macos', 'macos-round-trip', 'round-trip'];
+const installerArtifacts = ['windows-installer-candidate', 'macos-installer-candidate'];
+const updateArtifacts = ['windows-update-repository', 'macos-update-repository'];
 const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
 const api = (route) => JSON.parse(gh('api', `repos/${repo}/${route}`));
 const versionOrder = new Intl.Collator('en', { numeric: true });
@@ -27,22 +29,56 @@ async function sha256(file) {
   return hash.digest('hex');
 }
 
-async function artifact(run, artifactName, nameMatches, dir) {
+async function downloadArtifact(run, name, stage) {
   const staging = await mkdtemp(join(tmpdir(), 'studio-download-'));
   try {
-    gh('run', 'download', String(run.id), '--repo', repo, '--name', artifactName, '--dir', staging);
-    const files = (await readdir(staging)).filter(nameMatches);
-    if (files.length !== 1) throw Error(`Expected one package in ${artifactName} for ${run.head_branch}.`);
-    const [name] = files;
-    const source = join(staging, name);
-    const file = await stat(source);
-    if (!file.isFile() || !file.size) throw Error(`Invalid ${name}.`);
-    const checksum = await sha256(source);
-    await copyFile(source, join(downloadDir, dir, name));
-    return { name, size: file.size, sha256: checksum, browser_download_url: `downloads/${dir}/${name}` };
+    gh('run', 'download', String(run.id), '--repo', repo, '--name', name, '--dir', staging);
+    return await stage(staging);
   } finally {
     await rm(staging, { recursive: true, force: true });
   }
+}
+
+async function copyPublicFile(source, publicPath) {
+  const file = await stat(source);
+  if (!file.isFile() || !file.size) throw Error(`Invalid ${publicPath}.`);
+  const target = join(site, publicPath);
+  await mkdir(dirname(target), { recursive: true });
+  await copyFile(source, target);
+  return { size: file.size, sha256: await sha256(target) };
+}
+
+function installerAsset(run, artifactName, nameMatches, dir) {
+  return downloadArtifact(run, artifactName, async (staging) => {
+    const files = (await readdir(staging)).filter(nameMatches);
+    if (files.length !== 1) throw Error(`Expected one package in ${artifactName} for ${run.head_branch}.`);
+    const [name] = files;
+    const url = `downloads/${dir}/${name}`;
+    return { name, ...await copyPublicFile(join(staging, name), url), browser_download_url: url };
+  });
+}
+
+function validUpdatePath(path) {
+  return /^updates\/(?:windows-x64|macos-(?:arm64|x64))\//.test(path)
+    && path.split('/').every((part) => /^[A-Za-z0-9._ -]+$/.test(part) && part !== '.' && part !== '..');
+}
+
+function updateRepository(run, artifactName, platform) {
+  return downloadArtifact(run, artifactName, async (staging) => {
+    const entries = await readdir(staging, { recursive: true, withFileTypes: true });
+    const files = [];
+    for (const entry of entries) {
+      if (entry.isDirectory()) continue;
+      const source = join(entry.parentPath, entry.name);
+      const path = `updates/${platform}/${relative(staging, source)}`;
+      if (!entry.isFile() || !validUpdatePath(path)) throw Error(`Invalid update repository file ${path}.`);
+      files.push({ path, ...await copyPublicFile(source, path) });
+    }
+    if (!files.some(({ path }) => path === `updates/${platform}/Updates.xml`)
+      || !files.some(({ path }) => path.endsWith('.7z')))
+      throw Error(`The ${platform} update repository is incomplete.`);
+    return files;
+  });
 }
 
 async function previousDownloads() {
@@ -52,40 +88,66 @@ async function previousDownloads() {
   return await response.json();
 }
 
+async function preserveFile(path, { size, sha256: checksum }) {
+  if (!/^[a-f0-9]{64}$/.test(checksum)) throw Error(`Invalid checksum for ${path}.`);
+  const response = await fetch(new URL(path, pages), { signal: AbortSignal.timeout(180_000) });
+  if (!response.ok) throw Error(`Could not preserve ${path} (${response.status}).`);
+  const file = join(site, path);
+  await mkdir(dirname(file), { recursive: true });
+  await pipeline(response.body, createWriteStream(file));
+  if ((await stat(file)).size !== size || await sha256(file) !== checksum)
+    throw Error(`The published ${path} did not match its checksum.`);
+}
+
 async function carryForward(release) {
-  await mkdir(join(downloadDir, release.tag_name), { recursive: true });
   for (const asset of release.assets) {
     const expected = `downloads/${release.tag_name}/${asset.name}`;
-    if (asset.browser_download_url !== expected || !/^[a-f0-9]{64}$/.test(asset.sha256))
-      throw Error('Invalid package metadata in the published manifest.');
-    const response = await fetch(new URL(expected, pages), { signal: AbortSignal.timeout(180_000) });
-    if (!response.ok) throw Error(`Could not preserve ${asset.name} (${response.status}).`);
-    const file = join(site, expected);
-    await pipeline(response.body, createWriteStream(file));
-    if ((await stat(file)).size !== asset.size || await sha256(file) !== asset.sha256)
-      throw Error(`The published ${asset.name} did not match its checksum.`);
+    if (asset.browser_download_url !== expected) throw Error('Invalid package path in the published manifest.');
+    await preserveFile(expected, asset);
+  }
+  for (const file of release.update_files ?? []) {
+    if (!validUpdatePath(file.path)) throw Error('Invalid update path in the published manifest.');
+    await preserveFile(file.path, file);
   }
   return release;
+}
+
+function releaseVersion(run) {
+  if (run.head_branch !== 'main') return run.head_branch.slice('desktop-preview-v'.length);
+  const source = api(`contents/package.json?ref=${run.head_sha}`);
+  const { version } = JSON.parse(Buffer.from(source.content, 'base64').toString('utf8'));
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error('Invalid Drawing Studio release version.');
+  return version;
 }
 
 function findSources() {
   const { workflow_runs: runs } = api('actions/workflows/desktop.yml/runs?per_page=30');
   const tags = new Map(api('git/matching-refs/tags/desktop-preview-v').map(({ ref, object }) => [ref, object]));
   let desktop, rhino;
-  for (const run of runs.filter((item) => item.head_repository?.full_name === repo && previewTag.test(item.head_branch))
-    .sort((a, b) => compareVersions(b.head_branch, a.head_branch))) {
-    const object = tags.get(`refs/tags/${run.head_branch}`);
-    if (!object) continue;
-    const commit = object.type === 'tag' ? api(`git/tags/${object.sha}`).object : object;
-    if (commit.type !== 'commit' || commit.sha !== run.head_sha) continue;
+  for (const run of runs) {
+    if (run.head_repository?.full_name !== repo) continue;
+    const main = run.head_branch === 'main' && ['push', 'workflow_dispatch'].includes(run.event);
+    if (!main) {
+      if (!previewTag.test(run.head_branch)) continue;
+      const object = tags.get(`refs/tags/${run.head_branch}`);
+      if (!object) continue;
+      const commit = object.type === 'tag' ? api(`git/tags/${object.sha}`).object : object;
+      if (commit.type !== 'commit' || commit.sha !== run.head_sha) continue;
+    }
     const { jobs } = api(`actions/runs/${run.id}/jobs?per_page=50`);
     const passed = (name) => jobs.some((job) => job.name === name && job.conclusion === 'success');
     if (!passed('rhino-plugin') && !installerJobs.every(passed)) continue;
     const { artifacts } = api(`actions/runs/${run.id}/artifacts?per_page=30`);
     const available = (name) => artifacts.some((item) => item.name === name && !item.expired);
-    if (!rhino && passed('rhino-plugin') && available('rhino-live-plugin')) rhino = run;
-    if (!desktop && run.status === 'completed' && installerJobs.every(passed)
-      && ['windows-installer-candidate', 'macos-installer-candidate'].every(available)) desktop = run;
+    const hasRhino = !rhino && passed('rhino-plugin') && available('rhino-live-plugin');
+    const hasUpdates = updateArtifacts.every(available);
+    const hasInstallers = !desktop && run.status === 'completed' && installerJobs.every(passed)
+      && installerArtifacts.every(available) && (!main || hasUpdates);
+    if (hasRhino || hasInstallers) {
+      const version = releaseVersion(run);
+      if (hasRhino) rhino = { ...run, version };
+      if (hasInstallers) desktop = { ...run, version, hasUpdates };
+    }
     if (desktop && rhino) break;
   }
   return { desktop, rhino };
@@ -95,21 +157,29 @@ const { desktop, rhino } = findSources();
 const existing = await previousDownloads();
 const releases = [];
 for (const [run, type, files] of [
-  [desktop, previewTag, [['windows-installer-candidate', (name) => name === windowsFile], ['macos-installer-candidate', (name) => macFile.test(name)]]],
+  [desktop, previewTag, [[installerArtifacts[0], (name) => name === windowsFile], [installerArtifacts[1], (name) => macFile.test(name)]]],
   [rhino, rhinoTag, [['rhino-live-plugin', (name) => name === rhinoFile]]]
 ]) {
   const previous = existing.find((release) => type.test(release.tag_name) && release.assets.length === files.length
     && files.every(([, accepts]) => release.assets.some((asset) => accepts(asset.name))));
-  if (previous && (!run || compareVersions(previous.tag_name, run.head_branch) > 0)) {
+  if (previous && (!run || compareVersions(previous.tag_name, run.version) > 0
+    || (previous.update_files?.length && !run.hasUpdates))) {
     releases.push(await carryForward(previous));
     continue;
   }
   if (!run) continue;
-  const tag = type === previewTag ? run.head_branch : run.head_branch.replace(/^desktop-preview-/, 'rhino-live-preview-');
-  await mkdir(join(downloadDir, tag), { recursive: true });
+  const tag = (type === previewTag ? 'desktop-preview-v' : 'rhino-live-preview-v') + run.version;
   const assets = [];
-  for (const [artifactName, accepts] of files) assets.push(await artifact(run, artifactName, accepts, tag));
-  releases.push({ tag_name: tag, prerelease: true, assets });
+  for (const [artifactName, accepts] of files) assets.push(await installerAsset(run, artifactName, accepts, tag));
+  const release = { tag_name: tag, prerelease: true, assets };
+  if (run.hasUpdates) {
+    const macPlatform = assets[1].name.match(/macOS-(arm64|x64)/)[1];
+    release.update_files = [
+      ...await updateRepository(run, updateArtifacts[0], 'windows-x64'),
+      ...await updateRepository(run, updateArtifacts[1], `macos-${macPlatform}`)
+    ];
+  }
+  releases.push(release);
 }
 
 await mkdir(downloadDir, { recursive: true });

@@ -1,14 +1,16 @@
 # Dr. FixBoi®’s Drawing Studio
 
-Drawing Studio turns Rhino `.3dm` and OBJ models into architectural linework for plans, sections, elevations and axonometrics. Set printed line weights, clip the model, and export editable SVG or vector PDF sheets.
+Drawing Studio turns Rhino `.3dm`, OBJ, IFC, and glTF models into architectural linework for plans, sections, elevations and axonometrics. Set printed line weights, clip the model, and export editable SVG or vector PDF sheets.
 
 The Optics Building uses the supplied `val.obj` shell as a starting point, with 28 illustrative levels and populated design studios. Furniture, students, desktop clutter and recycling can be shown or hidden independently when drawing plans and sections.
 
 ## Use
 
-Run `npm ci && npm run serve` and visit http://localhost:8080. The app has no build step. Opening `index.html` directly also works in browsers that allow local files.
+Run `npm ci && npm run serve` and visit http://127.0.0.1:8080. The command builds the static site, including the compiled visibility pass and model readers. Opening `index.html` directly also works in browsers that allow local files. The Windows and macOS apps use this same drawing workspace. [Desktop build and signing instructions](desktop/README.md)
 
-1. Choose **Open model…** or **Load sample** in the **File** menu. You can also drag a `.3dm` or `.obj` file onto the page.
+Choose **Download the desktop app** on the web splash page or **File → Desktop downloads…** to find published Windows and macOS installers. Use **File → Send feedback…** for bug reports and feature requests with screenshots. [Feedback service and approval setup](feedback/README.md)
+
+1. Choose **Open model…** or **Load sample** in the **File** menu. You can also drag a `.3dm`, `.obj`, `.ifc`, `.gltf`, or `.glb` file onto the workspace.
 2. The model opens in **3D navigate**: drag to orbit, right-drag or Shift-drag to pan, wheel to zoom to the cursor, **Zoom extents** (or Home) to fit everything, and the Axo, Elevation and Plan buttons with their direction compass for standard views. Double-click a point (or use **Set orbit centre** and click) to make it the orbit centre, marked by a red crosshair: orbiting turns around it and the standard-view buttons centre on it, keeping your zoom. **Zoom extents** resets the centre to the middle of the model. The 3D view is orthographic, so it matches the drawing projection.
 3. Switch between **3D Model** and **Drawing Sheet** to work in each space. **Capture to sheet** takes a new reference from the 3D camera and resets sheet panning. The sheet toolbar switches between Axonometric, Plan, Elevation, Cut and Captured. Drag the sheet or use the arrow keys to pan. **View** in the properties panel contains the compass and perspective settings.
 4. Open **Cuts** to add or adjust a clipping plane. Choose **Align view to plane** to look straight onto it. **Fit** centres the remaining geometry and picks a scale. Open **Pens** for print weights, pen colours, depth bands, and layer-based weights.
@@ -21,6 +23,10 @@ Choose **Expand sheet** to inspect the current sheet in a full-window viewer. Zo
 **File → Save project…** downloads a `.fixboi` file with the source model, current sheet, saved views, referenced custom paper sizes, camera, model units, and export options. **File → Open project…** opens that saved copy, including in another browser. You can also drop a project onto the studio. Projects made with the sample use the built-in building. Each save downloads a new copy.
 
 To update a Rhino-backed project, open it and choose **File → Replace Rhino model…**. Pick the revised `.3dm`, then use **Save project…** to download a copy with the new source embedded. The working sheet, saved views, cameras, cuts, and matching layers’ visibility, colours, and pen assignments carry forward. Layers match by Rhino ID first and full layer path second. The revision opens with **From file** units. Keep revisions in the same Rhino coordinate system so existing cuts stay aligned. Auto fit recalculates for the revised geometry.
+
+The desktop app watches an open local Rhino file and shows **Update model** when a newer save is available. Use **File → Link Rhino file…** to attach a source to an existing project or to link in a web browser that supports file handles. Turn on **Update linked Rhino model automatically** in the **File** menu for hands-free updates. The file permission lasts for the session, and `.fixboi` projects keep the latest imported snapshot. [Rhino 8 live-link prototype](rhino-live/README.md)
+
+With **Cuts** open, drag any highlighted cut line that is edge-on in the current plan, elevation, or orthographic section. The drawing updates when you release the line. The line snaps near zero, and the offset slider and number field are still available. Focus a cut line to move it with the arrow keys or press **Home** to return to zero.
 
 On phones, open models or projects, switch projections, and browse saved sheet views. Use a larger screen with a mouse and keyboard for drawing setup and export. The inspector tabs support arrow keys, Home and End. **Skip to viewport** appears at the start of the keyboard tab order after loading a model.
 
@@ -69,6 +75,10 @@ Tips: in Rhino, run `Mesh` or `Render` on Breps and save, so render meshes are s
 - **OBJ** files are treated as Z-up like Rhino.
 - **Storey height** (default 3.5 m) sets floor plan levels.
 
+### IFC and glTF
+
+Use an IFC export from Revit for architectural geometry. Drawing Studio uses the IFC file's physical scale and groups elements by IFC class. For Maya and SketchUp, export a self-contained glTF 2.0 `.glb` when possible. For a `.gltf` with separate binary buffers, select the model and its `.bin` files together. Drawing Studio embeds those buffers when you save a `.fixboi` project. The importer draws static meshes and lines with material base colours. Textures, animations, skinning, and morph targets are outside its scope.
+
 ## Layout
 
 ```
@@ -102,3 +112,4 @@ The default browser smoke test uses Microsoft Edge. With Chromium and the develo
 - [jsPDF](https://github.com/parallax/jsPDF) and [svg2pdf.js](https://github.com/yWorks/svg2pdf.js) produce the vector PDF. See the [jsPDF licence](src/vendor/jspdf-LICENSE.txt) and [svg2pdf.js licence](src/vendor/svg2pdf-LICENSE.txt).
 - [ag-psd](https://github.com/Agamnentzar/ag-psd) writes the Photoshop document and embeds an sRGB profile from [Compact ICC Profiles](https://github.com/saucecontrol/Compact-ICC-Profiles). See the [PSD exporter licences](src/vendor/ag-psd-LICENSE.txt).
 - [Playwright](https://playwright.dev/) runs the end-to-end tests in [Chromium](https://www.chromium.org/). [Node.js](https://nodejs.org/) runs the development server and importer tests.
+- The exchange readers use web-ifc and glTF Transform. AssemblyScript compiles the visibility pass to WebAssembly. Qt for Python provides the desktop toolkit. [web-ifc](https://github.com/ThatOpen/engine_web-ifc) · [glTF Transform](https://gltf-transform.dev/) · [AssemblyScript](https://www.assemblyscript.org/) · [Qt for Python](https://doc.qt.io/qtforpython-6/)

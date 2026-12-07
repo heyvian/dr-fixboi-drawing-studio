@@ -127,7 +127,7 @@ function clipDrawingLine(start, end, planes) {
 }
 
 // The depth buffer hides linework behind the geometry while the strokes remain vector paths.
-function rasterDrawingFace(depth, width, height, a, b, c, pixels, color, outline, body, occlusion) {
+function rasterDrawingFace(depth, width, height, a, b, c, pixels, color, outline, body, occlusion, kernel) {
   const bx = b[0] - a[0],
     by = b[1] - a[1],
     cx = c[0] - a[0],
@@ -140,6 +140,22 @@ function rasterDrawingFace(depth, width, height, a, b, c, pixels, color, outline
     right = Math.min(width - 1, Math.ceil(Math.max(a[0], b[0], c[0]))),
     top = Math.max(0, Math.floor(Math.min(a[1], b[1], c[1]))),
     bottom = Math.min(height - 1, Math.ceil(Math.max(a[1], b[1], c[1])));
+  function recordFace() {
+    occlusion.faces.push({
+      origin: a, ux: cy / denominator, uy: -cx / denominator,
+      vx: -by / denominator, vy: bx / denominator, dzB, dzC
+    });
+  }
+  if (kernel) {
+    const visible = kernel.rasterTriangle(
+      width, left, right, top, bottom, a[0], a[1], a[2], bx, by, cx, cy, denominator, dzB, dzC,
+      depth.byteOffset, pixels?.byteOffset ?? 0, pixels ? packedDrawingColor(color) : 0,
+      outline?.depth.byteOffset ?? 0, outline?.owner.byteOffset ?? 0, body ?? 0,
+      occlusion?.owners.byteOffset ?? 0, occlusion?.faces.length ?? 0
+    );
+    if (visible && occlusion) recordFace();
+    return;
+  }
   let faceId = 0;
   for (let y = top; y <= bottom; y++) {
     const dy = y + 0.5 - a[1];
@@ -161,10 +177,7 @@ function rasterDrawingFace(depth, width, height, a, b, c, pixels, color, outline
       if (occlusion) {
         if (faceId === 0) {
           faceId = occlusion.faces.length;
-          occlusion.faces.push({
-            origin: a, ux: cy / denominator, uy: -cx / denominator,
-            vx: -by / denominator, vy: bx / denominator, dzB, dzC
-          });
+          recordFace();
         }
         occlusion.owners[i] = faceId;
       }
@@ -195,7 +208,7 @@ function drawingFaceColor(face, sun, flat) {
   return face.color.map((channel) => (0.49 + 0.51 * channel * shade) * 255);
 }
 
-function rasterDrawingPolygon(depth, width, height, polygon, pixels, color, outline, body, occlusion) {
+function rasterDrawingPolygon(depth, width, height, polygon, pixels, color, outline, body, occlusion, kernel) {
   for (let i = 1; i + 1 < polygon.length; i++)
     rasterDrawingFace(
       depth,
@@ -208,7 +221,8 @@ function rasterDrawingPolygon(depth, width, height, polygon, pixels, color, outl
       color,
       outline,
       body,
-      occlusion
+      occlusion,
+      kernel
     );
 }
 
@@ -330,9 +344,8 @@ function traceDrawingFills(pixels, width, height, resolution) {
 function drawingExportFills(geometry, projected, seeThrough, clips, sheetEdges, width, height, sun, flat, optics) {
   const resolution = 2,
     columns = width * resolution,
-    rows = height * resolution,
-    pixels = new Uint8ClampedArray(columns * rows * 4),
-    depth = new Float32Array(columns * rows).fill(-Infinity);
+    rows = height * resolution;
+  const { depth, pixels, kernel } = createDrawingRaster(columns, rows, { paint: true });
   for (const face of geometry.faces) {
     if (face.glazing && seeThrough) continue;
     const clipped = trimDrawingFace(face.vertices.map((index) => projected[index]), clips);
@@ -340,7 +353,7 @@ function drawingExportFills(geometry, projected, seeThrough, clips, sheetEdges, 
     const polygon = trimDrawingFace(optics ? clipped.map(optics.project) : clipped, sheetEdges);
     if (polygon.length >= 3) {
       const points = polygon.map(([x, y, z]) => [x * resolution, y * resolution, z]);
-      rasterDrawingPolygon(depth, columns, rows, points, pixels, drawingFaceColor(face, sun, flat));
+      rasterDrawingPolygon(depth, columns, rows, points, pixels, drawingFaceColor(face, sun, flat), null, 0, null, kernel);
     }
   }
   return traceDrawingFills(pixels, columns, rows, resolution);

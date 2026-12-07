@@ -82,7 +82,10 @@ const openDrawingWorkspace = (() => {
     const pen = { stroke, 'stroke-width': width, 'vector-effect': 'non-scaling-stroke' };
     perspectiveMarker.append(svgElement('line', { x1: -11, x2: 11, ...pen }), svgElement('line', { y1: -11, y2: 11, ...pen }));
   }
-  sheet.append(clip, paperLayer, drawingArea, footer, perspectiveMarker);
+  const planeGuides = svgElement('g', { id: 'drawingPlaneGuides', display: 'none' });
+  const cutsPanel = $('clipMenu'), planeGuideHelp = $('drawingPlaneGuideHelp');
+  let planeDrag = null;
+  sheet.append(clip, paperLayer, drawingArea, footer, perspectiveMarker, planeGuides);
   document.head.append(pageStyle);
   for (const scale of DRAWING_SCALES)
     $('drawingScale').add(new Option(`1:${scale}`, String(scale)));
@@ -444,6 +447,7 @@ const openDrawingWorkspace = (() => {
     // Copy the live sheet so preview scrolling and zoom never edit the working sheet.
     const page = sheet.cloneNode(true);
     page.querySelector('#perspectiveOriginMarker').remove();
+    page.querySelector('#drawingPlaneGuides').remove();
     for (const attribute of ['id', 'style', 'tabindex', 'aria-describedby', 'data-dragging', 'data-placing'])
       page.removeAttribute(attribute);
     page.setAttribute('class', 'expanded-sheet-page');
@@ -1205,6 +1209,7 @@ const openDrawingWorkspace = (() => {
       setDrawingOutputAvailable(rendered.populated, true);
       resizePaperPreview();
       setDrawingProgress('');
+      updatePlaneGuides();
       const cameraNote = next.perspectiveCameraFallback
         ? 'The camera is unavailable or behind the cut. Using the point on the sheet.'
         : next.optics && section?.useCamera ? 'Using the captured 3D camera.' : '';
@@ -1215,6 +1220,7 @@ const openDrawingWorkspace = (() => {
     } catch (error) {
       if (!currentRender(revision)) return;
       console.error('Drawing render failed', error);
+      drawingStudioFeedback.record('render drawing');
       status.textContent = 'The drawing could not be rendered.';
     } finally {
       if (revision === renderRevision && !loading.hidden) setDrawingProgress('');
@@ -1287,6 +1293,7 @@ const openDrawingWorkspace = (() => {
     $('placePerspectiveOrigin').setAttribute('aria-pressed', String(mode === 'eye'));
     sheet.dataset.placing = String(Boolean(mode));
     updatePerspectiveMarker();
+    updatePlaneGuides();
   }
   function stopPlacing() { setPlacementMode(null); }
   function updatePerspectiveMarker() {
@@ -1296,6 +1303,67 @@ const openDrawingWorkspace = (() => {
       const { width, height } = sheet.viewBox.baseVal;
       perspectiveMarker.setAttribute('transform', `translate(${left * width} ${top * height})`);
     }
+  }
+
+  function planeGuideProjection(plane, frame, offset = plane.offset) {
+    const normal = normalFor(plane), { basis, scale, originX, originY, margin, width, drawingHeight } = frame;
+    if (Math.abs(dot(normal, basis.back)) > 0.01 || !(scale > 0)) return null;
+    const across = [dot(normal, basis.right), -dot(normal, basis.up)];
+    const square = across[0] ** 2 + across[1] ** 2;
+    const distance = (floorDatum(plane) + offset) * scale / square;
+    const centre = [originX + across[0] * distance, originY + across[1] * distance];
+    const along = [-across[1], across[0]];
+    const extent = Math.hypot(width, drawingHeight) + Math.hypot(centre[0], centre[1]);
+    const point = (side) => [centre[0] + along[0] * extent * side, centre[1] + along[1] * extent * side, 0];
+    const edge = clipDrawingLine(point(-1), point(1), [
+      { x: -1, y: 0, z: 0, level: -margin },
+      { x: 1, y: 0, z: 0, level: width - margin },
+      { x: 0, y: -1, z: 0, level: -margin },
+      { x: 0, y: 1, z: 0, level: margin + drawingHeight }
+    ]);
+    return edge ? { edge, across } : null;
+  }
+
+  function paintPlaneGuide(guide, projection, offset) {
+    const [[x1, y1], [x2, y2]] = projection.edge;
+    for (const stroke of guide.querySelectorAll('line')) {
+      for (const [key, value] of Object.entries({ x1, y1, x2, y2 })) stroke.setAttribute(key, value);
+    }
+    const grip = guide.querySelector('circle');
+    grip.setAttribute('cx', (x1 + x2) / 2);
+    grip.setAttribute('cy', (y1 + y2) / 2);
+    guide.setAttribute('aria-valuenow', offset);
+  }
+
+  function updatePlaneGuides() {
+    const available = rendered && sourceModel && !cutsPanel.hidden && !allPlans() && !rendered.optics && !placing && loading.hidden;
+    const guides = new Map([...planeGuides.children].map((guide) => [Number(guide.dataset.planeGuide), guide]));
+    let visible = 0;
+    if (available) for (const [index, plane] of settings.planes.entries()) {
+      const projection = planeGuideProjection(plane, rendered);
+      if (!projection) continue;
+      let guide = guides.get(plane.id);
+      guides.delete(plane.id);
+      if (!guide) {
+        guide = svgElement('g', { tabindex: 0, role: 'slider', 'data-plane-guide': plane.id });
+        guide.append(
+          svgElement('line', { class: 'plane-guide-line', 'vector-effect': 'non-scaling-stroke' }),
+          svgElement('line', { class: 'plane-guide-hit', 'vector-effect': 'non-scaling-stroke' }),
+          svgElement('circle', { r: 7, class: 'plane-guide-grip', 'vector-effect': 'non-scaling-stroke' })
+        );
+        planeGuides.append(guide);
+      }
+      const [min, max] = offsetLimits(plane);
+      guide.classList.toggle('selected', plane === currentPlane());
+      guide.setAttribute('aria-label', 'Move ' + plane.axis + ' clipping plane ' + (index + 1));
+      guide.setAttribute('aria-valuemin', min);
+      guide.setAttribute('aria-valuemax', max);
+      paintPlaneGuide(guide, projection, plane.offset);
+      visible++;
+    }
+    for (const guide of guides.values()) guide.remove();
+    planeGuides.setAttribute('display', visible ? 'inline' : 'none');
+    planeGuideHelp.hidden = !visible;
   }
   const detailPenControls = Object.entries(DRAWING_DETAIL_PENS).map(([key, { id, label, help }]) => {
     const row = document.createElement('div'),
@@ -1826,13 +1894,15 @@ const openDrawingWorkspace = (() => {
     syncCutStyle();
     queueDrawing();
   };
-  function movePlane(value) {
-    const plane = currentPlane();
+  function boundedPlaneOffset(plane, value) {
+    const [min, max] = offsetLimits(plane);
+    return Math.round(clamp(value, min, max) * 10) / 10;
+  }
+  function movePlane(value, plane = currentPlane()) {
     if (Number.isFinite(value)) {
-      const [min, max] = offsetLimits(plane);
-      plane.offset = Math.round(clamp(value, min, max) * 10) / 10;
+      plane.offset = boundedPlaneOffset(plane, value);
     }
-    syncOffset(plane);
+    if (plane === currentPlane()) syncOffset(plane);
     queueDrawing();
   }
   $('drawingPlaneMove').oninput = (event) => movePlane(event.target.valueAsNumber);
@@ -1885,6 +1955,60 @@ const openDrawingWorkspace = (() => {
       sheet.getScreenCTM().inverse()
     );
   }
+  new MutationObserver(updatePlaneGuides).observe(cutsPanel, { attributes: true, attributeFilter: ['hidden'] });
+  planeGuides.addEventListener('pointerdown', (event) => {
+    const guide = event.target.closest('[data-plane-guide]');
+    const plane = settings.planes.find(({ id }) => id === Number(guide?.dataset.planeGuide));
+    if (event.button !== 0 || !plane || !loading.hidden || planeDrag) return;
+    const frame = rendered;
+    const projection = planeGuideProjection(plane, frame);
+    if (!projection) return;
+    event.preventDefault();
+    event.stopPropagation();
+    guide.focus({ preventScroll: true });
+    guide.setPointerCapture(event.pointerId);
+    const transform = sheet.getScreenCTM();
+    planeDrag = {
+      id: event.pointerId, guide, plane, frame, start: sheetPoint(event), offset: plane.offset, initial: plane.offset,
+      across: projection.across, snap: 6 / (frame.scale * Math.hypot(transform.a, transform.b))
+    };
+    setDrawingOutputAvailable(false);
+  });
+  planeGuides.addEventListener('pointermove', (event) => {
+    if (planeDrag?.id !== event.pointerId) return;
+    const { guide, start, plane, frame, initial, across, snap } = planeDrag;
+    const point = sheetPoint(event);
+    const shift = ((point.x - start.x) * across[0] + (point.y - start.y) * across[1]) / frame.scale;
+    const proposed = initial + shift;
+    const [min, max] = offsetLimits(plane);
+    planeDrag.offset = min <= 0 && max >= 0 && Math.abs(proposed) <= snap
+      ? 0 : boundedPlaneOffset(plane, proposed);
+    const projection = planeGuideProjection(plane, frame, planeDrag.offset);
+    if (projection) paintPlaneGuide(guide, projection, planeDrag.offset);
+  });
+  planeGuides.addEventListener('pointercancel', (event) => {
+    if (planeDrag?.id === event.pointerId) planeDrag.cancelled = true;
+  });
+  planeGuides.addEventListener('lostpointercapture', (event) => {
+    if (planeDrag?.id !== event.pointerId) return;
+    const { plane, frame, offset, cancelled } = planeDrag;
+    planeDrag = null;
+    if (!cancelled && rendered === frame && settings.planes.includes(plane) && offset !== plane.offset) {
+      movePlane(offset, plane);
+    } else {
+      updatePlaneGuides();
+      if (loading.hidden && rendered) setDrawingOutputAvailable(rendered.populated, true);
+    }
+  });
+  planeGuides.addEventListener('keydown', (event) => {
+    const direction = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
+    if (!direction && event.key !== 'Home') return;
+    const plane = settings.planes.find(({ id }) => id === Number(event.target.dataset.planeGuide));
+    if (!plane) return;
+    event.preventDefault();
+    event.stopPropagation();
+    movePlane(event.key === 'Home' ? 0 : plane.offset + direction * (event.shiftKey ? 1 : 0.1), plane);
+  });
   sheet.addEventListener('keydown', (event) => {
     const delta = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[
       event.key
@@ -2073,7 +2197,8 @@ const openDrawingWorkspace = (() => {
     drawingPrintPages.replaceChildren(...sheets);
     document.body.classList.add('printing-drawing');
     pageStyle.textContent = `@page { size: ${width}in ${height}in; margin: 0; }`;
-    window.print();
+    if (window.studioPrintSheet) window.studioPrintSheet(width, height);
+    else window.print();
   }
 
   async function prepareFloorPrint(signal, report) {

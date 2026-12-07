@@ -147,6 +147,7 @@ function createSheetExportPanel({ storageKey, getSheet, artwork, filename, prepa
         downloadBlob(file, type, name);
       }
     } catch (error) {
+      if (error?.name !== 'AbortError') drawingStudioFeedback.record('export');
       if (!signal.aborted) {
         if (!dialog.open) dialog.showModal();
         feedback.textContent = format === 'psd' && error instanceof RangeError ? drawingPsdTooLarge

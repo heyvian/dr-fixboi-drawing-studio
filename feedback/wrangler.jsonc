@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "drawing-studio-feedback",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-01-15",
+  "vars": {
+    "GITHUB_REPOSITORY": "heyvian/dr-fixboi-drawing-studio",
+    "ALLOWED_ORIGINS": "https://heyvian.github.io,studio://app"
+  },
+  "r2_buckets": [
+    { "binding": "SCREENSHOTS", "bucket_name": "drawing-studio-feedback-screenshots" }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "REPORTS", "class_name": "FeedbackReports" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["FeedbackReports"] }
+  ],
+  "ratelimits": [
+    { "name": "SIGN_IN_LIMIT", "namespace_id": "1", "simple": { "limit": 12, "period": 60 } }
+  ]
+}

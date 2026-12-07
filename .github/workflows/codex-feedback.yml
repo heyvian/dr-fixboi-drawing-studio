@@ -1,0 +1,141 @@
+name: Implement approved Drawing Studio feedback
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: read
+  issues: read
+
+concurrency:
+  group: codex-feedback-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  implement:
+    if: >-
+      github.event.label.name == 'approve-work' &&
+      github.event.sender.login == github.repository_owner &&
+      github.triggering_actor == github.repository_owner &&
+      github.event.issue.state == 'open' &&
+      (contains(github.event.issue.labels.*.name, 'bug') || contains(github.event.issue.labels.*.name, 'enhancement'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      base: ${{ steps.context.outputs.base }}
+      patch_exists: ${{ steps.patch.outputs.exists }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Confirm the approval and capture the issue
+        id: context
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+          STUDIO_FEEDBACK_URL: ${{ vars.STUDIO_FEEDBACK_URL }}
+        shell: bash
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE" |
+            jq -e '.state == "open" and any(.labels[]; .name == "approve-work")' >/dev/null
+          echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          node .github/scripts/codex-feedback-prompt.cjs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright-core install --with-deps chromium
+      - name: Implement the approved issue
+        uses: openai/codex-action@306c6a196a99dcc6582530c396a19d2672d5e9ec # v1
+        with:
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          prompt-file: ${{ runner.temp }}/drawing-studio-codex-prompt.md
+          output-file: ${{ runner.temp }}/drawing-studio-codex-summary.md
+          codex-args: ${{ steps.context.outputs.image_args }}
+          permission-profile: ':workspace'
+          safety-strategy: drop-sudo
+      - name: Verify changes
+        shell: bash
+        run: |
+          npm run build:web
+          node tests/serve.js &
+          server="$!"
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for wait in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:8080/ -o /dev/null; then break; fi
+            sleep 1
+          done
+          export APP_URL=http://127.0.0.1:8080/
+          export BROWSER_EXECUTABLE="$(node -e 'process.stdout.write(require("playwright-core").chromium.executablePath())')"
+          npm test
+          node --test tests/feedback-worker.test.mjs
+      - name: Record proposed changes
+        id: patch
+        env:
+          BASE_COMMIT: ${{ steps.context.outputs.base }}
+        shell: bash
+        run: |
+          git add --all
+          git diff --cached --check "$BASE_COMMIT"
+          if git diff --cached --quiet "$BASE_COMMIT"; then
+            echo 'exists=false' >> "$GITHUB_OUTPUT"
+            echo 'Codex produced no code changes.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            git diff --cached --binary "$BASE_COMMIT" > "$RUNNER_TEMP/drawing-studio-feedback.patch"
+            echo 'exists=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: steps.patch.outputs.exists == 'true'
+        with:
+          name: codex-feedback-patch
+          path: ${{ runner.temp }}/drawing-studio-feedback.patch
+          retention-days: 7
+
+  propose:
+    needs: implement
+    if: needs.implement.outputs.patch_exists == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.implement.outputs.base }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: codex-feedback-patch
+          path: ${{ runner.temp }}/codex-feedback
+      - name: Open a draft pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+        shell: bash
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE" |
+            jq -e '.state == "open" and any(.labels[]; .name == "approve-work")' >/dev/null
+          branch="codex/issue-$ISSUE"
+          existing="$(gh pr list --head "$branch" --state open --json url --jq '.[0].url // empty')"
+          if [ -n "$existing" ]; then
+            printf 'A draft or open pull request already exists. %s\n' "$existing" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git switch -c "$branch"
+          git apply --index "$RUNNER_TEMP/codex-feedback/drawing-studio-feedback.patch"
+          if ! git diff --cached --quiet -- .github/workflows .github/actions .github/scripts .gitmodules; then
+            echo 'This patch changes repository automation. Review the patch artifact before publishing those changes.' >&2
+            exit 1
+          fi
+          git -c core.hooksPath=/dev/null -c user.name='Drawing Studio Codex' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Implement approved issue #$ISSUE"
+          git push origin "HEAD:refs/heads/$branch"
+          printf 'Proposed changes for the owner-approved Drawing Studio issue.\n\nCloses #%s\n' "$ISSUE" > "$RUNNER_TEMP/pr-body.md"
+          gh pr create --draft --head "$branch" --base "$BASE_BRANCH" \
+            --title "Implement approved issue #$ISSUE" --body-file "$RUNNER_TEMP/pr-body.md"
