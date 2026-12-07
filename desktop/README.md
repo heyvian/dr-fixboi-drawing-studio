@@ -2,6 +2,8 @@
 
 Qt supplies the desktop window, menus, file dialogs, and print dialog. The drawing workspace shares the web version's layout, styles, artwork, tools, and export code. Both desktop builds bundle the Rhino, IFC, and glTF readers. Model and project files stay on the device.
 
+The desktop window uses the Drawing Studio header for File and view controls. Choose **File → Check for updates…** to check manually. The operating system's Open, Save, Print, and Quit shortcuts still work. macOS also provides menus in its system menu bar.
+
 ## Build and verify
 
 Use Python 3.12 and Node.js 24 on the target OS. Run these commands from the repository root in a Python virtual environment.

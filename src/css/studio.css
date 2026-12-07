@@ -167,6 +167,16 @@ summary::marker { color: var(--accent); }
   font-weight: 550;
 }
 .app-header .file-menu-panel #openCredits:hover { text-decoration: underline; }
+.file-menu-panel:has(.desktop-file-actions:not([hidden])) {
+  max-height: min(36rem, calc(100dvh - 90px));
+  overflow-y: auto;
+}
+.desktop-file-actions:not([hidden]) {
+  display: grid;
+  gap: 5px;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--line);
+}
 .header-actions .file-name {
   min-width: 0;
   max-width: min(42ch, 51vw);
