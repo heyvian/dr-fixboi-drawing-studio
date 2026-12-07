@@ -31,22 +31,22 @@
     return { os: 'macOS', arch };
   }
 
-  function assetFor(release, name) {
-    const url = github + '/releases/download/' + release.tag_name + '/' + name;
+  function assetFor(release, name, directory) {
+    const url = directory + release.tag_name + '/' + name;
     return release.assets?.find((item) => item.name === name && item.browser_download_url === url);
   }
 
-  function chooseReleases(releases, platform) {
+  function chooseReleases(releases, platform, directory = github + '/releases/download/') {
     let installerRelease, rhino;
     for (const release of releases) {
       if (release.draft) continue;
       if (!installerRelease && desktopTag.test(release.tag_name)) {
-        const available = builds.map((build) => ({ ...build, asset: assetFor(release, build.name) })).filter(({ asset }) => asset);
+        const available = builds.map((build) => ({ ...build, asset: assetFor(release, build.name, directory) })).filter(({ asset }) => asset);
         if (available.some(({ os }) => os === 'Windows') && available.some(({ os }) => os === 'macOS'))
           installerRelease = { release, available };
       }
       if (!rhino && pluginTag.test(release.tag_name)) {
-        const asset = assetFor(release, 'DrawingStudioRhinoLive.rhp');
+        const asset = assetFor(release, 'DrawingStudioRhinoLive.rhp', directory);
         if (asset) rhino = { asset, release };
       }
     }
@@ -58,6 +58,7 @@
 
   function downloadLink(label, detail, url) {
     const link = Object.assign(document.createElement('a'), { href: url });
+    if (url.startsWith('downloads/')) link.download = '';
     link.append(Object.assign(document.createElement('span'), { textContent: label }),
       Object.assign(document.createElement('small'), { textContent: detail }));
     return link;
@@ -106,16 +107,24 @@
     if (pending || Date.now() - lastCheck < 30_000) return;
     pending = true;
     status.textContent = 'Checking published downloads…';
+    let hosted = {};
     try {
-      const [response, platform] = await Promise.all([
-        fetch(releasesUrl, { credentials: 'omit', signal: AbortSignal.timeout(12_000) }),
-        clientPlatform()
-      ]);
-      if (!response.ok) throw Error('Could not check downloads on GitHub.');
-      render(chooseReleases(await response.json(), platform));
+      const platform = await clientPlatform();
+      hosted = chooseReleases(JSON.parse($('siteDownloads')?.textContent || '[]'), platform, 'downloads/');
+      if (hosted.installerRelease || hosted.rhino) render(hosted);
+      if (!hosted.installerRelease || !hosted.rhino) {
+        const response = await fetch(releasesUrl, { credentials: 'omit', signal: AbortSignal.timeout(12_000) });
+        if (!response.ok) throw Error('Could not check downloads on GitHub.');
+        const remote = chooseReleases(await response.json(), platform);
+        render({
+          installerRelease: hosted.installerRelease ?? remote.installerRelease,
+          recommended: hosted.recommended ?? (hosted.installerRelease ? null : remote.recommended),
+          rhino: hosted.rhino ?? remote.rhino
+        });
+      }
       lastCheck = Date.now();
     } catch {
-      render({}, 'Could not check downloads. Use the GitHub releases link to browse packages.');
+      render(hosted, 'Could not check installers. Use the GitHub releases link to browse packages.');
     } finally {
       pending = false;
     }
