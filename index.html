@@ -60,10 +60,10 @@
             <p id="modelUnitsUsed" class="hint" hidden></p>
             <p id="projectModelSource" class="hint" hidden></p>
             <button type="button" id="openFeedback" aria-haspopup="dialog">Send feedback…</button>
-            <button type="button" id="openDesktopDownloads" aria-haspopup="dialog">Desktop downloads…</button>
             <button type="button" id="openCredits">Credits</button>
           </div>
         </details>
+        <button type="button" id="openDesktopDownloads" aria-haspopup="dialog">Downloads</button>
         <span id="fileName" class="file-name" hidden></span>
         <input id="fileInput" type="file" accept=".3dm,.obj,.ifc,.gltf,.glb,.fixboi,.bin" multiple hidden />
         <input id="replaceRhinoInput" type="file" accept=".3dm" hidden />
@@ -76,7 +76,7 @@
         <span class="registration-mark" aria-hidden="true"></span>
         <div>
           <h1 aria-label="Dr. FixBoi®’s Drawing Studio">Dr. FixBoi<sup>®</sup>’s</h1>
-          <p class="sub">Drawing studio <span class="app-version" id="appVersion">V2.9.1</span></p>
+          <p class="sub">Drawing studio <span class="app-version" id="appVersion">V2.9.2</span></p>
         </div>
       </div>
     </header>
@@ -103,7 +103,6 @@
               <button type="button" class="primary" id="openFileZone">Open model or project</button>
               <button type="button" id="loadSampleZone">Load sample</button>
             </div>
-            <button type="button" class="landing-download" id="openDesktopDownloadsZone" aria-haspopup="dialog">Download the desktop app</button>
             <p class="landing-note">Drop a .3dm, .obj, .ifc, .gltf, .glb, or .fixboi file anywhere on the plate. Files are processed on your device.</p>
             <p class="mobile-view-note">For drawing and exporting, use a larger screen with a mouse and keyboard.</p>
           </div>
@@ -732,11 +731,22 @@
     </dialog>
     <dialog id="desktopDownloads" aria-labelledby="desktopDownloadsTitle">
       <div class="downloads-heading">
-        <h2 id="desktopDownloadsTitle">Download Drawing Studio</h2>
+        <h2 id="desktopDownloadsTitle">Downloads</h2>
         <button type="button" id="closeDesktopDownloads">Close</button>
       </div>
       <p id="desktopDownloadStatus" role="status"></p>
-      <ul id="desktopDownloadFiles" hidden></ul>
+      <div id="desktopDownloadPrimary" hidden></div>
+      <section aria-labelledby="desktopDownloadAppsTitle">
+        <h3 id="desktopDownloadAppsTitle">Desktop apps</h3>
+        <ul id="desktopDownloadFiles" class="download-list"></ul>
+      </section>
+      <section aria-labelledby="desktopDownloadToolsTitle">
+        <h3 id="desktopDownloadToolsTitle">Add-ons</h3>
+        <ul class="download-list">
+          <li id="desktopDownloadRhino"><span>Rhino Live Link plugin</span><small>Checking availability…</small></li>
+          <li><a href="tools/Poly-Nation-SVG-to-Layers.jsx" download><span>Illustrator layer script</span><small>.jsx</small></a></li>
+        </ul>
+      </section>
       <a href="https://github.com/heyvian/dr-fixboi-drawing-studio/releases" target="_blank" rel="noopener">View GitHub releases</a>
     </dialog>
 

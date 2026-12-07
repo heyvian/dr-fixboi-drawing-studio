@@ -121,6 +121,18 @@ const { importRhino, importObj, sampleModel, DRAWING_COMPONENTS } = sandbox.api;
   for (const name of ['Studio furniture', 'Studio students', 'Paper, supplies and study models', 'Recycling']) {
     assert(sample.layers.find((layer) => layer.key === name)?.triangles > 0, name);
   }
+  const ground = sample.assemble((floor) => floor === 0);
+  for (const [scene, adults] of [['wall couple', 2], ['desk group', 3]]) {
+    const figures = ground.groups.filter((group) => group.name.startsWith(`Ground floor · ${scene} ·`)
+      && group.name.endsWith(' · shirt'));
+    assert.strictEqual(figures.length, adults, scene);
+    assert(figures.every((group) => group.layer === 'Studio students' && group.studio));
+  }
+  assert(ground.groups.some((group) => group.name === 'Ground floor · desk group · seated adult · short skirt'));
+  assert(ground.groups.some((group) => group.name === 'Ground floor · thong on the desk'
+    && group.layer === 'Paper, supplies and study models' && group.studio));
+  const upper = sample.assemble((floor) => floor === 1);
+  assert(!upper.groups.some((group) => group.studio && group.name.startsWith('Ground floor')));
   console.log('importer tests passed');
 })().catch((error) => {
   console.error(error);

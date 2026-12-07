@@ -22,29 +22,54 @@ const { version } = require('../package.json');
 
   for (const [width, height] of [[1400, 900], [390, 844], [360, 640], [320, 480], [667, 375], [320, 360]]) {
     await page.setViewportSize({ width, height });
-    const { pageHeight, splashHeight, splashFrame, lastAction } = await page.evaluate(() => ({
-      pageHeight: document.scrollingElement.scrollHeight,
-      splashHeight: document.getElementById('dropZone').scrollHeight,
-      splashFrame: document.getElementById('dropZone').clientHeight,
-      lastAction: document.getElementById('loadSampleZone').getBoundingClientRect().bottom
-    }));
+    const { pageHeight, splashHeight, splashFrame, lastAction, downloadsInView } = await page.evaluate(() => {
+      const downloads = document.getElementById('openDesktopDownloads').getBoundingClientRect();
+      return {
+        pageHeight: document.scrollingElement.scrollHeight,
+        splashHeight: document.getElementById('dropZone').scrollHeight,
+        splashFrame: document.getElementById('dropZone').clientHeight,
+        lastAction: document.getElementById('loadSampleZone').getBoundingClientRect().bottom,
+        downloadsInView: downloads.width > 0 && downloads.left >= 0 && downloads.right <= window.innerWidth
+          && downloads.top >= 0 && downloads.bottom <= window.innerHeight
+      };
+    });
     assert(pageHeight <= height && splashHeight <= splashFrame + 1 && lastAction <= height, 'Splash fits at ' + width + '×' + height);
+    assert(downloadsInView, 'Downloads is reachable at ' + width + '×' + height);
   }
   await page.setViewportSize({ width: 1400, height: 900 });
   const releases = 'https://github.com/heyvian/dr-fixboi-drawing-studio/releases/download/desktop-preview-v2.9.0/';
+  const rhinoRelease = 'https://github.com/heyvian/dr-fixboi-drawing-studio/releases/download/rhino-live-preview-v2.9.0/';
+  await page.evaluate(() => Object.defineProperty(navigator, 'userAgentData', { configurable: true, value: { platform: 'Windows' } }));
   await page.route('https://api.github.com/repos/heyvian/dr-fixboi-drawing-studio/releases?per_page=15', (route) => route.fulfill({
     headers: { 'Access-Control-Allow-Origin': '*' },
     json: [{ tag_name: 'desktop-preview-v2.9.0', prerelease: true,
-      assets: ['DrawingStudio-Setup-Windows-x64.exe', 'DrawingStudio-Setup-macOS-arm64.zip'].map((name) => ({
+      assets: ['DrawingStudio-Setup-Windows-x64.exe', 'DrawingStudio-Setup-macOS-arm64.zip',
+        'DrawingStudio-Setup-macOS-x64.zip'].map((name) => ({
         name, browser_download_url: releases + name, size: 250_000_000
-      })) }]
+      })) }, { tag_name: 'rhino-live-preview-v2.9.0', prerelease: true, assets: [{
+        name: 'DrawingStudioRhinoLive.rhp', browser_download_url: rhinoRelease + 'DrawingStudioRhinoLive.rhp', size: 13000
+      }] }]
   }));
-  await page.click('#openDesktopDownloadsZone');
-  const installers = page.getByRole('dialog', { name: 'Download Drawing Studio' });
-  await installers.getByRole('link', { name: /Windows · x64/ }).waitFor();
+  await page.getByRole('button', { name: 'Downloads', exact: true }).click();
+  const installers = page.getByRole('dialog', { name: 'Downloads' });
+  await installers.locator('#desktopDownloadPrimary').getByRole('link', { name: /Download Windows · x64/ }).waitFor();
   assert.equal(await installers.getByRole('link', { name: /macOS · Apple Silicon/ }).getAttribute('href'),
     releases + 'DrawingStudio-Setup-macOS-arm64.zip');
+  assert.equal(await installers.getByRole('link', { name: /Rhino Live Link plugin/ }).getAttribute('href'),
+    rhinoRelease + 'DrawingStudioRhinoLive.rhp');
+  assert.equal(await installers.getByRole('link', { name: /Illustrator layer script/ }).getAttribute('href'),
+    'tools/Poly-Nation-SVG-to-Layers.jsx');
   await installers.getByRole('button', { name: 'Close' }).click();
+  await page.reload();
+  await page.evaluate(() => Object.defineProperty(navigator, 'userAgentData', { configurable: true, value: {
+    platform: 'macOS', getHighEntropyValues: async () => ({ architecture: 'arm' })
+  } }));
+  await page.getByRole('button', { name: 'Downloads', exact: true }).click();
+  await installers.locator('#desktopDownloadPrimary').getByRole('link', { name: /Download macOS · Apple Silicon/ }).waitFor();
+  assert.equal(await installers.getByRole('link', { name: /macOS · Intel/ }).getAttribute('href'),
+    releases + 'DrawingStudio-Setup-macOS-x64.zip');
+  await installers.getByRole('button', { name: 'Close' }).click();
+  await page.evaluate(() => { delete navigator.userAgentData; });
 
   const shot = async (name) => process.env.SHOT && (await page.screenshot({ path: path.join(process.env.SHOT, name + '.png') }));
   const exportDialog = page.getByRole('dialog', { name: 'Export and print' });

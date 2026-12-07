@@ -756,6 +756,16 @@ function studioProfile(builder, object, point, levels, sides, capBottom = false,
   studioLoft(builder, object, rings, capBottom, capTop);
 }
 
+function studioLimb(builder, object, point, from, to, wider, narrower) {
+  const axis = unit(sub(to, from));
+  const normal = unit(cross(axis, Math.abs(axis[2]) < 0.85 ? [0, 0, 1] : [1, 0, 0]));
+  const tangent = cross(axis, normal);
+  const ring = (position, radius) => STUDIO_RINGS[0].map(([c, s]) =>
+    point(...position.map((value, i) => value + radius * (c * normal[i] + s * tangent[i])))
+  );
+  studioLoft(builder, object, [ring(from, wider), ring(to, narrower)]);
+}
+
 const STUDENT_POSES = {
   standing: { hip: [0, 0.94], shoulder: [-0.025, 1.40], head: [-0.04, 1.58], knee: [-0.04, 0.48], foot: [-0.06, 0.08] },
   seated: { hip: [0.04, 0.51], shoulder: [-0.12, 0.99], head: [-0.18, 1.15], knee: [-0.33, 0.48], foot: [-0.32, 0.08] },
@@ -801,15 +811,7 @@ function addStudioStudent(builder, { shirts, trousers, skin, hair }, station, u,
     point(headSide, headY - 0.104, head - 0.025), point(headSide + 0.025, headY - 0.081, head - 0.008));
 
   // Short tapered tubes make bent knees, elbows and different gestures legible.
-  function limb(object, from, to, wider, narrower) {
-    const axis = unit(sub(to, from));
-    const normal = unit(cross(axis, Math.abs(axis[2]) < 0.85 ? [0, 0, 1] : [1, 0, 0]));
-    const tangent = cross(axis, normal);
-    const ring = (position, radius) => STUDIO_RINGS[0].map(([c, s]) =>
-      point(...position.map((value, i) => value + radius * (c * normal[i] + s * tangent[i])))
-    );
-    studioLoft(builder, object, [ring(from, wider), ring(to, narrower)]);
-  }
+  const limb = (object, from, to, wider, narrower) => studioLimb(builder, object, point, from, to, wider, narrower);
   for (const side of [-1, 1]) {
     const legWidth = 0.086 * width;
     const knee = [side * (legWidth + 0.022), pose.knee[0] + (random() - 0.5) * 0.095, pose.knee[1] * (seated ? 1 : stature)];
@@ -829,6 +831,111 @@ function addStudioStudent(builder, { shirts, trousers, skin, hair }, station, u,
     limb(shirt, [side * 0.185 * width, shoulderY, shoulder - 0.035], elbow, 0.067 * width, 0.041 * width);
     limb(complexion, elbow, wrist, 0.044 * width, 0.026 * width);
   }
+}
+
+// Figure poses use the same faceted profiles as the surrounding studio students.
+function studioSceneFigure(builder, layer, name, point, {
+  hip, shoulder, head, knee, foot, reach, width = 1, top, skin, hair, skirt
+}) {
+  const shirt = builder.object(layer, name + ' · shirt', top);
+  const complexion = builder.object(layer, name + ' · face and limbs', skin);
+  const hairstyle = builder.object(layer, name + ' · hair', hair);
+  const bottoms = builder.object(layer, name + (skirt ? ' · short skirt' : ' · trousers'), skirt ?? [0.27, 0.29, 0.35]);
+  const shoes = builder.object(layer, name + ' · shoes', [0.26, 0.22, 0.26]);
+  const lips = builder.object(layer, name + ' · lips', [0.63, 0.27, 0.34]);
+  const topProfile = ([y, height], radius, depth) => [0, y, height, radius * width, depth * width];
+  studioProfile(builder, shirt, point, [
+    topProfile(hip, 0.155, 0.105),
+    topProfile([(hip[0] + shoulder[0]) / 2, (hip[1] + shoulder[1]) / 2], 0.158, 0.108),
+    topProfile(shoulder, 0.191, 0.096),
+    topProfile([shoulder[0] * 0.25 + head[0] * 0.75, shoulder[1] + 0.055], 0.069, 0.057)
+  ], 1, true, true);
+  const scalp = topProfile([head[0], head[1] + 0.043], 0.096, 0.091);
+  studioProfile(builder, complexion, point, [
+    topProfile([head[0] + 0.008, head[1] - 0.065], 0.068, 0.072), scalp
+  ], 2, true);
+  studioProfile(builder, hairstyle, point, [
+    scalp, topProfile([head[0] + 0.025, head[1] + 0.111], 0.072, 0.069)
+  ], 2, false, true);
+  studioLimb(builder, complexion, point, [0, shoulder[0] - 0.012, shoulder[1] + 0.035],
+    [0, head[0] + 0.018, head[1] - 0.057], 0.048, 0.043);
+  builder.tri(complexion, point(-0.025, head[0] - 0.082, head[1] - 0.003),
+    point(0, head[0] - 0.109, head[1] - 0.021), point(0.025, head[0] - 0.082, head[1] - 0.008));
+  builder.quad(lips, point(-0.025, head[0] - 0.082, head[1] - 0.034),
+    point(0.025, head[0] - 0.082, head[1] - 0.034),
+    point(0.023, head[0] - 0.080, head[1] - 0.050),
+    point(-0.023, head[0] - 0.080, head[1] - 0.050));
+
+  if (skirt) studioProfile(builder, bottoms, point, [
+    topProfile([hip[0] - 0.093, hip[1] - 0.040], 0.184, 0.195),
+    topProfile(hip, 0.185, 0.141),
+    topProfile([hip[0] + 0.016, hip[1] + 0.128], 0.146, 0.112)
+  ], 2, true, true);
+  for (const side of [-1, 1]) {
+    const ankle = [side * 0.10 * width, foot[0], foot[1]];
+    const kneecap = [side * 0.104 * width, knee[0], knee[1]];
+    const leg = skirt ? complexion : bottoms;
+    studioLimb(builder, leg, point, [side * 0.087 * width, hip[0], hip[1]], kneecap, 0.083 * width, 0.061 * width);
+    studioLimb(builder, leg, point, kneecap, ankle, 0.061 * width, 0.038 * width);
+    studioProfile(builder, shoes, point, [
+      [ankle[0], ankle[1] - 0.058, ankle[2] - 0.055, 0.056, 0.118],
+      [ankle[0], ankle[1] - 0.033, ankle[2] + 0.017, 0.049, 0.098]
+    ], 1, true, true);
+    const wrist = [side * reach[0], reach[1], reach[2] + side * 0.045];
+    const elbow = [side * 0.22 * width, (wrist[1] + shoulder[0]) / 2 + 0.038, shoulder[1] - 0.22];
+    studioLimb(builder, shirt, point, [side * 0.177 * width, shoulder[0], shoulder[1] - 0.046], elbow, 0.060 * width, 0.046 * width);
+    studioLimb(builder, complexion, point, elbow, wrist, 0.045 * width, 0.032 * width);
+  }
+}
+
+function addStudioDeskScene(builder, layers, station, z, furniture) {
+  const point = studioCoordinates(station.x, station.y, z, station.angle);
+  const group = (u, v, facing) => studioCoordinates(...point(u, v, 0), station.angle + facing);
+  studioBox(builder, furniture, point, [-0.98, -0.44, 0.70], [0.98, 0.42, 0.77]);
+  for (const u of [-0.83, 0.76])
+    studioBox(builder, furniture, point, [u, -0.30, 0], [u + 0.07, 0.30, 0.70]);
+  studioSceneFigure(builder, layers.students, 'Ground floor · desk group · seated adult', group(0, -0.29, 0), {
+    hip: [0.01, 0.84], shoulder: [-0.06, 1.29], head: [-0.19, 1.475],
+    knee: [-0.38, 0.78], foot: [-0.44, 0.37], reach: [0.27, -0.36, 1.34], width: 1.15,
+    top: [0.87, 0.68, 0.53], skin: [0.78, 0.54, 0.38], hair: [0.28, 0.15, 0.10], skirt: [0.42, 0.23, 0.51]
+  });
+  for (const side of [-1, 1]) {
+    const facing = Math.atan2(-side * 0.48, -0.37);
+    studioSceneFigure(builder, layers.students, 'Ground floor · desk group · standing adult ' + (side < 0 ? 'A' : 'B'),
+      group(side * 0.48, -0.94, facing), {
+        hip: [0, 0.93], shoulder: [-0.28, 1.29], head: [-0.46, 1.48 + side * 0.022],
+        knee: [-0.05, 0.50], foot: [0.022, 0.085], reach: [0.17, -0.60, 1.11], width: side < 0 ? 0.93 : 0.98,
+        top: side < 0 ? [0.32, 0.56, 0.50] : [0.70, 0.39, 0.37],
+        skin: side < 0 ? [0.54, 0.36, 0.29] : [0.89, 0.71, 0.56], hair: [0.21, 0.16, 0.13]
+      });
+  }
+  const thong = builder.object(layers.clutter, 'Ground floor · thong on the desk', [0.68, 0.24, 0.37]);
+  const cloth = (x, y, h = 0.009) => point(0.63 + x, 0.14 + y, 0.77 + h);
+  builder.quad(thong, cloth(-0.096, 0.019), cloth(0.096, 0.019),
+    cloth(0.014, -0.145, 0.015), cloth(-0.014, -0.145, 0.015));
+  for (const side of [-1, 1]) {
+    builder.quad(thong, cloth(side * 0.084, 0.017), cloth(side * 0.096, 0.019),
+      cloth(side * 0.148, 0.100, 0.019), cloth(side * 0.135, 0.103, 0.018));
+    builder.quad(thong, cloth(side * 0.135, 0.103, 0.018), cloth(side * 0.148, 0.100, 0.019),
+      cloth(side * 0.100, 0.127), cloth(side * 0.092, 0.115));
+  }
+  builder.quad(thong, cloth(-0.100, 0.127), cloth(0.100, 0.127),
+    cloth(0.092, 0.115), cloth(-0.092, 0.115));
+}
+
+function addStudioWallCouple(builder, layer, z) {
+  studioSceneFigure(builder, layer, 'Ground floor · wall couple · adult by core',
+    studioCoordinates(17.23, 0.17, z, Math.PI / 2), {
+      hip: [0.006, 0.94], shoulder: [-0.08, 1.39], head: [-0.17, 1.58],
+      knee: [-0.10, 0.49], foot: [-0.11, 0.085], reach: [0.23, -0.48, 1.35], width: 0.99,
+      top: [0.55, 0.41, 0.61], skin: [0.83, 0.61, 0.46], hair: [0.37, 0.24, 0.19]
+    });
+  studioSceneFigure(builder, layer, 'Ground floor · wall couple · standing adult',
+    studioCoordinates(17.75, 0.21, z, -Math.PI / 2), {
+      hip: [0.01, 0.95], shoulder: [-0.11, 1.41], head: [-0.16, 1.60],
+      knee: [-0.01, 0.49], foot: [0.03, 0.085], reach: [0.21, -0.47, 1.30], width: 0.99,
+      top: [0.30, 0.48, 0.57], skin: [0.72, 0.49, 0.35], hair: [0.22, 0.16, 0.14]
+    });
 }
 
 function addSampleStudio(builder, layers, stations, level, z, label) {
@@ -856,7 +963,14 @@ function addSampleStudio(builder, layers, stations, level, z, label) {
   };
 
   const ground = level === 0;
+  const sceneDesk = ground && stations.reduce((nearest, station) =>
+    Math.hypot(station.x - 21, station.y + 5.5) < Math.hypot(nearest.x - 21, nearest.y + 5.5) ? station : nearest);
+  if (ground) addStudioWallCouple(builder, layers.students, z);
   for (const [index, station] of stations.entries()) {
+    if (station === sceneDesk) {
+      addStudioDeskScene(builder, layers, station, z, furniture);
+      continue;
+    }
     const group = index % 10 === level % 10;
     const open = !group && random() < (ground ? 0.59 : 0.47);
     const point = studioCoordinates(station.x, station.y, z, station.angle);

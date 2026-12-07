@@ -53,13 +53,12 @@ async function editClippingPlanes(page) {
   assert.notEqual(dragged, 0, 'Dragging the vertical guide in plan moves its cut offset');
   await vertical.press('Home');
   assert.equal(Number(await page.inputValue('#drawingPlaneOffset')), 0);
-  await page.click('#alignDrawingPlane');
   await page.click('#addDrawingPlane');
-  const planes = page.locator('#drawingPlanes .drawing-plane-row');
-  await planes.nth(1).waitFor();
-  await page.selectOption('#drawingPlaneAxis', 'horizontal');
-  await planes.first().getByRole('button', { name: /^Plane 1/ }).click();
+  assert.equal(await page.inputValue('#drawingPlaneAxis'), 'horizontal', 'Plan view adds a horizontal cut');
+  const firstPlane = page.locator('#drawingPlanes .drawing-plane-row').first();
+  await firstPlane.getByRole('button', { name: /^Plane 1/ }).click();
   assert.equal(await page.inputValue('#drawingPlaneAxis'), 'vertical', 'The first plane defines the section view');
+  await page.click('[data-sheet-view="aligned"]');
   await page.locator('#drawingLoading').waitFor({ state: 'hidden' });
   const horizontal = page.getByRole('slider', { name: 'Move horizontal clipping plane 2', exact: true });
   await horizontal.waitFor();
