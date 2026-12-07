@@ -150,7 +150,8 @@ def installer(app, ifw, channel, repository_only=False):
     target = DIST / f"DrawingStudio-{VERSION}-Installer{suffix}"
     identity = os.environ.get("STUDIO_MAC_SIGN_IDENTITY") if MAC else None
     signing_args = ["--sign", identity] if identity else []
-    run(ifw / f"binarycreator{'.exe' if WINDOWS else ''}", "-c", config / "config.xml", "-p", packages, *signing_args, target)
+    run(ifw / f"binarycreator{'.exe' if WINDOWS else ''}", "--offline-only", "-c", config / "config.xml",
+        "-p", packages, *signing_args, target)
     return target
 
 

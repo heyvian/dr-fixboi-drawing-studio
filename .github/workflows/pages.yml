@@ -3,6 +3,11 @@ name: Deploy GitHub Pages
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'desktop/**'
+      - 'rhino-live/**'
+      - '.github/workflows/desktop.yml'
   workflow_run:
     workflows: ['Verify Drawing Studio desktop apps']
     types: [completed]
@@ -20,7 +25,10 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name != 'workflow_run' || (github.event.workflow_run.head_repository.full_name == github.repository && startsWith(github.event.workflow_run.head_branch, 'desktop-preview-v'))
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow_run.head_branch == 'main' || startsWith(github.event.workflow_run.head_branch, 'desktop-preview-v')))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -422,20 +422,6 @@ main:has(.drop-zone:not([hidden])) .drawing-workspace { visibility: hidden; }
   background: #f2f1e9;
   box-shadow: 0 0 12px 6px #f2f1e9;
 }
-.drop-zone .actions { justify-content: start; flex-wrap: wrap; margin: 22px 0 0; }
-.drop-zone .actions button { min-height: 44px; padding: 9px 16px; }
-.drop-zone .actions .primary { color: #211c28; background: #e6fb57; border-color: #272332; box-shadow: 4px 4px 0 #272332; }
-.drop-zone .actions .primary:hover { background: #f2ff95; }
-.landing-download {
-  margin-top: 8px;
-  padding: 2px 0;
-  min-height: auto;
-  border: 0;
-  color: var(--accent);
-  background: transparent;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
 .landing-note { max-width: 43ch; margin: 17px 0 0; color: #484451; font: 11px/1.5 var(--mono); }
 .sample-fragment {
   position: absolute;

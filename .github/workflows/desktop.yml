@@ -2,8 +2,14 @@ name: Verify Drawing Studio desktop apps
 
 on:
   push:
-    branches: ['desktop/**']
+    branches: [main, 'desktop/**']
     tags: ['desktop-preview-v*']
+    paths-ignore:
+      - '**/*.md'
+      - '.github/workflows/pages.yml'
+      - '.github/scripts/public-downloads.mjs'
+      - 'src/js/desktop-downloads.js'
+      - 'tools/Poly-Nation-SVG-to-Layers.jsx'
   workflow_dispatch:
 
 permissions:
@@ -81,7 +87,11 @@ jobs:
           name: web-project
       - run: npm ci --no-audit --no-fund
       - run: python -m pip install -r desktop/requirements.txt
-      - run: python desktop/build.py --ifw-bin (Get-Command binarycreator).Source.Replace('binarycreator.exe', '')
+      - name: Build installer and update repository
+        env:
+          STUDIO_UPDATE_URL: https://heyvian.github.io/dr-fixboi-drawing-studio/updates/windows-x64
+          STUDIO_FEEDBACK_URL: ${{ vars.STUDIO_FEEDBACK_URL }}
+        run: python desktop/build.py --ifw-bin (Get-Command binarycreator).Source.Replace('binarycreator.exe', '')
       - name: Archive the Windows installer
         run: |
           $installer = @(Get-ChildItem 'desktop/dist/*-Installer.exe')
@@ -91,6 +101,12 @@ jobs:
         with:
           name: windows-installer-candidate
           path: DrawingStudio-Setup-Windows-x64.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-update-repository
+          path: desktop/dist/updates/
+          if-no-files-found: error
       - name: Install, test, and benchmark on Windows
         run: python desktop/install_test.py --root "$env:RUNNER_TEMP/studio-test" -- --project-in web.fixboi --project-out windows.fixboi --bench-out windows-benchmark.json
       - name: Verify an installed Windows update
@@ -134,7 +150,17 @@ jobs:
           name: web-project
       - run: npm ci --no-audit --no-fund
       - run: python -m pip install -r desktop/requirements.txt
-      - run: python desktop/build.py --ifw-bin "$(dirname "$(command -v binarycreator)")"
+      - name: Build installer and update repository
+        env:
+          STUDIO_FEEDBACK_URL: ${{ vars.STUDIO_FEEDBACK_URL }}
+        run: |
+          case "$(uname -m)" in
+            arm64) target=arm64 ;;
+            x86_64) target=x64 ;;
+            *) echo "Unsupported macOS architecture" >&2; exit 1 ;;
+          esac
+          python desktop/build.py --ifw-bin "$(dirname "$(command -v binarycreator)")" \
+            --update-url "https://heyvian.github.io/dr-fixboi-drawing-studio/updates/macos-$target"
       - name: Archive installer bundle
         run: |
           case "$(uname -m)" in
@@ -148,6 +174,12 @@ jobs:
         with:
           name: macos-installer-candidate
           path: DrawingStudio-Setup-macOS-*.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-update-repository
+          path: desktop/dist/updates/
+          if-no-files-found: error
       - name: Install, test, and benchmark on macOS
         run: python desktop/install_test.py --root "$RUNNER_TEMP/studio-test" -- --project-in web.fixboi --project-out macos-native.fixboi --bench-out macos-benchmark.json
       - name: Verify an installed macOS update

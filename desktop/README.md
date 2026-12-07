@@ -16,7 +16,9 @@ python desktop/build.py
 
 The app bundle goes into `desktop/dist`. To build an installer, install Qt Installer Framework 4.7 and pass its binary directory to `python desktop/build.py --ifw-bin /path/to/bin`. The verification workflow installs the package, checks exports, benchmarks the renderer, and applies a patch update from a local repository. It saves a project in the web app, opens and saves it on Windows and macOS, and reopens it on the web. [Desktop verification workflow](../.github/workflows/desktop.yml)
 
-A `desktop-preview-v<version>` tag runs the desktop verification jobs. The tag version must match `package.json`. GitHub Pages serves the installer pair after both platforms and the web round-trip pass. It serves the compiled Rhino plugin after that build passes. The packages are available under **Downloads** without a GitHub account.
+App changes on `main` trigger releases. Shared workspace changes deploy to the web and build both desktop apps. Web-only download UI changes deploy the website. A desktop build is published after both installers, updates, and the project round-trip pass. The compiled Rhino plugin is published after its build passes.
+
+The website publishes the installers under **Downloads** and hosts the desktop update repositories. The preview installers set up the update channel automatically. Installed previews check for new releases and offer to open the native updater.
 
 Set `STUDIO_BENCH_MODEL` to a large `.3dm` path, then run `python desktop/test_run.py --app /path/to/app-executable --bench-out benchmark.json`. The default fixture is a 16-floor, 63,552-triangle Rhino model. The test compares median times and checks vector strokes against V2.8.0 in the same runtime. It measures hidden-line removal, a section cut, and four floor drawings. Your checkout must include commit `ab42797` for the baseline.
 
