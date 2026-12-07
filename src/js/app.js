@@ -333,6 +333,10 @@
     closeFileMenu(true);
     $('studioCredits').showModal();
   };
+  $('openDesktopDownloads').onclick = () => {
+    closeFileMenu(true);
+    desktopDownloads.open();
+  };
   // Controls
   $('modeNav').onclick = () => mode !== 'nav' && setMode('nav');
   $('modeDraw').onclick = () => mode !== 'draw' && setMode('draw');
