@@ -1,8 +1,8 @@
 const feedbackPolicy = (() => {
   const scopes = Object.freeze({
-    focused: '5,000–20,000 tokens',
-    workflow: '20,000–70,000 tokens',
-    broad: '70,000–200,000+ tokens'
+    focused: 'One specific issue',
+    workflow: 'Part of a workflow',
+    broad: 'Several workflows or core drawing behavior'
   });
   const kinds = Object.freeze({ bug: 'bug', feature: 'enhancement' });
   const operations = Object.freeze(['import', 'replace Rhino model', 'render drawing', 'export', 'save project']);

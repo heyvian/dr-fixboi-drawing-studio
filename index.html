@@ -425,6 +425,23 @@
               </label>
             </div>
             <div id="clipMenu" class="inspector-pane clip-panel" role="tabpanel" aria-labelledby="clipMenuToggle" hidden>
+              <fieldset class="drawing-cut-style" id="drawingCutStyle" hidden>
+                <legend>Cut solids</legend>
+                <label class="drawing-view-field">Treatment
+                  <select id="drawingCutTreatment">
+                    <option value="none">None</option>
+                    <option value="solid">Solid fill</option>
+                    <option value="diagonal">Diagonal hatch</option>
+                    <option value="crosshatch">Crosshatch</option>
+                  </select>
+                </label>
+                <div class="drawing-cut-fields" id="drawingCutFields" hidden>
+                  <label class="drawing-view-field">Cut colour <input id="drawingCutColor" type="color" /></label>
+                  <label class="drawing-view-field" id="drawingHatchField" hidden>Spacing (mm)
+                    <input id="drawingHatchSpacing" type="number" min="0.5" max="20" step="0.1" />
+                  </label>
+                </div>
+              </fieldset>
               <section class="clipping-objects" aria-labelledby="clippingObjectsTitle">
                 <h3 id="clippingObjectsTitle">Clipping objects</h3>
                 <div class="drawing-plane-actions">
@@ -546,23 +563,6 @@
                   <p class="hint">The cut stays at the sheet scale.</p>
                 </div>
               </div>
-              <fieldset class="drawing-cut-style" id="drawingCutStyle" hidden>
-                <legend>Cut solids</legend>
-                <label class="drawing-view-field">Treatment
-                  <select id="drawingCutTreatment">
-                    <option value="none">None</option>
-                    <option value="solid">Solid fill</option>
-                    <option value="diagonal">Diagonal hatch</option>
-                    <option value="crosshatch">Crosshatch</option>
-                  </select>
-                </label>
-                <div class="drawing-cut-fields" id="drawingCutFields" hidden>
-                  <label class="drawing-view-field">Cut colour <input id="drawingCutColor" type="color" /></label>
-                  <label class="drawing-view-field" id="drawingHatchField" hidden>Spacing (mm)
-                    <input id="drawingHatchSpacing" type="number" min="0.5" max="20" step="0.1" />
-                  </label>
-                </div>
-              </fieldset>
               <label class="drawing-view-field"
                 >Storey height (m)
                 <input id="drawingStorey" type="number" min="1" max="20" step="0.1" />
@@ -759,7 +759,6 @@
             <option value="broad">Several workflows or core drawing behavior</option>
           </select>
         </label>
-        <p class="hint">Rough Codex estimate <strong id="feedbackEstimate"></strong></p>
         <p class="hint" id="feedbackPrivacy">The report and its screenshots will be public on GitHub.</p>
         <div id="feedbackDevice" hidden>
           <p>Enter <strong id="feedbackDeviceCode"></strong> on GitHub to connect your account.</p>
@@ -772,7 +771,7 @@
           <a id="feedbackGitHub" href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues/new" hidden>Open GitHub form</a>
           <a id="feedbackIssue" href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues" hidden>View submitted issue</a>
         </div>
-        <p class="feedback-coffee">Like the app? I like oatmeal lattes.</p>
+        <p class="feedback-coffee">Like the app? I like oat milk lattes.</p>
       </form>
     </dialog>
     <dialog id="desktopDownloads" aria-labelledby="desktopDownloadsTitle">

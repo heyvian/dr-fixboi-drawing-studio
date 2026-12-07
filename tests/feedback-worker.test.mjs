@@ -45,7 +45,8 @@ test('feedback relay signs in, limits access, attaches images and recovers issue
     assert.equal((await (await post('/feedback/reports', bug, auth.session)).json()).number, 1);
     assert.equal(app.issues.length, 1);
     assert.deepEqual(app.issues[0].labels, ['bug']);
-    assert.match(app.issues[0].body, /5,000–20,000 tokens/);
+    assert.match(app.issues[0].body, /## Estimated scope\n\nOne specific issue/);
+    assert.doesNotMatch(app.issues[0].body, /Codex estimate|tokens/);
     assert.match(app.issues[0].body, /\n    Actual result/);
     assert.match(app.issues[0].body, /Steps to reproduce/);
     assert.match(app.issues[0].body, /Recent failed operations: render drawing/);
@@ -63,7 +64,8 @@ test('feedback relay signs in, limits access, attaches images and recovers issue
     const created = await post('/feedback/reports', feature, auth.session);
     assert.equal(created.status, 201);
     assert.deepEqual(app.issues[1].labels, ['enhancement']);
-    assert.match(app.issues[1].body, /70,000–200,000\+ tokens/);
+    assert.match(app.issues[1].body, /## Estimated scope\n\nSeveral workflows/);
+    assert.doesNotMatch(app.issues[1].body, /Codex estimate|tokens/);
     assert.doesNotMatch(app.issues[1].body, /## Diagnostics|## Expected result/);
   } finally {
     app.restore();
