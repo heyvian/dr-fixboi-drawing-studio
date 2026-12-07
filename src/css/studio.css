@@ -652,14 +652,19 @@ main:has(.drop-zone:not([hidden])) .drawing-workspace { visibility: hidden; }
   .drawing-paper::before, .drawing-paper::after, .workbench-fragments, #studioCredits { display: none; }
 }
 
-#studioCredits, #customPaperDialog {
+#studioCredits, #customPaperDialog, #fileDetailsDialog {
   max-width: min(34rem, calc(100vw - 4rem));
   padding: 24px;
   background: var(--paper);
   color: var(--ink);
   border: 2px solid var(--accent);
 }
-#studioCredits::backdrop, #customPaperDialog::backdrop, #sheetExport::backdrop { background: #201724a3; }
+#studioCredits::backdrop, #customPaperDialog::backdrop, #sheetExport::backdrop, #fileDetailsDialog::backdrop { background: #201724a3; }
+#fileDetailsDialog { box-sizing: border-box; width: min(34rem, calc(100vw - 24px)); }
+#fileDetailsDialog form { float: right; margin-inline-start: 12px; }
+#fileDetailsDialog h2 { margin: 0 0 16px; }
+#importStatus { clear: both; line-height: 1.5; }
+#importStatus ul { margin-bottom: 0; padding-inline-start: 22px; }
 #customPaperDialog form { display: grid; gap: 12px; }
 #customPaperDialog h2, #customPaperDialog p { margin: 0; }
 #customPaperDialog label { display: grid; gap: 4px; font-weight: 650; }

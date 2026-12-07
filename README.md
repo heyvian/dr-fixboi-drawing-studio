@@ -28,6 +28,10 @@ The desktop app watches an open local Rhino file and shows **Update model** when
 
 With **Cuts** open, drag any highlighted cut line that is edge-on in the current plan, elevation, or orthographic section. The drawing updates when you release the line. The line snaps near zero, and the offset slider and number field are still available. Focus a cut line to move it with the arrow keys or press **Home** to return to zero.
 
+Under **Cuts → Clipping objects**, choose **Box**, **Spheroid**, or **Model object**, then click **Add object**. A source object needs a closed mesh and is hidden from the drawing while it serves as a cutter. Move or resize the selected clipping object using its on-sheet handles or the position and size fields. **Keep geometry** applies to the combined volume of all clipping objects. The sheet and exports include the resulting cut edges, while saved views and `.fixboi` projects retain the clipping objects and their settings.
+
+Open **File → File details…** to see the model summary, units, and import warnings.
+
 On phones, open models or projects, switch projections, and browse saved sheet views. Use a larger screen with a mouse and keyboard for drawing setup and export. The inspector tabs support arrow keys, Home and End. **Skip to viewport** appears at the start of the keyboard tab order after loading a model.
 
 Choose **Auto fit** or a fixed drawing scale from 1:1 to 1:5000. Changing the scale keeps whatever is at the centre of the sheet in place. The working sheet, named views and export preferences are stored in the current browser. Reopen the same model to continue. Your model file stays on your device.

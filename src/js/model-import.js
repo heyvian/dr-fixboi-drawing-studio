@@ -141,8 +141,10 @@ class ModelBuilder {
   }
 
   // Start a Rhino object. Geometry is added to the returned record with tri() and seg().
-  object(layer, name, color) {
-    const record = { layer, name: name || 'Object ' + (this.objects.length + 1), color, tris: [], segs: [] };
+  object(layer, name, color, sourceId) {
+    const label = name || 'Object ' + (this.objects.length + 1);
+    const id = sourceId || JSON.stringify([this.layers[layer].key, label, this.objects.length]);
+    const record = { id, layer, name: label, color, tris: [], segs: [] };
     this.objects.push(record);
     return record;
   }
@@ -197,6 +199,7 @@ class ModelBuilder {
           reach = Math.max(reach, Math.hypot(p[0], p[2]));
         }
     const builder = this;
+    const objectsById = new Map(builder.objects.map((object) => [object.id, object]));
     return {
       name: this.name,
       reach: Math.max(reach, 1),
@@ -207,14 +210,23 @@ class ModelBuilder {
       layers: this.layers.filter((layer) => layer.triangles || layer.segments),
       warnings: this.warnings,
       triangleCount: this.triangleCount,
+      clippingObjects: () => builder.objects.filter(({ tris }) => tris.length).map(({ id, name, layer }) =>
+        ({ id, name, layer: builder.layers[layer].label })),
+      clippingObject(id) {
+        const object = objectsById.get(id);
+        if (!object?.tris.length) return null;
+        return Array.from({ length: object.tris.length / 9 }, (_, index) =>
+          [0, 3, 6].map((vertex) => toDrawing(object.tris, index * 9 + vertex)));
+      },
       // Build the flat vertex buffers drawingGeometry() reads, honouring layer visibility and colour.
       // Each vertex is 10 floats: position (3), normal (3) and colour (4). Triangles go to 'solid'
       // (or 'glass' for glazing layers) and segments to 'lines'. 'groups' records where each Rhino
       // object starts in every buffer.
-      assemble(includeStudioFloor, includeLayer) {
+      assemble(includeStudioFloor, includeLayer, excludeObjects) {
         const mesh = { solid: [], glass: [], lines: [], groups: [] };
         const layerColors = builder.layers.map((layer) => layer.overrideColor ? rgb(layer.overrideColor) : layer.color);
         for (const object of builder.objects) {
+          if (excludeObjects?.has(object.id)) continue;
           const layer = builder.layers[object.layer];
           if (!layer.visible || (includeLayer && !includeLayer(layer))) continue;
           const studio = object.studioFloor !== undefined;
@@ -383,23 +395,24 @@ async function importRhino(r, bytes, name, unitChoice = 'auto', progress = () =>
       }
     }
 
-    function addRhinoObject(attributes, geometry, matrix, depth, parentAppearance) {
+    function addRhinoObject(attributes, geometry, matrix, depth, parentAppearance, instancePath = '') {
       if (!geometry || !attributes.visible) return;
       const layer = byIndex.get(attributes.layerIndex);
       if (layer && !layerVisible(layer)) return;
       const key = layer?.key || 'Default';
       const layerIdx = builder.layer(key, layer?.color, true, layer?.plotWeight ?? 0, layer?.path ?? key);
       const appearance = objectAppearance(attributes, layerIdx, parentAppearance);
+      const sourceId = attributes.id ? `${instancePath}/${attributes.id}` : '';
       if (geometry.constructor.name === 'InstanceReference') {
-        expandBlock(geometry, matrix, depth, appearance);
+        expandBlock(geometry, matrix, depth, appearance, sourceId);
         return;
       }
-      const record = builder.object(layerIdx, attributes.name || layer?.path || key, appearance.color);
+      const record = builder.object(layerIdx, attributes.name || layer?.path || key, appearance.color, sourceId);
       record.colorLayer = appearance.colorLayer;
       addGeometry(record, geometry, matrix);
     }
 
-    function expandBlock(geometry, matrix, depth, appearance) {
+    function expandBlock(geometry, matrix, depth, appearance, instancePath) {
       if (depth >= 32) return skip('Block (nested too deeply)');
       stats.instances++;
       const definition = definitions.findId(geometry.parentIdefId);
@@ -411,7 +424,7 @@ async function importRhino(r, bytes, name, unitChoice = 'auto', progress = () =>
           if (!member) continue;
           const attributes = member.attributes(), shape = member.geometry();
           try {
-            addRhinoObject(attributes, shape, next, depth + 1, appearance);
+            addRhinoObject(attributes, shape, next, depth + 1, appearance, instancePath);
           } finally {
             dispose(shape);
             dispose(attributes);

@@ -140,6 +140,13 @@ const { version } = require('../package.json');
   assert.strictEqual(await page.locator('#fileMenu[open]').count(), 0);
   // A new model opens in 3D navigation. Orbit and zoom, then draw that view.
   await page.waitForSelector('#navStage:not([hidden])');
+  assert(await page.locator('#importActivity').isHidden());
+  await page.locator('#fileMenuToggle').click();
+  await page.getByRole('button', { name: 'File details…', exact: true }).click();
+  const fileDetails = page.getByRole('dialog', { name: 'File details' });
+  await fileDetails.waitFor();
+  assert.match(await fileDetails.locator('#importStatus').textContent(), /The Optics Building/);
+  await fileDetails.getByRole('button', { name: 'Close', exact: true }).click();
   await page.waitForTimeout(500);
   await shot('nav-home');
   assert.ok(await page.evaluate(() => viewer.edgeCount) > 0, 'mesh edges are drawn');
@@ -477,6 +484,39 @@ const { version } = require('../package.json');
   assert.strictEqual(await page.locator('#savedViews button').count(), 0, 'saved views are isolated by model');
   await shot('obj');
 
+  await page.click('#clipMenuToggle');
+  await page.selectOption('#drawingVolumeKind', 'spheroid');
+  await page.click('#addDrawingVolume');
+  const widthField = page.locator('#drawingVolumeSize').getByRole('spinbutton', { name: 'Width' });
+  await widthField.fill('14');
+  await widthField.press('Tab');
+  const xField = page.locator('#drawingVolumeCenter').getByRole('spinbutton', { name: 'X', exact: true });
+  await xField.fill('2');
+  await xField.press('Tab');
+  await page.selectOption('#drawingVolumeMode', 'outside');
+  await page.locator('#drawingLoading').waitFor({ state: 'hidden' });
+  const moveHandle = page.locator('[data-volume-handle="move"]');
+  await moveHandle.waitFor();
+  await page.locator('#fileMenuToggle').click();
+  const [volumeProject] = await Promise.all([page.waitForEvent('download'), page.click('#saveProject')]);
+  const restored = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  await restored.goto(appUrl);
+  await restored.setInputFiles('#fileInput', { name: 'Volumes.fixboi', mimeType: 'application/octet-stream',
+    buffer: await fs.promises.readFile(await volumeProject.path()) });
+  await restored.waitForFunction(() => document.querySelector('#fileName').textContent === 'Volumes.fixboi');
+  await restored.click('#modeDraw');
+  await restored.click('#clipMenuToggle');
+  assert.equal(await restored.inputValue('#drawingVolumeMode'), 'outside');
+  assert.equal(await restored.locator('#drawingVolumeSize').getByRole('spinbutton', { name: 'Width' }).inputValue(), '14');
+  assert.equal(await restored.locator('#drawingVolumeCenter').getByRole('spinbutton', { name: 'X', exact: true }).inputValue(), '2');
+  assert.match(await restored.locator('#drawingVolumeSelection option').textContent(), /Spheroid/);
+  await restored.selectOption('#drawingVolumeKind', 'model');
+  await restored.click('#addDrawingVolume');
+  assert.match(await restored.locator('#drawingVolumeSelection option:checked').textContent(), /Box/);
+  assert.equal(await restored.locator('#drawingVolumeSelection option').count(), 2);
+  await restored.close();
+  await page.getByRole('button', { name: 'Remove selected clipping object' }).click();
+
   await choose('#drawingPaper', 'custom');
   await page.fill('#customPaperName', 'Desk proof');
   await page.fill('#customPaperWidth', '250');
@@ -579,7 +619,7 @@ const { version } = require('../package.json');
     const reader = page.waitForResponse((response) => response.url().endsWith('/vendor/rhino3dm/rhino3dm.wasm'));
     await page.setInputFiles('#fileInput', { name: 'fixture.3dm', mimeType: 'application/octet-stream', buffer: Buffer.from(bytes) });
     assert((await reader).ok(), 'the browser loaded the local Rhino WebAssembly reader');
-    await page.waitForFunction(() => document.querySelector('#importStatus').textContent.includes('12 triangles'));
+    await page.waitForFunction(() => document.querySelector('#importStatus').textContent.includes('fixture.3dm:'));
     assert.strictEqual(await page.inputValue('#unitSelect'), 'auto', 'a new file clears the old override');
     assert.match(await page.locator('#importStatus').textContent(), /3\.0 m tall · Millimetres \(from file\)/);
     await page.click('#modeDraw');
@@ -687,11 +727,12 @@ const { version } = require('../package.json');
       const drawingBefore = await reopened.locator('#drawingSheet').innerHTML();
       const cameraBefore = await reopened.evaluate(() => viewer.projectState());
 
-      async function replaceModel(tab, name, buffer, statusText) {
+      async function replaceModel(tab, name, buffer, statusText, target = 'importStatus') {
         await tab.click('#fileMenuToggle');
         const [picker] = await Promise.all([tab.waitForEvent('filechooser'), tab.click('#replaceRhinoModel')]);
         await picker.setFiles({ name, mimeType: 'application/octet-stream', buffer });
-        await tab.waitForFunction((text) => document.querySelector('#importStatus').textContent.includes(text), statusText);
+        await tab.waitForFunction(({ target, statusText }) => document.getElementById(target).textContent.includes(statusText),
+          { target, statusText });
       }
       const revisionBytes = Buffer.from(makeRhinoRevision(r, bytes));
       await replaceModel(reopened, 'revision.3dm', revisionBytes, 'Model updated from revision.3dm');
@@ -708,7 +749,7 @@ const { version } = require('../package.json');
       assert.match(await reopened.locator('#modelUnitsUsed').textContent(), /metres \(from file\)/);
       assert.match(await reopened.locator('#projectModelSource').textContent(), /revision\.3dm/);
       await reopened.locator('#fileMenuToggle').press('Escape');
-      await replaceModel(reopened, 'unreadable.3dm', Buffer.from('unreadable'), 'Could not replace the Rhino model');
+      await replaceModel(reopened, 'unreadable.3dm', Buffer.from('unreadable'), 'Could not replace the Rhino model', 'importActivity');
       assert.strictEqual(await reopened.inputValue('#drawingScale'), '50');
       assert.strictEqual(await reopened.getByLabel('Colour for Envelope', { exact: true }).inputValue(), '#3068a7');
       await reopened.click('#fileMenuToggle');

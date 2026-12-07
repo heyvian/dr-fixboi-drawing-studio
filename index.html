@@ -59,6 +59,7 @@
             </label>
             <p id="modelUnitsUsed" class="hint" hidden></p>
             <p id="projectModelSource" class="hint" hidden></p>
+            <button type="button" id="openFileDetails" aria-haspopup="dialog" hidden>File details…</button>
             <button type="button" id="openFeedback" aria-haspopup="dialog">Send feedback…</button>
             <button type="button" id="openCredits">Credits</button>
           </div>
@@ -76,11 +77,11 @@
         <span class="registration-mark" aria-hidden="true"></span>
         <div>
           <h1 aria-label="Dr. FixBoi®’s Drawing Studio">Dr. FixBoi<sup>®</sup>’s</h1>
-          <p class="sub">Drawing studio <span class="app-version" id="appVersion">V2.9.5</span></p>
+          <p class="sub">Drawing studio <span class="app-version" id="appVersion">V2.10.0</span></p>
         </div>
       </div>
     </header>
-    <div id="importStatus" class="import-status" role="status" hidden></div>
+    <div id="importActivity" class="import-status" role="status" hidden></div>
     <div id="rhinoLinkStatus" class="import-status warn rhino-link-status" hidden>
       <span id="rhinoLinkMessage" role="status"></span>
       <button type="button" id="applyRhinoLink">Update model</button>
@@ -424,6 +425,46 @@
               </label>
             </div>
             <div id="clipMenu" class="inspector-pane clip-panel" role="tabpanel" aria-labelledby="clipMenuToggle" hidden>
+              <section class="clipping-objects" aria-labelledby="clippingObjectsTitle">
+                <h3 id="clippingObjectsTitle">Clipping objects</h3>
+                <div class="drawing-plane-actions">
+                  <select id="drawingVolumeKind" aria-label="Clipping object shape">
+                    <option value="box">Box</option>
+                    <option value="spheroid">Spheroid</option>
+                    <option value="model">Model object</option>
+                  </select>
+                  <button type="button" id="addDrawingVolume">Add object</button>
+                </div>
+                <label class="drawing-view-field" id="drawingVolumeSourceField" hidden>Source object
+                  <select id="drawingVolumeSource" aria-describedby="drawingVolumeStatus"></select>
+                </label>
+                <p id="drawingVolumeStatus" class="hint" role="status" hidden></p>
+                <div id="drawingVolumeFields" class="clipping-objects" hidden>
+                  <label class="drawing-view-field">Keep geometry
+                    <select id="drawingVolumeMode">
+                      <option value="inside">Inside the clipping objects</option>
+                      <option value="outside">Outside the clipping objects</option>
+                    </select>
+                  </label>
+                  <div class="drawing-plane-actions">
+                    <select id="drawingVolumeSelection" aria-label="Selected clipping object"></select>
+                    <button type="button" id="removeDrawingVolume" aria-label="Remove selected clipping object">Remove</button>
+                  </div>
+                  <fieldset id="drawingVolumeCenter" class="clipping-coordinates">
+                    <legend>Position from model datum (m)</legend>
+                    <label>X<input type="number" step="0.1" /></label>
+                    <label>Y<input type="number" step="0.1" /></label>
+                    <label>Z<input type="number" step="0.1" /></label>
+                  </fieldset>
+                  <fieldset id="drawingVolumeSize" class="clipping-coordinates">
+                    <legend>Size (m)</legend>
+                    <label>Width<input type="number" step="0.1" min="0.001" /></label>
+                    <label>Depth<input type="number" step="0.1" min="0.001" /></label>
+                    <label>Height<input type="number" step="0.1" min="0.001" /></label>
+                  </fieldset>
+                  <p class="hint" id="drawingVolumeGuideHelp" hidden>Drag the centre to move the object or the outer handle to resize it.</p>
+                </div>
+              </section>
               <h3>Clipping planes</h3>
               <p class="hint" id="drawingNoPlanes">Add a plane to cut the model and make a plan or section.</p>
               <button type="button" id="addDrawingPlane">Add plane</button>
@@ -667,6 +708,11 @@
         <div class="dialog-actions"><button type="button" id="cancelCustomPaper">Cancel</button><button type="submit" class="primary">Save and use</button></div>
       </form>
     </dialog>
+    <dialog id="fileDetailsDialog" aria-labelledby="fileDetailsTitle">
+      <form method="dialog"><button>Close</button></form>
+      <h2 id="fileDetailsTitle">File details</h2>
+      <div id="importStatus"></div>
+    </dialog>
     <dialog id="studioCredits" aria-labelledby="creditsTitle">
       <form method="dialog"><button aria-label="Close credits">Close</button></form>
       <h2 id="creditsTitle">Open-source credits</h2>
@@ -789,6 +835,7 @@
     <script src="src/js/project-file.js"></script>
     <script src="src/js/drawing-raster.js"></script>
     <script src="src/js/drawing-core.js"></script>
+    <script src="src/js/drawing-volumes.js"></script>
     <script src="src/js/drawing-render.js"></script>
     <script src="src/js/model-import.js"></script>
     <script src="src/js/exchange-import.js"></script>
@@ -800,6 +847,7 @@
     <script src="src/js/drawing-psd.js"></script>
     <script src="src/js/workspace.js"></script>
     <script src="src/js/sheet-export-ui.js"></script>
+    <script src="src/js/drawing-volume-ui.js"></script>
     <script src="src/js/drawing-ui.js"></script>
     <script src="src/js/studio-art.js"></script>
     <script src="src/js/app.js"></script>
