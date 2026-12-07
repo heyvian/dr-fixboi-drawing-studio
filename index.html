@@ -60,7 +60,7 @@
           </div>
         </details>
         <span id="fileName" class="file-name" hidden></span>
-        <input id="fileInput" type="file" accept=".3dm,.obj,.fixboi" hidden />
+        <input id="fileInput" type="file" accept=".3dm,.obj,.ifc,.gltf,.glb,.fixboi,.bin" multiple hidden />
         <input id="replaceRhinoInput" type="file" accept=".3dm" hidden />
       </div>
       <div class="mode-tabs" role="group" aria-label="Mode">
@@ -94,7 +94,7 @@
               <button type="button" class="primary" id="openFileZone">Open model or project</button>
               <button type="button" id="loadSampleZone">Load sample</button>
             </div>
-            <p class="landing-note">Drop a .3dm, .obj, or .fixboi project anywhere on the plate. Files are processed in your browser.</p>
+            <p class="landing-note">Drop a .3dm, .obj, .ifc, .gltf, .glb, or .fixboi file anywhere on the plate. Files are processed on your device.</p>
             <p class="mobile-view-note">For drawing and exporting, use a larger screen with a mouse and keyboard.</p>
           </div>
           <figure class="sample-fragment">
@@ -674,9 +674,11 @@
     <script src="src/js/util.js"></script>
     <script src="src/js/contrast.js"></script>
     <script src="src/js/project-file.js"></script>
+    <script src="src/js/drawing-raster.js"></script>
     <script src="src/js/drawing-core.js"></script>
     <script src="src/js/drawing-render.js"></script>
     <script src="src/js/model-import.js"></script>
+    <script src="src/js/exchange-import.js"></script>
     <script src="src/js/navigate.js"></script>
     <script src="src/vendor/opentype.min.js"></script>
     <script src="src/vendor/label-font.js"></script>

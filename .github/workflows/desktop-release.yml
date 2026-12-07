@@ -1,0 +1,138 @@
+name: Sign Drawing Studio desktop builds
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    environment: desktop-release
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: jurplel/install-qt-action@v4
+        with:
+          no-qt-binaries: true
+          tools: 'tools_ifw,qt.tools.ifw.47'
+      - run: npm ci --no-audit --no-fund
+      - run: python -m pip install -r desktop/requirements.txt
+      - run: python desktop/build.py
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\desktop\dist\Drawing Studio\Drawing Studio.exe
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Package the signed application and update repository
+        env:
+          STUDIO_UPDATE_URL: ${{ vars.STUDIO_WINDOWS_UPDATE_URL }}
+        run: |
+          if (-not $env:STUDIO_UPDATE_URL) { throw "Set STUDIO_WINDOWS_UPDATE_URL in the desktop-release environment." }
+          python desktop/build.py --installer-only --ifw-bin (Get-Command binarycreator).Source.Replace('binarycreator.exe', '')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\desktop\dist
+          files-folder-filter: exe
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Verify Authenticode signatures
+        run: |
+          $files = @(Get-Item 'desktop/dist/Drawing Studio/Drawing Studio.exe') + @(Get-ChildItem 'desktop/dist/*-Installer.exe')
+          foreach ($file in $files) {
+            if ((Get-AuthenticodeSignature $file.FullName).Status -ne 'Valid') { throw "Signature failed for $($file.Name)" }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: drawing-studio-windows-signed
+          path: |
+            desktop/dist/*-Installer.exe
+            desktop/dist/updates/
+
+  macos:
+    runs-on: macos-15
+    environment: desktop-release
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: jurplel/install-qt-action@v4
+        with:
+          no-qt-binaries: true
+          tools: 'tools_ifw,qt.tools.ifw.47'
+      - run: npm ci --no-audit --no-fund
+      - run: python -m pip install -r desktop/requirements.txt
+      - name: Sign, notarize, and package the application
+        env:
+          STUDIO_UPDATE_URL: ${{ vars.STUDIO_MACOS_UPDATE_URL }}
+          APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        shell: bash
+        run: |
+          test -n "$STUDIO_UPDATE_URL" || { echo "Set STUDIO_MACOS_UPDATE_URL in the desktop-release environment."; exit 1; }
+          keychain="$RUNNER_TEMP/studio-signing.keychain-db"
+          certificate="$RUNNER_TEMP/studio-signing.p12"
+          keychain_password="$(openssl rand -hex 24)"
+          trap 'security delete-keychain "$keychain" 2>/dev/null || true; rm -f "$certificate"' EXIT
+          printf '%s' "$APPLE_CERTIFICATE_P12_BASE64" | base64 -D > "$certificate"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security list-keychains -d user -s "$keychain"
+          security import "$certificate" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
+          export STUDIO_MAC_SIGN_IDENTITY="$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application:/ {print $2; exit}')"
+          test -n "$STUDIO_MAC_SIGN_IDENTITY" || { echo "The P12 must contain a Developer ID Application identity."; exit 1; }
+          notarize() {
+            local bundle="$1"
+            local archive="$RUNNER_TEMP/studio-notarization.zip"
+            rm -f "$archive"
+            ditto -c -k --keepParent "$bundle" "$archive"
+            xcrun notarytool submit "$archive" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --wait
+            xcrun stapler staple "$bundle"
+            xcrun stapler validate "$bundle"
+          }
+          python desktop/build.py
+          notarize 'desktop/dist/Drawing Studio.app'
+          python desktop/build.py --installer-only --ifw-bin "$(dirname "$(command -v binarycreator)")"
+          installer="$(find desktop/dist -maxdepth 1 -name '*-Installer.app' -print -quit)"
+          codesign --verify --deep --strict "$installer"
+          notarize "$installer"
+          ditto -c -k --keepParent "$installer" drawing-studio-macos-signed.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: drawing-studio-macos-signed
+          path: |
+            drawing-studio-macos-signed.zip
+            desktop/dist/updates/

@@ -1,0 +1,156 @@
+name: Verify Drawing Studio desktop apps
+
+on:
+  push:
+    branches: ['desktop/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright-core install --with-deps chromium
+      - run: npm run build:web
+      - name: Test the web app and create the round-trip project
+        shell: bash
+        run: |
+          node tests/serve.js &
+          trap 'kill "$!" 2>/dev/null || true' EXIT
+          for wait in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:8080/ -o /dev/null; then break; fi
+            sleep 1
+          done
+          export APP_URL=http://127.0.0.1:8080/
+          export BROWSER_EXECUTABLE="$(node -e 'process.stdout.write(require("playwright-core").chromium.executablePath())')"
+          npm test
+          STUDIO_PROJECT_OUT=web.fixboi node tests/desktop-parity.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-project
+          path: web.fixboi
+
+  windows:
+    needs: web
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: jurplel/install-qt-action@v4
+        with:
+          no-qt-binaries: true
+          tools: 'tools_ifw,qt.tools.ifw.47'
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-project
+      - run: npm ci --no-audit --no-fund
+      - run: python -m pip install -r desktop/requirements.txt
+      - run: python desktop/build.py --ifw-bin (Get-Command binarycreator).Source.Replace('binarycreator.exe', '')
+      - name: Install, test, and benchmark on Windows
+        run: python desktop/install_test.py --root "$env:RUNNER_TEMP/studio-test" -- --project-in web.fixboi --project-out windows.fixboi --bench-out windows-benchmark.json
+      - name: Verify an installed Windows update
+        run: |
+          npm version patch --no-git-tag-version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python desktop/build.py --repository-only --ifw-bin (Get-Command binarycreator).Source.Replace('binarycreator.exe', '')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python desktop/update_test.py --root "$env:RUNNER_TEMP/studio-test" --project windows.fixboi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-project
+          path: windows.fixboi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-verification
+          path: |
+            windows-benchmark.json
+            desktop/dist/*-Installer.exe
+
+  macos:
+    needs: windows
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: jurplel/install-qt-action@v4
+        with:
+          no-qt-binaries: true
+          tools: 'tools_ifw,qt.tools.ifw.47'
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-project
+      - run: npm ci --no-audit --no-fund
+      - run: python -m pip install -r desktop/requirements.txt
+      - run: python desktop/build.py --ifw-bin "$(dirname "$(command -v binarycreator)")"
+      - name: Install, test, and benchmark on macOS
+        run: python desktop/install_test.py --root "$RUNNER_TEMP/studio-test" -- --project-in windows.fixboi --project-out macos.fixboi --bench-out macos-benchmark.json
+      - name: Verify an installed macOS update
+        run: |
+          npm version patch --no-git-tag-version
+          python desktop/build.py --repository-only --ifw-bin "$(dirname "$(command -v binarycreator)")"
+          python desktop/update_test.py --root "$RUNNER_TEMP/studio-test" --project macos.fixboi
+      - name: Archive installer bundle
+        run: ditto -c -k --keepParent "$(find desktop/dist -maxdepth 1 -name '*-Installer.app' -print -quit)" macos-installer.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-project
+          path: macos.fixboi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-verification
+          path: |
+            macos-benchmark.json
+            macos-installer.zip
+
+  round-trip:
+    needs: macos
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-project
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright-core install --with-deps chromium
+      - run: npm run build:web
+      - name: Reopen the project on the web
+        run: |
+          node tests/serve.js &
+          trap 'kill "$!" 2>/dev/null || true' EXIT
+          for wait in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:8080/ -o /dev/null; then break; fi
+            sleep 1
+          done
+          STUDIO_PROJECT_IN=macos.fixboi node tests/desktop-parity.cjs

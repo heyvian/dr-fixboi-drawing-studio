@@ -5,7 +5,8 @@ const PROJECT_MAGIC = 'FIXBOI1\n';
 const PROJECT_HEADER_SIZE = PROJECT_MAGIC.length + 4;
 const PROJECT_MAX_MANIFEST = 16 * 1024 * 1024;
 const PROJECT_EXTENSION = /\.fixboi$/i;
-const PROJECT_MODEL_EXTENSION = /\.(3dm|obj)$/i;
+const PROJECT_MODEL_EXTENSION = /\.(3dm|obj|ifc|gltf|glb)$/i;
+const MODEL_FILE_ACCEPT = '.3dm,.obj,.ifc,.gltf,.glb';
 
 function projectIdentifier() {
   return Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8, '0')).join('');

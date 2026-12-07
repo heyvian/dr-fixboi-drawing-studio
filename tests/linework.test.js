@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const renderer = ['util.js', 'contrast.js', 'drawing-core.js', 'drawing-render.js']
+const renderer = ['util.js', 'contrast.js', 'drawing-raster.js', 'drawing-core.js', 'drawing-render.js']
   .map((file) => fs.readFileSync(path.join(__dirname, '..', 'src', 'js', file), 'utf8'))
   .join('\n');
 const { drawingPens, drawingDepthBand, renderDrawing, sectionHatch, paperContrast, accessibleInk } = vm.runInNewContext(

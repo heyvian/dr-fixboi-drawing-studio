@@ -2073,7 +2073,8 @@ const openDrawingWorkspace = (() => {
     drawingPrintPages.replaceChildren(...sheets);
     document.body.classList.add('printing-drawing');
     pageStyle.textContent = `@page { size: ${width}in ${height}in; margin: 0; }`;
-    window.print();
+    if (window.studioPrintSheet) window.studioPrintSheet(width, height);
+    else window.print();
   }
 
   async function prepareFloorPrint(signal, report) {

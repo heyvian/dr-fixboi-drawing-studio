@@ -107,4 +107,31 @@ function makeRhinoRevision(r, originalBytes) {
   return bytes;
 }
 
-module.exports = { makeFixture, makeRhinoRevision };
+async function makeBenchmarkFixture() {
+  const r = await rhino3dm();
+  const doc = new r.File3dm();
+  doc.settings().modelUnitSystem = r.UnitSystem.Meters;
+  const layer = doc.layers().addLayer('Structure', { r: 80, g: 110, b: 120, a: 255 });
+  const attributes = new r.ObjectAttributes();
+  attributes.layerIndex = layer;
+  const addBox = (min, max) => {
+    const mesh = boxMesh(r, min, max);
+    doc.objects().add(mesh, attributes);
+    mesh.delete();
+  };
+  for (let floor = 0; floor < 16; floor++) {
+    const elevation = floor * 3.5;
+    addBox([0, 0, elevation], [61, 45, elevation + 0.25]);
+    for (let x = 0; x < 15; x++) for (let y = 0; y < 11; y++) {
+      const left = x * 4, front = y * 4;
+      addBox([left, front, elevation], [left + 0.4, front + 0.4, elevation + 3.5]);
+      addBox([left, front + 2, elevation + 0.25], [left + 2, front + 2.18, elevation + 3.1]);
+    }
+  }
+  const bytes = doc.toByteArray();
+  attributes.delete();
+  doc.delete();
+  return bytes;
+}
+
+module.exports = { makeFixture, makeRhinoRevision, makeBenchmarkFixture };

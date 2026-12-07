@@ -1,0 +1,39 @@
+// A render pass uses temporary buffers. No view into the WebAssembly heap may outlive the pass.
+function createDrawingRaster(width, height, { paint = false, outline = false, occlusion = false } = {}) {
+  const pixels = width * height;
+  const kernel = typeof drawingRasterKernel === 'undefined' ? null : drawingRasterKernel;
+  const bytes = pixels * (4 + (paint ? 4 : 0) + (occlusion ? 4 : 0) + (outline ? 6 : 0));
+  const start = 65536;
+  let memory = kernel?.memory;
+  if (memory) {
+    const pages = Math.ceil((start + bytes - memory.buffer.byteLength) / 65536);
+    if (pages > 0) {
+      try {
+        memory.grow(pages);
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+        memory = null;
+      }
+    }
+  }
+  let offset = start;
+  function plane(Type, size = pixels) {
+    if (!memory) return new Type(size);
+    const result = new Type(memory.buffer, offset, size).fill(0);
+    offset += result.byteLength;
+    return result;
+  }
+  return {
+    kernel: memory ? kernel : null,
+    depth: plane(Float32Array).fill(-Infinity),
+    pixels: paint ? plane(Uint8ClampedArray, pixels * 4) : null,
+    occlusion: occlusion ? { owners: plane(Uint32Array), faces: [null] } : null,
+    outline: outline ? { depth: plane(Float32Array).fill(-Infinity), owner: plane(Uint16Array) } : null
+  };
+}
+
+const drawingColorBytes = new Uint8ClampedArray(3);
+function packedDrawingColor(color) {
+  drawingColorBytes.set(color);
+  return drawingColorBytes[0] | (drawingColorBytes[1] << 8) | (drawingColorBytes[2] << 16) | (255 << 24);
+}

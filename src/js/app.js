@@ -204,7 +204,19 @@
       await yieldForImport();
       return importObj(contents, base, unitChoice);
     }
-    if (!/\.3dm$/i.test(file.name)) throw Error('Choose a Rhino .3dm, OBJ, or Drawing Studio .fixboi project.');
+    if (/\.ifc$/i.test(file.name)) {
+      loadingModel('Loading the IFC reader…');
+      const reader = await loadIfc();
+      loadingModel('Building IFC geometry…');
+      await yieldForImport();
+      return importIfc(reader, new Uint8Array(await file.arrayBuffer()), base, unitChoice);
+    }
+    if (/\.(gltf|glb)$/i.test(file.name)) {
+      loadingModel('Reading glTF geometry…');
+      await yieldForImport();
+      return importGltf(file, base, unitChoice);
+    }
+    if (!/\.3dm$/i.test(file.name)) throw Error('Choose a .3dm, .obj, .ifc, .gltf, .glb, or .fixboi file.');
     loadingModel('Loading the Rhino reader…');
     const rhino = await timed(loadRhino(), 45000);
     loadingModel('Reading ' + file.name + '…');
@@ -213,7 +225,7 @@
       loadingModel(`Building geometry… ${done} of ${total} objects`, done, total), options);
   }
 
-  async function openFile(file, { unitChoice = 'auto', reinterpret = false } = {}) {
+  async function openFile(file, { unitChoice = 'auto', reinterpret = false, files = [file] } = {}) {
     if (busy || !file) return;
     setImportBusy(true);
     unitSelect.value = unitChoice;
@@ -223,7 +235,7 @@
         loadingModel('Reading project…');
         project = await readDrawingProject(file);
       }
-      const modelFile = project ? project.modelFile : file;
+      const modelFile = project ? project.modelFile : /\.gltf$/i.test(file.name) ? await portableGltf(file, files) : file;
       const reference = reinterpret ? current.sourceReference : project?.sourceReference;
       const model = await readModel(modelFile, project?.units ?? unitChoice, { reference, reinterpret });
       loadingModel('Preparing the model view…');
@@ -242,7 +254,7 @@
       say(
         'Could not open ' + file.name + ': ' + (error && error.message ? error.message : error),
         'error',
-        /download|fetch|import|network/i.test(String(error && error.message))
+        /\.3dm$/i.test(file.name) && /download|fetch|import|network/i.test(String(error && error.message))
           ? ['The Rhino reader loads from a CDN, so an internet connection is needed the first time. An .obj file or the sample works offline.']
           : []
       );
@@ -394,7 +406,26 @@
     fileInput.accept = accept;
     fileInput.click();
   }
-  $('openFile').onclick = () => pickFile('.3dm,.obj');
+  function openSelection(selection) {
+    const files = Array.from(selection);
+    const model = files.find((file) => PROJECT_MODEL_EXTENSION.test(file.name) || PROJECT_EXTENSION.test(file.name));
+    if (files.length) openFile(model ?? files[0], { files });
+  }
+  if (location.protocol === 'studio:') {
+    window.openStudioFiles = async (entries) => {
+      try {
+        const files = await Promise.all(entries.map(async ({ url, name, lastModified }) => {
+          const response = await fetch(url);
+          if (!response.ok) throw Error('Could not read ' + name);
+          return new File([await response.blob()], name, { lastModified });
+        }));
+        openSelection(files);
+      } catch (error) {
+        say(error.message, 'error');
+      }
+    };
+  }
+  $('openFile').onclick = () => pickFile(MODEL_FILE_ACCEPT + ',.bin');
   $('openProject').onclick = () => pickFile('.fixboi');
   replaceRhinoModel.onclick = () => {
     closeFileMenu(true);
@@ -404,14 +435,14 @@
     replaceRhinoFile(replaceRhinoInput.files[0]);
     replaceRhinoInput.value = '';
   };
-  $('openFileZone').onclick = () => pickFile('.3dm,.obj,.fixboi');
+  $('openFileZone').onclick = () => pickFile(MODEL_FILE_ACCEPT + ',.bin,.fixboi');
   $('loadSample').onclick = () => {
     closeFileMenu(true);
     openSample();
   };
   $('loadSampleZone').onclick = openSample;
   fileInput.onchange = () => {
-    openFile(fileInput.files[0]);
+    openSelection(fileInput.files);
     fileInput.value = '';
   };
   // Changing the unit re-reads the last file so the new scale applies.
@@ -439,6 +470,6 @@
     depth = 0;
     dropZone.classList.remove('dragging');
     dropZone.hidden = Boolean(current);
-    openFile(event.dataTransfer.files[0]);
+    openSelection(event.dataTransfer.files);
   });
 })();
