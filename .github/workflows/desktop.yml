@@ -113,9 +113,10 @@ jobs:
         run: |
           npm version patch --no-git-tag-version
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python desktop/build.py --repository-only --ifw-bin (Get-Command binarycreator).Source.Replace('binarycreator.exe', '')
+          $testRepository = Join-Path $env:RUNNER_TEMP 'studio-update-repository'
+          python desktop/build.py --repository-only --repository-dir $testRepository --ifw-bin (Get-Command binarycreator).Source.Replace('binarycreator.exe', '')
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python desktop/update_test.py --root "$env:RUNNER_TEMP/studio-test" --project windows.fixboi
+          python desktop/update_test.py --root "$env:RUNNER_TEMP/studio-test" --repository $testRepository --project windows.fixboi
       - uses: actions/upload-artifact@v4
         with:
           name: windows-project
@@ -185,8 +186,10 @@ jobs:
       - name: Verify an installed macOS update
         run: |
           npm version patch --no-git-tag-version
-          python desktop/build.py --repository-only --ifw-bin "$(dirname "$(command -v binarycreator)")"
-          python desktop/update_test.py --root "$RUNNER_TEMP/studio-test" --project macos-native.fixboi
+          test_repository="$RUNNER_TEMP/studio-update-repository"
+          python desktop/build.py --repository-only --repository-dir "$test_repository" \
+            --ifw-bin "$(dirname "$(command -v binarycreator)")"
+          python desktop/update_test.py --root "$RUNNER_TEMP/studio-test" --repository "$test_repository" --project macos-native.fixboi
       - uses: actions/upload-artifact@v4
         with:
           name: macos-verification

@@ -87,7 +87,7 @@ def item(root, key, value):
     ET.SubElement(root, key).text = value
 
 
-def installer(app, ifw, channel, repository_only=False):
+def installer(app, ifw, channel, repository_only=False, repository=None):
     if not (MAC or WINDOWS):
         raise ValueError("Installers are built on the Windows or macOS target.")
     if channel:
@@ -116,7 +116,7 @@ def installer(app, ifw, channel, repository_only=False):
     xml(meta / "package.xml", generated)
 
     if channel or repository_only:
-        repository = DIST / "updates"
+        repository = (repository or DIST / "updates").resolve()
         run(ifw / f"repogen{'.exe' if WINDOWS else ''}", "-p", packages, repository)
         if repository_only:
             return repository
@@ -160,13 +160,14 @@ def main():
     parser.add_argument("--ifw-bin", type=Path, help="Qt Installer Framework bin directory")
     parser.add_argument("--installer-only", action="store_true", help="Package an already built and signed app")
     parser.add_argument("--repository-only", action="store_true", help="Build the Qt update repository without an installer")
+    parser.add_argument("--repository-dir", type=Path, help="Directory for the generated Qt update repository")
     parser.add_argument("--update-url", default=os.getenv("STUDIO_UPDATE_URL"))
     args = parser.parse_args()
     app = DIST / (f"{APP}.app" if MAC else APP)
     if not args.installer_only:
         app = bundle(os.getenv("STUDIO_MAC_SIGN_IDENTITY"))
     if args.ifw_bin:
-        print(installer(app, args.ifw_bin, args.update_url, args.repository_only))
+        print(installer(app, args.ifw_bin, args.update_url, args.repository_only, args.repository_dir))
     else:
         print(app)
 
