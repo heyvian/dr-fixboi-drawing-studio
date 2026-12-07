@@ -32,7 +32,7 @@ if __name__ == "__main__":
     destination = args.root.resolve()
     subprocess.run([
         str(installer_executable(matches[0])), "--root", str(destination),
-        "--accept-licenses", "--accept-obligations", "--confirm-command", "install",
+        "--accept-licenses", "--confirm-command", "install",
     ], check=True, timeout=600)
     app = installed_app(destination)
     if not app.is_file():

@@ -24,7 +24,7 @@ def run(root, repository, project):
     if available_version(result.stdout) != expected:
         raise RuntimeError("The maintenance tool did not find the expected version.\n" + result.stdout)
     subprocess.run([
-        *channel, "--accept-licenses", "--accept-obligations", "--confirm-command", "update",
+        *channel, "--accept-licenses", "--confirm-command", "update",
     ], check=True, timeout=600)
     subprocess.run([
         sys.executable, str(DESKTOP / "test_run.py"), "--app", str(installed_app(root)), "--project-in", str(project),
