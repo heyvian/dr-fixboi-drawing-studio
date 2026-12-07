@@ -1292,7 +1292,10 @@ const openDrawingWorkspace = (() => {
     } else setDrawingProgress('');
   }
   new ResizeObserver(() => {
-    if (!panel.hidden && !$('drawingStage').hidden) resizePaperPreview();
+    if (!panel.hidden && !$('drawingStage').hidden) {
+      resizePaperPreview();
+      if (!planeDrag) updatePlaneGuides();
+    }
   }).observe(paperFrame);
 
   function syncOffset(plane) {
@@ -1334,31 +1337,45 @@ const openDrawingWorkspace = (() => {
 
   function planeGuideProjection(plane, frame, offset = plane.offset) {
     const normal = normalFor(plane), { basis, scale, originX, originY, margin, width, drawingHeight } = frame;
-    if (Math.abs(dot(normal, basis.back)) > 0.01 || !(scale > 0)) return null;
     const across = [dot(normal, basis.right), -dot(normal, basis.up)];
-    const square = across[0] ** 2 + across[1] ** 2;
-    const distance = (floorDatum(plane) + offset) * scale / square;
-    const centre = [originX + across[0] * distance, originY + across[1] * distance];
+    const length = Math.hypot(...across);
+    if (!(scale > 0) || length <= 0.1) return null;
+    const level = floorDatum(plane) + offset;
+    if (Math.abs(dot(normal, basis.back)) > 0.01) {
+      if (plane !== currentPlane()) return null;
+      const [bottom, top] = sourceModel.elevations, datum = [0, (bottom + top) / 2, 0];
+      const anchor = normal.map((value, axis) => datum[axis] + value * (level - dot(normal, datum)));
+      const center = [originX + scale * dot(anchor, basis.right), originY - scale * dot(anchor, basis.up)];
+      return { center, across };
+    }
+    const distance = level * scale / length ** 2;
+    const center = [originX + across[0] * distance, originY + across[1] * distance];
     const along = [-across[1], across[0]];
-    const extent = Math.hypot(width, drawingHeight) + Math.hypot(centre[0], centre[1]);
-    const point = (side) => [centre[0] + along[0] * extent * side, centre[1] + along[1] * extent * side, 0];
+    const extent = Math.hypot(width, drawingHeight) + Math.hypot(...center);
+    const point = (side) => [center[0] + along[0] * extent * side, center[1] + along[1] * extent * side, 0];
     const edge = clipDrawingLine(point(-1), point(1), [
       { x: -1, y: 0, z: 0, level: -margin },
       { x: 1, y: 0, z: 0, level: width - margin },
       { x: 0, y: -1, z: 0, level: -margin },
       { x: 0, y: 1, z: 0, level: margin + drawingHeight }
     ]);
-    return edge ? { edge, across } : null;
+    return edge ? { edge, center: drawingMix(...edge, 0.5).slice(0, 2), across } : null;
   }
 
-  function paintPlaneGuide(guide, projection, offset) {
-    const [[x1, y1], [x2, y2]] = projection.edge;
+  function paintPlaneGuide(guide, { edge, center, across }, offset) {
     for (const stroke of guide.querySelectorAll('line')) {
-      for (const [key, value] of Object.entries({ x1, y1, x2, y2 })) stroke.setAttribute(key, value);
+      stroke.setAttribute('display', edge ? 'inline' : 'none');
+      if (edge) {
+        const [[x1, y1], [x2, y2]] = edge;
+        for (const [key, value] of Object.entries({ x1, y1, x2, y2 })) stroke.setAttribute(key, value);
+      }
     }
     const grip = guide.querySelector('circle');
-    grip.setAttribute('cx', (x1 + x2) / 2);
-    grip.setAttribute('cy', (y1 + y2) / 2);
+    grip.setAttribute('cx', center[0]);
+    grip.setAttribute('cy', center[1]);
+    const arrow = guide.querySelector('.clipping-guide-arrow'), matrix = sheet.getScreenCTM();
+    const magnification = guide.classList.contains('selected') && matrix ? Math.hypot(matrix.a, matrix.b) : 0;
+    paintClippingArrow(arrow, center, across, magnification);
     guide.setAttribute('aria-valuenow', offset);
   }
 
@@ -1377,13 +1394,15 @@ const openDrawingWorkspace = (() => {
         guide.append(
           svgElement('line', { class: 'plane-guide-line', 'vector-effect': 'non-scaling-stroke' }),
           svgElement('line', { class: 'plane-guide-hit', 'vector-effect': 'non-scaling-stroke' }),
-          svgElement('circle', { r: 7, class: 'plane-guide-grip', 'vector-effect': 'non-scaling-stroke' })
+          svgElement('circle', { r: 7, class: 'plane-guide-grip', 'vector-effect': 'non-scaling-stroke' }),
+          clippingGuideArrow()
         );
         planeGuides.append(guide);
       }
       const [min, max] = offsetLimits(plane);
       guide.classList.toggle('selected', plane === currentPlane());
       guide.setAttribute('aria-label', 'Move ' + plane.axis + ' clipping plane ' + (index + 1));
+      guide.querySelector('title').textContent = 'Move clipping plane along its normal';
       guide.setAttribute('aria-valuemin', min);
       guide.setAttribute('aria-valuemax', max);
       paintPlaneGuide(guide, projection, plane.offset);
@@ -1999,7 +2018,7 @@ const openDrawingWorkspace = (() => {
     const transform = sheet.getScreenCTM();
     planeDrag = {
       id: event.pointerId, guide, plane, frame, start: sheetPoint(event), offset: plane.offset, initial: plane.offset,
-      across: projection.across, snap: 6 / (frame.scale * Math.hypot(transform.a, transform.b))
+      across: projection.across, snap: 6 / (frame.scale * Math.hypot(transform.a, transform.b) * Math.hypot(...projection.across))
     };
     setDrawingOutputAvailable(false);
   });
@@ -2007,7 +2026,8 @@ const openDrawingWorkspace = (() => {
     if (planeDrag?.id !== event.pointerId) return;
     const { guide, start, plane, frame, initial, across, snap } = planeDrag;
     const point = sheetPoint(event);
-    const shift = ((point.x - start.x) * across[0] + (point.y - start.y) * across[1]) / frame.scale;
+    const shift = ((point.x - start.x) * across[0] + (point.y - start.y) * across[1]) /
+      (frame.scale * (across[0] ** 2 + across[1] ** 2));
     const proposed = initial + shift;
     const [min, max] = offsetLimits(plane);
     planeDrag.offset = min <= 0 && max >= 0 && Math.abs(proposed) <= snap

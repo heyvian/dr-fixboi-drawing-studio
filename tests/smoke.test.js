@@ -484,10 +484,31 @@ const { version } = require('../package.json');
   assert.strictEqual(await page.locator('#savedViews button').count(), 0, 'saved views are isolated by model');
   await shot('obj');
 
+  await projection('plan');
   await page.click('#clipMenuToggle');
   await page.selectOption('#drawingVolumeKind', 'spheroid');
   await page.click('#addDrawingVolume');
+  async function dragClippingArrow(selector) {
+    const arrow = page.locator(selector);
+    await arrow.waitFor({ state: 'visible' });
+    const [start, end] = await arrow.evaluate((element) => {
+      const matrix = element.getScreenCTM();
+      return [-5, 30].map((x) => new DOMPoint(x, 0).matrixTransform(matrix).toJSON());
+    });
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(end.x, end.y, { steps: 7 });
+    await page.mouse.up();
+    await page.locator('#drawingLoading').waitFor({ state: 'hidden' });
+  }
   const widthField = page.locator('#drawingVolumeSize').getByRole('spinbutton', { name: 'Width' });
+  const centerFields = page.locator('#drawingVolumeCenter input');
+  const centerBefore = await centerFields.evaluateAll((inputs) => inputs.map((input) => input.valueAsNumber));
+  await dragClippingArrow('[data-volume-handle="x"]');
+  const centerAfter = await centerFields.evaluateAll((inputs) => inputs.map((input) => input.valueAsNumber));
+  assert(centerAfter[0] > centerBefore[0], 'the X arrow moves the volume along positive X');
+  assert.deepEqual(centerAfter.slice(1), centerBefore.slice(1), 'the arrow leaves the other coordinates intact');
+  assert.equal(await page.locator('[data-volume-handle="z"]').isVisible(), false, 'the Z arrow is end-on in plan');
   await widthField.fill('14');
   await widthField.press('Tab');
   const xField = page.locator('#drawingVolumeCenter').getByRole('spinbutton', { name: 'X', exact: true });
@@ -516,6 +537,11 @@ const { version } = require('../package.json');
   assert.equal(await restored.locator('#drawingVolumeSelection option').count(), 2);
   await restored.close();
   await page.getByRole('button', { name: 'Remove selected clipping object' }).click();
+  await page.click('#addDrawingPlane');
+  await page.selectOption('#drawingPlaneAxis', 'vertical');
+  await dragClippingArrow('[data-plane-guide].selected .clipping-guide-arrow');
+  assert(Number(await page.inputValue('#drawingPlaneOffset')) > 0, 'the plane arrow moves along its normal');
+  await page.getByRole('button', { name: 'Remove plane 1' }).click();
 
   await choose('#drawingPaper', 'custom');
   await page.fill('#customPaperName', 'Desk proof');

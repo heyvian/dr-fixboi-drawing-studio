@@ -1,3 +1,27 @@
+function clippingGuideArrow() {
+  const svg = (name, attributes = {}) => {
+    const element = document.createElementNS('http://www.w3.org/2000/svg', name);
+    for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
+    return element;
+  };
+  const group = svg('g', { class: 'clipping-guide-arrow' });
+  group.append(svg('title'),
+    svg('polyline', { class: 'clipping-arrow-halo' }),
+    svg('polyline', { class: 'clipping-arrow-shape' }),
+    svg('rect', { class: 'clipping-arrow-hit', x: -16, y: -10, width: 24, height: 20 }));
+  return group;
+}
+
+function paintClippingArrow(arrow, [x, y], [dx, dy], magnification, length = 44) {
+  const visible = Math.hypot(dx, dy) > 0.1 && magnification > 0;
+  arrow.setAttribute('display', visible ? 'inline' : 'none');
+  if (!visible) return;
+  const degrees = Math.atan2(dy, dx) * 180 / Math.PI;
+  const points = `${10 - length},0 0,0 -8,-5 0,0 -8,5`;
+  for (const line of arrow.querySelectorAll('polyline')) line.setAttribute('points', points);
+  arrow.setAttribute('transform', `translate(${x} ${y}) rotate(${degrees}) scale(${1 / magnification}) translate(${length} 0)`);
+}
+
 function readClippingVolumes(saved = {}) {
   const ids = new Set();
   const vector = (value) => Array.isArray(value) && value.length === 3 && value.every(Number.isFinite);
@@ -107,6 +131,7 @@ function createClippingObjectEditor({ sheet, guides, settings, model, frame, sho
 
   const svg = (tag) => document.createElementNS('http://www.w3.org/2000/svg', tag);
   const wire = svg('path'), move = svg('circle'), resize = svg('circle');
+  wire.classList.add('clipping-volume-wire');
   wire.setAttribute('vector-effect', 'non-scaling-stroke');
   for (const [handle, name, action] of [[move, 'Move clipping object', 'move'], [resize, 'Resize clipping object', 'scale']]) {
     handle.setAttribute('tabindex', '0');
@@ -116,7 +141,21 @@ function createClippingObjectEditor({ sheet, guides, settings, model, frame, sho
     handle.setAttribute('r', '7');
     handle.setAttribute('vector-effect', 'non-scaling-stroke');
   }
-  guides.append(wire, move, resize);
+  const axes = [
+    { key: 'x', index: 0, sign: -1 },
+    { key: 'y', index: 2, sign: 1 },
+    { key: 'z', index: 1, sign: 1 }
+  ].map((axis) => {
+    const arrow = clippingGuideArrow();
+    const label = `Move clipping object along ${axis.key.toUpperCase()}`;
+    arrow.dataset.volumeHandle = axis.key;
+    arrow.setAttribute('role', 'group');
+    arrow.setAttribute('tabindex', '0');
+    arrow.setAttribute('aria-label', label);
+    arrow.querySelector('title').textContent = label;
+    return { ...axis, arrow };
+  });
+  guides.append(wire, move, resize, ...axes.map(({ arrow }) => arrow));
 
   function paint() {
     const item = gesture?.preview ?? active(), drawing = gesture?.drawing ?? frame();
@@ -147,28 +186,47 @@ function createClippingObjectEditor({ sheet, guides, settings, model, frame, sho
       handle.setAttribute('cx', point[0]);
       handle.setAttribute('cy', point[1]);
     }
+    const matrix = sheet.getScreenCTM();
+    const magnification = matrix ? Math.hypot(matrix.a, matrix.b) : 0;
+    const drawn = [];
+    for (const { index, sign, arrow } of axes) {
+      const direction = [sign * right[index], -sign * up[index]];
+      const length = Math.hypot(...direction);
+      const unit = direction.map((value) => value / length);
+      const collinear = drawn.filter(([x, y]) => unit[0] * x + unit[1] * y > 0.96).length;
+      paintClippingArrow(arrow, center, direction, magnification, 44 + collinear * 24);
+      if (length > 0.1) drawn.push(unit);
+    }
   }
 
   const onSheet = (event) => new DOMPoint(event.clientX, event.clientY).matrixTransform(sheet.getScreenCTM().inverse());
   guides.addEventListener('pointerdown', (event) => {
-    const action = event.target.dataset.volumeHandle, item = active(), drawing = frame();
+    const handle = event.target.closest('[data-volume-handle]'), action = handle?.dataset.volumeHandle;
+    const item = active(), drawing = frame();
     if (!action || !item || !drawing || event.button !== 0 || gesture) return;
     event.preventDefault();
     event.stopPropagation();
-    event.target.focus({ preventScroll: true });
-    event.target.setPointerCapture(event.pointerId);
-    gesture = { id: event.pointerId, action, item, drawing, start: onSheet(event), preview: item,
+    handle.focus({ preventScroll: true });
+    handle.setPointerCapture(event.pointerId);
+    gesture = { id: event.pointerId, action, axis: axes.find(({ key }) => key === action)?.index,
+      item, drawing, start: onSheet(event), preview: item,
       center: [Number(move.getAttribute('cx')), Number(move.getAttribute('cy'))] };
     setOutputAvailable(false);
   });
   guides.addEventListener('pointermove', (event) => {
     if (gesture?.id !== event.pointerId) return;
-    const { drawing: { scale, basis: { right, up } }, item, start, action, center } = gesture;
+    const { drawing: { scale, basis: { right, up } }, item, start, action, center, axis } = gesture;
     const at = onSheet(event), dx = at.x - start.x, dy = at.y - start.y;
-    const factor = Math.hypot(at.x - center[0], at.y - center[1]) / Math.max(1, Math.hypot(start.x - center[0], start.y - center[1]));
-    gesture.preview = action === 'move'
-      ? { ...item, center: item.center.map((value, i) => value + (dx * right[i] - dy * up[i]) / scale) }
-      : { ...item, size: item.size.map((value) => Math.max(0.001, value * factor)) };
+    if (action === 'scale') {
+      const factor = Math.hypot(at.x - center[0], at.y - center[1]) / Math.max(1, Math.hypot(start.x - center[0], start.y - center[1]));
+      gesture.preview = { ...item, size: item.size.map((value) => Math.max(0.001, value * factor)) };
+    } else if (axis !== undefined) {
+      const moved = [...item.center];
+      moved[axis] += (dx * right[axis] - dy * up[axis]) / (scale * (right[axis] ** 2 + up[axis] ** 2));
+      gesture.preview = { ...item, center: moved };
+    } else {
+      gesture.preview = { ...item, center: item.center.map((value, i) => value + (dx * right[i] - dy * up[i]) / scale) };
+    }
     paint();
   });
   guides.addEventListener('pointercancel', (event) => {
@@ -179,6 +237,15 @@ function createClippingObjectEditor({ sheet, guides, settings, model, frame, sho
     const { item, preview } = gesture;
     gesture = null;
     if (settings().volumes.includes(item)) Object.assign(item, preview);
+    sync(); redraw();
+  });
+  guides.addEventListener('keydown', (event) => {
+    const axis = axes.find(({ arrow }) => arrow === event.target), item = active();
+    const direction = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
+    if (!axis || !item || !direction || gesture) return;
+    event.preventDefault();
+    event.stopPropagation();
+    item.center[axis.index] += axis.sign * direction * (event.shiftKey ? 1 : 0.1);
     sync(); redraw();
   });
   return { sync, paint };
