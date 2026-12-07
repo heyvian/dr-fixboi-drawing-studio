@@ -20,6 +20,32 @@ const { version } = require('../package.json');
   await page.goto(appUrl);
   assert.strictEqual(await page.locator('.app-identity #appVersion').textContent(), `V${version}`);
 
+  for (const [width, height] of [[1400, 900], [390, 844], [360, 640], [320, 480], [667, 375], [320, 360]]) {
+    await page.setViewportSize({ width, height });
+    const { pageHeight, splashHeight, splashFrame, lastAction } = await page.evaluate(() => ({
+      pageHeight: document.scrollingElement.scrollHeight,
+      splashHeight: document.getElementById('dropZone').scrollHeight,
+      splashFrame: document.getElementById('dropZone').clientHeight,
+      lastAction: document.getElementById('loadSampleZone').getBoundingClientRect().bottom
+    }));
+    assert(pageHeight <= height && splashHeight <= splashFrame + 1 && lastAction <= height, 'Splash fits at ' + width + '×' + height);
+  }
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const releases = 'https://github.com/heyvian/dr-fixboi-drawing-studio/releases/download/desktop-preview-v2.9.0/';
+  await page.route('https://api.github.com/repos/heyvian/dr-fixboi-drawing-studio/releases?per_page=15', (route) => route.fulfill({
+    headers: { 'Access-Control-Allow-Origin': '*' },
+    json: [{ tag_name: 'desktop-preview-v2.9.0', prerelease: true,
+      assets: ['DrawingStudio-Setup-Windows-x64.exe', 'DrawingStudio-Setup-macOS-arm64.zip'].map((name) => ({
+        name, browser_download_url: releases + name, size: 250_000_000
+      })) }]
+  }));
+  await page.click('#openDesktopDownloadsZone');
+  const installers = page.getByRole('dialog', { name: 'Download Drawing Studio' });
+  await installers.getByRole('link', { name: /Windows · x64/ }).waitFor();
+  assert.equal(await installers.getByRole('link', { name: /macOS · Apple Silicon/ }).getAttribute('href'),
+    releases + 'DrawingStudio-Setup-macOS-arm64.zip');
+  await installers.getByRole('button', { name: 'Close' }).click();
+
   const shot = async (name) => process.env.SHOT && (await page.screenshot({ path: path.join(process.env.SHOT, name + '.png') }));
   const exportDialog = page.getByRole('dialog', { name: 'Export and print' });
   async function openOutput(tab, format) {

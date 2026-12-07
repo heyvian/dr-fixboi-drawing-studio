@@ -55,6 +55,7 @@
             </label>
             <p id="modelUnitsUsed" class="hint" hidden></p>
             <p id="projectModelSource" class="hint" hidden></p>
+            <button type="button" id="openDesktopDownloads" aria-haspopup="dialog">Desktop downloads…</button>
             <button type="button" id="openCredits">Credits</button>
             <p class="file-menu-coffee">Found this useful? Buy me a coffee.</p>
           </div>
@@ -71,7 +72,7 @@
         <span class="registration-mark" aria-hidden="true"></span>
         <div>
           <h1 aria-label="Dr. FixBoi®’s Drawing Studio">Dr. FixBoi<sup>®</sup>’s</h1>
-          <p class="sub">Drawing studio <span class="app-version" id="appVersion">V2.8.0</span></p>
+          <p class="sub">Drawing studio <span class="app-version" id="appVersion">V2.8.1</span></p>
         </div>
       </div>
     </header>
@@ -94,6 +95,7 @@
               <button type="button" class="primary" id="openFileZone">Open model or project</button>
               <button type="button" id="loadSampleZone">Load sample</button>
             </div>
+            <button type="button" class="landing-download" id="openDesktopDownloadsZone" aria-haspopup="dialog">Download the desktop app</button>
             <p class="landing-note">Drop a .3dm, .obj, or .fixboi project anywhere on the plate. Files are processed in your browser.</p>
             <p class="mobile-view-note">For drawing and exporting, use a larger screen with a mouse and keyboard.</p>
           </div>
@@ -670,8 +672,19 @@
       <p><a href="src/vendor/opentype-LICENSE.txt">OpenType.js licence</a> · <a href="src/vendor/DejaVu-LICENSE.txt">DejaVu licence</a></p>
     </dialog>
 
+    <dialog id="desktopDownloads" aria-labelledby="desktopDownloadsTitle">
+      <div class="downloads-heading">
+        <h2 id="desktopDownloadsTitle">Download Drawing Studio</h2>
+        <button type="button" id="closeDesktopDownloads">Close</button>
+      </div>
+      <p id="desktopDownloadStatus" role="status"></p>
+      <ul id="desktopDownloadFiles" hidden></ul>
+      <a href="https://github.com/heyvian/dr-fixboi-drawing-studio/releases" target="_blank" rel="noopener">View GitHub releases</a>
+    </dialog>
+
     <!-- Classic scripts, in dependency order. They share globals so the app runs from file://. -->
     <script src="src/js/util.js"></script>
+    <script src="src/js/desktop-downloads.js"></script>
     <script src="src/js/contrast.js"></script>
     <script src="src/js/project-file.js"></script>
     <script src="src/js/drawing-core.js"></script>
