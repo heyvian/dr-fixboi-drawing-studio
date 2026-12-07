@@ -90,11 +90,11 @@ Controller.prototype.LicenseAgreementPageCallback = function() {
 };
 Controller.prototype.ReadyForInstallationPageCallback = function() { gui.clickButton(buttons.CommitButton); };
 """, encoding="utf-8")
-        with (Path(directory) / "update.log").open("w+", encoding="utf-8", errors="replace") as log:
-            try:
-                subprocess.run([*channel, "--updater", "--script", str(controller)],
-                               env=environment, check=True, timeout=600, stdout=log, stderr=subprocess.STDOUT)
-                subprocess.run(["node", "-e", """
+        # Without --verbose, Windows IFW detaches from the runner's console by spawning
+        # a second maintenance process and returning 1 before the update has started.
+        subprocess.run([*channel, "--updater", "--verbose", "--script", str(controller)],
+                       env=environment, check=True, timeout=600)
+        subprocess.run(["node", "-e", """
 const { openWorkspace } = require('./tests/workspace-backend.cjs');
 const assert = require('node:assert/strict');
 (async () => {
@@ -109,10 +109,6 @@ const assert = require('node:assert/strict');
   }
 })().catch((error) => { console.error(error); process.exitCode = 1; });
 """, expected], cwd=DESKTOP.parent, env=environment, check=True, timeout=75)
-            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-                log.seek(0)
-                print(log.read()[-9000:], file=sys.stderr)
-                raise
 
 
 if __name__ == "__main__":
