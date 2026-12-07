@@ -238,6 +238,7 @@ jobs:
 
   round-trip:
     needs: macos-round-trip
+    if: ${{ !cancelled() && needs.macos-round-trip.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
