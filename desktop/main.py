@@ -241,6 +241,7 @@ class StudioWindow(QMainWindow):
         self.profile.setUrlRequestInterceptor(self.requests)
         self.page = WorkspacePage(self.profile, self.view)
         self.view.setPage(self.page)
+        self.page.settings().setDefaultTextEncoding("UTF-8")
         self.page.settings().setAttribute(QWebEngineSettings.WebAttribute.JavascriptCanOpenWindows, False)
         self.page.settings().setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, False)
         self.profile.downloadRequested.connect(self.save_download)

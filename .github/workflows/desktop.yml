@@ -82,6 +82,15 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: python -m pip install -r desktop/requirements.txt
       - run: python desktop/build.py --ifw-bin (Get-Command binarycreator).Source.Replace('binarycreator.exe', '')
+      - name: Archive the Windows installer
+        run: |
+          $installer = @(Get-ChildItem 'desktop/dist/*-Installer.exe')
+          if ($installer.Count -ne 1) { throw "Expected one Windows installer." }
+          Copy-Item $installer[0].FullName DrawingStudio-Setup-Windows-x64.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer-candidate
+          path: DrawingStudio-Setup-Windows-x64.exe
       - name: Install, test, and benchmark on Windows
         run: python desktop/install_test.py --root "$env:RUNNER_TEMP/studio-test" -- --project-in web.fixboi --project-out windows.fixboi --bench-out windows-benchmark.json
       - name: Verify an installed Windows update
@@ -95,17 +104,10 @@ jobs:
         with:
           name: windows-project
           path: windows.fixboi
-      - name: Name the Windows installer for download
-        run: |
-          $installer = @(Get-ChildItem 'desktop/dist/*-Installer.exe')
-          if ($installer.Count -ne 1) { throw "Expected one Windows installer." }
-          Copy-Item $installer[0].FullName DrawingStudio-Setup-Windows-x64.exe
       - uses: actions/upload-artifact@v4
         with:
           name: windows-verification
-          path: |
-            windows-benchmark.json
-            DrawingStudio-Setup-Windows-x64.exe
+          path: windows-benchmark.json
 
   macos:
     needs: web
@@ -133,13 +135,6 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: python -m pip install -r desktop/requirements.txt
       - run: python desktop/build.py --ifw-bin "$(dirname "$(command -v binarycreator)")"
-      - name: Install, test, and benchmark on macOS
-        run: python desktop/install_test.py --root "$RUNNER_TEMP/studio-test" -- --project-in web.fixboi --project-out macos-native.fixboi --bench-out macos-benchmark.json
-      - name: Verify an installed macOS update
-        run: |
-          npm version patch --no-git-tag-version
-          python desktop/build.py --repository-only --ifw-bin "$(dirname "$(command -v binarycreator)")"
-          python desktop/update_test.py --root "$RUNNER_TEMP/studio-test" --project macos-native.fixboi
       - name: Archive installer bundle
         run: |
           case "$(uname -m)" in
@@ -151,10 +146,19 @@ jobs:
             "DrawingStudio-Setup-macOS-$target.zip"
       - uses: actions/upload-artifact@v4
         with:
+          name: macos-installer-candidate
+          path: DrawingStudio-Setup-macOS-*.zip
+      - name: Install, test, and benchmark on macOS
+        run: python desktop/install_test.py --root "$RUNNER_TEMP/studio-test" -- --project-in web.fixboi --project-out macos-native.fixboi --bench-out macos-benchmark.json
+      - name: Verify an installed macOS update
+        run: |
+          npm version patch --no-git-tag-version
+          python desktop/build.py --repository-only --ifw-bin "$(dirname "$(command -v binarycreator)")"
+          python desktop/update_test.py --root "$RUNNER_TEMP/studio-test" --project macos-native.fixboi
+      - uses: actions/upload-artifact@v4
+        with:
           name: macos-verification
-          path: |
-            macos-benchmark.json
-            DrawingStudio-Setup-macOS-*.zip
+          path: macos-benchmark.json
 
   macos-round-trip:
     needs: [windows, macos]
@@ -174,7 +178,7 @@ jobs:
           name: windows-project
       - uses: actions/download-artifact@v4
         with:
-          name: macos-verification
+          name: macos-installer-candidate
           path: mac-setup
       - run: npm ci --no-audit --no-fund
       - name: Reopen the Windows project on macOS
@@ -223,11 +227,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: windows-verification
+          name: windows-installer-candidate
           path: release/windows
       - uses: actions/download-artifact@v4
         with:
-          name: macos-verification
+          name: macos-installer-candidate
           path: release/macos
       - name: Publish the tested installer pair
         env:
