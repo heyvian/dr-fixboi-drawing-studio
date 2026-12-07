@@ -3,12 +3,47 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const renderer = ['util.js', 'contrast.js', 'drawing-raster.js', 'drawing-core.js', 'drawing-render.js']
+const renderer = ['util.js', 'contrast.js', 'drawing-raster.js', 'drawing-core.js', 'drawing-volumes.js', 'drawing-render.js']
   .map((file) => fs.readFileSync(path.join(__dirname, '..', 'src', 'js', file), 'utf8'))
   .join('\n');
 const { drawingPens, drawingDepthBand, renderDrawing, sectionHatch, paperContrast, accessibleInk } = vm.runInNewContext(
   renderer + '\n({ drawingPens, drawingDepthBand, renderDrawing, sectionHatch, paperContrast, accessibleInk });'
 );
+const { modelVolumeShape, prepareClippingVolumes, clipDrawingVolumes } = vm.runInNewContext(
+  renderer + '\n({ modelVolumeShape, prepareClippingVolumes, clipDrawingVolumes });');
+
+const clippingSheet = {
+  points: [[-4, -4, 0], [4, -4, 0], [4, 4, 0], [-4, 4, 0], [-5, 0, 0], [5, 0, 0]],
+  faces: [[0, 1, 2], [0, 2, 3]].map((vertices) => ({ vertices, normal: [0, 0, 1], cutGroup: 0 })),
+  edges: [], lines: [{ a: 4, b: 5, component: 'Curve' }]
+};
+const box = { kind: 'box', center: [0, 0, 0], size: [2, 2, 2] };
+const clip = (items, mode = 'inside', model = {}) => clipDrawingVolumes(clippingSheet, prepareClippingVolumes(items, model), mode);
+const area = ({ points, faces }) => faces.reduce((total, { vertices }) => {
+  const [[ax, ay], [bx, by], [cx, cy]] = vertices.map((index) => points[index]);
+  return total + Math.abs((bx - ax) * (cy - ay) - (cx - ax) * (by - ay)) / 2;
+}, 0);
+assert.equal(area(clip([box])), 4);
+assert.equal(area(clip([box], 'outside')), 60);
+assert.equal(area(clip([box, { ...box, center: [1, 0, 0] }])), 6, 'overlapping cutters form a union');
+assert.equal(clip([box], 'outside').lines.length, 2, 'subtraction breaks curves into the surviving spans');
+const round = clip([{ ...box, kind: 'spheroid' }]);
+assert(area(round) > 3 && area(round) < Math.PI);
+assert(round.volumeCuts.length >= 24, 'the curved cut has vector edges');
+
+const outline = [[-2, -2], [2, -2], [2, -1], [-1, -1], [-1, 2], [-2, 2]];
+const vertices = [-1, 1].flatMap((z) => outline.map(([x, y]) => [x, y, z]));
+const triangles = [[0, 2, 1], [0, 3, 2], [0, 4, 3], [0, 5, 4], [6, 7, 8], [6, 8, 9], [6, 9, 10], [6, 10, 11]];
+for (let i = 0; i < 6; i++) {
+  const j = (i + 1) % 6;
+  triangles.push([i, j, j + 6], [i, j + 6, i + 6]);
+}
+const model = { clippingObject: () => triangles.map((face) => face.map((index) => vertices[index])) };
+const shape = modelVolumeShape(model, 'solid');
+const solid = { ...box, kind: 'model', size: shape.size, objectId: 'solid' };
+assert(Math.abs(area(clip([solid], 'inside', model)) - 7) < 1e-6, 'a concave model object cuts its actual shape');
+assert(Math.abs(area(clip([solid], 'outside', model)) - 57) < 1e-6);
+assert.equal(modelVolumeShape({ clippingObject: () => [vertices.slice(0, 3)] }, 'open'), null);
 
 function drawSteepFace({ cover = false, segments = 1 } = {}) {
   // From this direction the depth of the face changes by much more than the tolerance in a pixel.

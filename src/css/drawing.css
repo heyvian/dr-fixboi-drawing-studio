@@ -167,3 +167,17 @@
 #drawingPlaneGuides .selected .plane-guide-line,
 #drawingPlaneGuides [data-plane-guide]:focus .plane-guide-line { stroke: #53326f; stroke-width: 2; }
 #drawingPlaneGuides [data-plane-guide]:focus .plane-guide-grip { fill: #e6fb57; }
+.clipping-objects:not([hidden]) { display: grid; gap: 8px; }
+section.clipping-objects { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.clipping-objects .drawing-plane-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.clipping-objects select { min-width: 0; }
+.clipping-coordinates { min-width: 0; margin: 0; padding: 6px 7px 7px; border: 1px solid var(--line); }
+.clipping-coordinates { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.clipping-coordinates label { display: grid; gap: 3px; font-size: 11px; }
+.clipping-coordinates input { width: 100%; min-width: 0; box-sizing: border-box; }
+.clipping-coordinates legend { padding-inline: 3px; font-size: 12px; font-weight: 700; }
+#drawingVolumeGuides path { stroke: #53326f; stroke-width: 1.5; stroke-dasharray: 5 3; fill: none; pointer-events: none; }
+#drawingVolumeGuides circle { stroke: #53326f; stroke-width: 1.5; fill: #e6fb57; touch-action: none; }
+#drawingVolumeGuides [data-volume-handle='move'] { cursor: move; }
+#drawingVolumeGuides [data-volume-handle='scale'] { cursor: nwse-resize; }
+#drawingVolumeGuides circle:focus { stroke-width: 3; }

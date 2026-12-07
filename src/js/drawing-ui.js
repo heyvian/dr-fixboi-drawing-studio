@@ -83,9 +83,10 @@ const openDrawingWorkspace = (() => {
     perspectiveMarker.append(svgElement('line', { x1: -11, x2: 11, ...pen }), svgElement('line', { y1: -11, y2: 11, ...pen }));
   }
   const planeGuides = svgElement('g', { id: 'drawingPlaneGuides', display: 'none' });
+  const volumeGuides = svgElement('g', { id: 'drawingVolumeGuides', display: 'none' });
   const cutsPanel = $('clipMenu'), planeGuideHelp = $('drawingPlaneGuideHelp');
   let planeDrag = null;
-  sheet.append(clip, paperLayer, drawingArea, footer, perspectiveMarker, planeGuides);
+  sheet.append(clip, paperLayer, drawingArea, footer, perspectiveMarker, planeGuides, volumeGuides);
   document.head.append(pageStyle);
   for (const scale of DRAWING_SCALES)
     $('drawingScale').add(new Option(`1:${scale}`, String(scale)));
@@ -109,6 +110,7 @@ const openDrawingWorkspace = (() => {
   }
   let settings = {
       ...sectionPreferences(),
+    ...readClippingVolumes(),
       view: 'axo',
       orbitLocked: true,
       azimuth: 5,
@@ -134,6 +136,9 @@ const openDrawingWorkspace = (() => {
     geometry = null,
     geometryFloor = null,
     geometryUsesPlotWidths = false,
+    geometryCutterIds = '',
+    preparedVolumes = null,
+    clippedGeometry = null,
     rendered = null,
     timer = 0,
     renderRevision = 0,
@@ -151,6 +156,7 @@ const openDrawingWorkspace = (() => {
       ({ id, offset, angle: mod(angle, 360), axis, floor: Number.isInteger(floor) ? clamp(floor, 0, 59) : null, flip: flip === true }));
     return {
       ...sectionPreferences(saved),
+      ...readClippingVolumes(saved),
       view: previousElevation ? 'elevation' : viewNames.includes(saved.view) ? saved.view : 'axo',
       viewHeadings: headings,
       orbitLocked: saved.orbitLocked === true,
@@ -181,6 +187,10 @@ const openDrawingWorkspace = (() => {
   } catch {
     // Drawing controls remain available when the browser blocks local storage.
   }
+  const volumeEditor = createClippingObjectEditor({ sheet, guides: volumeGuides, settings: () => settings,
+    model: () => sourceModel, frame: () => rendered,
+    showGuides: () => !cutsPanel.hidden && !allPlans() && !placing && loading.hidden,
+    redraw: queueDrawing, setOutputAvailable: setDrawingOutputAvailable });
 
   const viewList = $('savedViews'), viewName = $('savedViewName'), viewStatus = $('savedViewStatus'),
     viewDialog = $('savedViewDialog'), viewError = $('savedViewError');
@@ -262,6 +272,10 @@ const openDrawingWorkspace = (() => {
   }
   function rescaleCapturedView(ratio) {
     if (ratio === 1) return;
+    for (const volume of settings.volumes) {
+      volume.center = volume.center.map((value) => value * ratio);
+      volume.size = volume.size.map((value) => Math.max(0.001, value * ratio));
+    }
     for (const camera of [base, settings.sectionCamera]) {
       if (!camera) continue;
       camera.target = camera.target.map((coordinate) => coordinate * ratio);
@@ -448,6 +462,7 @@ const openDrawingWorkspace = (() => {
     const page = sheet.cloneNode(true);
     page.querySelector('#perspectiveOriginMarker').remove();
     page.querySelector('#drawingPlaneGuides').remove();
+    page.querySelector('#drawingVolumeGuides').remove();
     for (const attribute of ['id', 'style', 'tabindex', 'aria-describedby', 'data-dragging', 'data-placing'])
       page.removeAttribute(attribute);
     page.setAttribute('class', 'expanded-sheet-page');
@@ -1017,8 +1032,15 @@ const openDrawingWorkspace = (() => {
 
   function geometryFor(camera, planes, seeThrough, bodies, pens) {
     const usesPlotWidths = pens.mode === 'rhino';
+    const volumeKey = JSON.stringify(settings.volumes);
+    if (preparedVolumes?.model !== sourceModel || preparedVolumes.key !== volumeKey) {
+      const volumes = prepareClippingVolumes(settings.volumes, sourceModel);
+      const excluded = new Set(volumes.map(({ item }) => item.objectId).filter(Boolean));
+      preparedVolumes = { model: sourceModel, key: volumeKey, volumes, excluded, cutterIds: JSON.stringify([...excluded].sort()) };
+    }
+    const { volumes, excluded, cutterIds } = preparedVolumes;
     let floor = null;
-    if (sourceModel.studioFloorCount) {
+    if (sourceModel.studioFloorCount && !volumes.length) {
       if (!seeThrough && planes.length === 0 && sourceModel.studioEnclosed()) floor = -1;
       if (Math.abs(camera.el - Math.PI / 2) < 1e-6 && sourceModel.studioSlabsVisible()) {
         const topCuts = planes.filter(plane => !plane.flip && plane.normal[1] === 1);
@@ -1028,15 +1050,20 @@ const openDrawingWorkspace = (() => {
         }
       }
     }
-    if (!geometry || geometryFloor !== floor || drawingBodyMode !== bodies || geometryUsesPlotWidths !== usesPlotWidths) {
+    if (!geometry || geometryFloor !== floor || drawingBodyMode !== bodies || geometryUsesPlotWidths !== usesPlotWidths || geometryCutterIds !== cutterIds) {
       drawingBodyMode = bodies;
       const includeStudioFloor = floor === null ? undefined : (level) => level === floor;
       const includeLayer = usesPlotWidths ? (layer) => rhinoPlotWidth(layer) > 0 : undefined;
-      geometry = drawingGeometry(sourceModel.assemble(includeStudioFloor, includeLayer), sourceModel);
+      geometry = drawingGeometry(sourceModel.assemble(includeStudioFloor, includeLayer, excluded), sourceModel);
       geometryFloor = floor;
       geometryUsesPlotWidths = usesPlotWidths;
+      geometryCutterIds = cutterIds;
     }
-    return geometry;
+    if (!volumes.length) return geometry;
+    if (clippedGeometry?.source !== geometry || clippedGeometry.volumes !== volumes || clippedGeometry.mode !== settings.volumeMode)
+      clippedGeometry = { source: geometry, volumes, mode: settings.volumeMode,
+        drawing: clipDrawingVolumes(geometry, volumes, settings.volumeMode) };
+    return clippedGeometry.drawing;
   }
 
   async function renderFloorSheet(paper, camera, revision) {
@@ -1336,6 +1363,7 @@ const openDrawingWorkspace = (() => {
   }
 
   function updatePlaneGuides() {
+    volumeEditor.paint();
     const available = rendered && sourceModel && !cutsPanel.hidden && !allPlans() && !rendered.optics && !placing && loading.hidden;
     const guides = new Map([...planeGuides.children].map((guide) => [Number(guide.dataset.planeGuide), guide]));
     let visible = 0;
@@ -1644,6 +1672,7 @@ const openDrawingWorkspace = (() => {
   };
 
   function syncSettings() {
+    volumeEditor.sync();
     if (!currentPlane()) settings.selected = settings.planes[0]?.id ?? null;
     const plane = currentPlane();
     if (!plane && settings.view === 'aligned') settings.view = 'axo';
@@ -2307,6 +2336,7 @@ const openDrawingWorkspace = (() => {
       settings.planSheet = 'single';
       settings.viewHeadings = {};
       settings.sectionCamera = null;
+      Object.assign(settings, readClippingVolumes());
       if (model.defaultStoreyHeight) settings.storey = model.defaultStoreyHeight;
       if (project) {
         restoreProjectDrawings(project);

@@ -48,8 +48,11 @@ function drawingProjection(geometry, camera, planes) {
     }
   }
   const hasBounds = Number.isFinite(bounds.left);
+  if (!hasBounds && geometry.volumeFrame) {
+    for (const point of geometry.volumeFrame) include([dot(point, right), -dot(point, up)]);
+  }
   return { basis, raw, clips, ground, hasBounds,
-    bounds: hasBounds ? bounds : { left: 0, top: 0, right: 0, bottom: 0 } };
+    bounds: Number.isFinite(bounds.left) ? bounds : { left: 0, top: 0, right: 0, bottom: 0 } };
 }
 
 function fittedDrawingScale(bounds, { width, margin, drawingHeight, pixelsPerMillimetre }) {
@@ -364,6 +367,10 @@ function renderDrawing(
     }
   }
   // Draw section cuts first in the deduplication set so their heavier weight wins.
+  for (const [start, end] of geometry.volumeCuts ?? []) {
+    const clipped = clipDrawingLine(projected[start], projected[end], clips);
+    if (clipped) cutLines.push([...clipped, false]);
+  }
   for (const [a, b, frontCut] of cutLines)
     strokeVisible(a, b, (command, from, to) => {
       const target = optics && (from[2] + to[2]) / 2 < -1e-7 ? recedingSection : section;

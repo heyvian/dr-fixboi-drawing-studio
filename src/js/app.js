@@ -2,7 +2,8 @@
 // the 3D viewer and the drawing workspace.
 
 (() => {
-  const status = $('importStatus'),
+  const status = $('importActivity'),
+    fileDetails = $('openFileDetails'),
     fileMenu = $('fileMenu'),
     fileMenuToggle = $('fileMenuToggle'),
     dropZone = $('dropZone'),
@@ -38,16 +39,19 @@
     else if (current) openDrawingWorkspace.refresh();
   }
 
-  // Show a message under the header. 'kind' is '' (info), 'warn' or 'error'; 'lines' are bullet points.
+  function showMessage(target, text, lines) {
+    target.replaceChildren(document.createTextNode(text));
+    if (!lines.length) return;
+    const list = document.createElement('ul');
+    for (const line of lines) list.append(Object.assign(document.createElement('li'), { textContent: line }));
+    target.append(list);
+  }
+
+  // Show progress and errors under the header. Imported file details live in their own dialog.
   function say(text, kind = '', lines = []) {
     status.hidden = !text;
     status.className = 'import-status ' + kind;
-    status.replaceChildren(document.createTextNode(text));
-    if (lines.length) {
-      const list = document.createElement('ul');
-      for (const line of lines) list.append(Object.assign(document.createElement('li'), { textContent: line }));
-      status.append(list);
-    }
+    showMessage(status, text, lines);
   }
   const canReplaceRhino = () => Boolean(current && /\.3dm$/i.test(lastFile?.name ?? ''));
   function setImportBusy(value) {
@@ -118,8 +122,9 @@
       : `${model.height.toFixed(1)} m`;
     const source = replacement ? `Model updated from ${replacement}` : label;
     const summary = `${source}: ${model.layers.length} layer${model.layers.length === 1 ? '' : 's'}, ${model.triangleCount.toLocaleString()} triangles, ${height} tall · ${unitNote}.`;
-    if (model.warnings.length) say(summary, 'warn', model.warnings);
-    else say(summary);
+    showMessage($('importStatus'), summary, model.warnings);
+    fileDetails.hidden = false;
+    say('');
   }
 
   openDrawingWorkspace.onApplyLayers = () => {
@@ -354,6 +359,10 @@
   fileMenu.addEventListener('focusout', (event) => {
     if (event.relatedTarget && !fileMenu.contains(event.relatedTarget)) closeFileMenu();
   });
+  fileDetails.onclick = () => {
+    closeFileMenu(true);
+    $('fileDetailsDialog').showModal();
+  };
   $('openCredits').onclick = () => {
     closeFileMenu(true);
     $('studioCredits').showModal();
