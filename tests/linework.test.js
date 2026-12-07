@@ -12,6 +12,16 @@ const { drawingPens, drawingDepthBand, renderDrawing, sectionHatch, paperContras
 const { modelVolumeShape, prepareClippingVolumes, clipDrawingVolumes } = vm.runInNewContext(
   renderer + '\n({ modelVolumeShape, prepareClippingVolumes, clipDrawingVolumes });');
 
+const defaultPens = drawingPens();
+assert.deepEqual(Array.from(defaultPens.widths), [0.20, 0.15, 0.10]);
+assert(defaultPens.colors.every((color) => color === '#000000'));
+assert(!defaultPens.silhouette && !defaultPens.componentOutlines);
+assert(Object.values(defaultPens.detailPens).every(({ width, color }) => width === 0.20 && color === '#000000'));
+const customPen = drawingPens({ widths: [0.52], colors: ['#3068a7'], silhouette: true });
+assert.equal(customPen.widths[0], 0.52);
+assert.equal(customPen.colors[0], '#3068a7');
+assert(customPen.silhouette);
+
 const clippingSheet = {
   points: [[-4, -4, 0], [4, -4, 0], [4, 4, 0], [-4, 4, 0], [-5, 0, 0], [5, 0, 0]],
   faces: [[0, 1, 2], [0, 2, 3]].map((vertices) => ({ vertices, normal: [0, 0, 1], cutGroup: 0 })),
@@ -45,7 +55,7 @@ assert(Math.abs(area(clip([solid], 'inside', model)) - 7) < 1e-6, 'a concave mod
 assert(Math.abs(area(clip([solid], 'outside', model)) - 57) < 1e-6);
 assert.equal(modelVolumeShape({ clippingObject: () => [vertices.slice(0, 3)] }, 'open'), null);
 
-function drawSteepFace({ cover = false, segments = 1 } = {}) {
+function drawSteepFace({ cover = false, clearance = 1, denominator = 50, segments = 1 } = {}) {
   // From this direction the depth of the face changes by much more than the tolerance in a pixel.
   const pointOnFace = (x, y) => [x, y, 25 * x];
   const points = [pointOnFace(0, 0), pointOnFace(4, 0), pointOnFace(4, 4), pointOnFace(0, 4)];
@@ -59,12 +69,12 @@ function drawSteepFace({ cover = false, segments = 1 } = {}) {
   }
   if (cover) {
     const first = points.length;
-    for (const [x, y] of [[1.5, 0], [2.5, 0], [2.5, 4], [1.5, 4]]) points.push([x, y, 25 * x + 1]);
+    for (const [x, y] of [[1.5, 0], [2.5, 0], [2.5, 4], [1.5, 4]]) points.push([x, y, 25 * x + clearance]);
     faces.push(face([first, first + 1, first + 2]), face([first, first + 2, first + 3]));
   }
   const frame = renderDrawing(
     { points, faces, lines, edges: [] },
-    { az: Math.PI / 2, el: 0 }, [], { width: 11, height: 8.5 }, 50, false,
+    { az: Math.PI / 2, el: 0 }, [], { width: 11, height: 8.5 }, denominator, false,
     { x: 0, y: 0, ground: false, center: true }, 'linework', drawingPens({ widths: [0.5] })
   );
   return frame.ink[0].split('M').filter(Boolean).map((line) => line.split('L'));
@@ -77,6 +87,8 @@ const covered = drawSteepFace({ cover: true });
 assert.equal(covered.length, 2, 'a face in front of the centre creates a real gap');
 assert.equal(covered[0][0], uninterrupted[0][0]);
 assert.equal(covered[1][1], uninterrupted[0][1]);
+assert.equal(drawSteepFace({ cover: true, clearance: 0.01, denominator: 500 }).length, 2,
+  'a thin facade hides geometry just behind it even at 1:500');
 
 const fine = drawSteepFace({ segments: 1200 });
 assert.equal(fine.length, 1200, 'subpixel parts of a curve survive');

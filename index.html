@@ -627,10 +627,10 @@
               <span>PSD</span><small>Photoshop</small>
             </button>
             <button type="button" role="tab" id="exportPdfTab" data-format="pdf" aria-selected="false" aria-controls="exportPdfPanel" tabindex="-1">
-              <span>PDF</span><small>Bluebeam</small>
+              <span>PDF</span><small>Save to file</small>
             </button>
             <button type="button" role="tab" id="exportPrintTab" data-format="print" aria-selected="false" aria-controls="exportPrintPanel" tabindex="-1">
-              <span>Print</span><small>Printer / PDF</small>
+              <span>Print</span><small>Send to printer</small>
             </button>
           </div>
           <section class="export-format" id="exportSvgPanel" role="tabpanel" aria-labelledby="exportSvgTab" tabindex="0">
@@ -675,14 +675,14 @@
             </div>
           </section>
           <section class="export-format" id="exportPdfPanel" role="tabpanel" aria-labelledby="exportPdfTab" tabindex="0" hidden>
-            <h3>Bluebeam PDF</h3>
-            <p class="hint">Download a vector PDF at the displayed sheet size for markup in Bluebeam Revu or another PDF reader.</p>
+            <h3>Save vector PDF</h3>
+            <p class="hint">Save at the selected paper size and drawing scale. Open in Bluebeam Revu or another PDF reader.</p>
           </section>
           <section class="export-format" id="exportPrintPanel" role="tabpanel" aria-labelledby="exportPrintTab" tabindex="0" hidden>
-            <h3>Print or save as PDF</h3>
-            <p class="hint">In the print dialog, select a printer or Save as PDF. Choose Actual size or 100% to keep the drawing scale.</p>
+            <h3>Print to printer</h3>
+            <p class="hint">Choose a printer and use Actual size or 100% to keep the drawing scale.</p>
             <fieldset class="export-options" id="exportPrintScope" hidden>
-              <legend>Pages to print</legend>
+              <legend>Pages</legend>
               <label class="check"><input type="radio" id="exportPrintSheet" name="printScope" checked /> Current sheet</label>
               <label class="check"><input type="radio" id="exportPrintFloors" name="printScope" /> <span id="exportFloorCount">One sheet per floor</span></label>
             </fieldset>

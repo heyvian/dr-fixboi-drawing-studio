@@ -70,10 +70,11 @@ async function createProject(page) {
   await page.click('#saveView');
 }
 
-async function exportFile(page, format) {
+async function exportFile(page, format, { floors = false } = {}) {
   await page.click('#openSheetExport');
   await page.locator('#exportFormats [data-format="' + format + '"]').click();
   if (format === 'psd') await page.selectOption('#psdResolution', '72');
+  if (floors) await page.check('#exportPrintFloors');
   const bytes = await download(page, '.' + format, '#confirmSheetExport');
   await page.locator('#sheetExport').waitFor({ state: 'hidden' });
   return bytes;
@@ -101,6 +102,9 @@ async function verifyOutputs(page) {
     field.value = '1';
     field.dispatchEvent(new Event('change', { bubbles: true }));
   });
+  const floorPdf = (await exportFile(page, 'pdf', { floors: true })).toString('latin1');
+  assert.equal((floorPdf.match(/\/Type\s+\/Page\b/g) || []).length, 3);
+  assert.doesNotMatch(floorPdf, /\/Subtype\s*\/Image/);
   await page.click('#openSheetExport');
   await page.locator('#exportFormats [data-format="print"]').click();
   await page.getByRole('radio', { name: 'One sheet per floor (3 pages)' }).check();

@@ -12,6 +12,7 @@ function createSheetExportPanel({ storageKey, getSheet, artwork, filename, prepa
   let selected = tabs[0], sheetReady = false, floorCount = 0, job = null;
   const canOpen = () => sheetReady || floorCount > 0;
   const floorSet = () => floorCount > 0 && printFloors.checked;
+  const isPageOutput = (format) => format === 'pdf' || format === 'print';
   const psdPreferences = () => ({ paper: psdPaper.checked, annotations: psdAnnotations.checked, ppi: Number(resolution.value) });
   const preferences = () => ({
     paper: paper.checked, annotations: annotations.checked, paths: paths.value,
@@ -48,19 +49,24 @@ function createSheetExportPanel({ storageKey, getSheet, artwork, filename, prepa
     workspace.inert = Boolean(job);
     if (!dialog.open) return;
     const format = selected.dataset.format;
-    const printingFloors = format === 'print' && floorSet();
-    const actions = { svg: 'Download SVG', psd: 'Download PSD', pdf: 'Download PDF', print: printingFloors ? 'Print floor set' : 'Print sheet' };
+    const floorPages = isPageOutput(format) && floorSet();
+    const actions = { svg: 'Download SVG', psd: 'Download PSD',
+      pdf: floorPages ? 'Save floor set PDF' : 'Save PDF', print: floorPages ? 'Print floor set' : 'Print sheet' };
     submit.textContent = actions[format];
     close.textContent = job ? (format === 'print' ? 'Cancel print setup' : 'Cancel export') : 'Close';
-    printScope.hidden = !floorCount;
+    if (isPageOutput(format)) {
+      const panel = $(selected.getAttribute('aria-controls'));
+      if (printScope.parentElement !== panel) panel.append(printScope, floorScale);
+    }
+    printScope.hidden = !isPageOutput(format) || !floorCount;
     printCurrent.disabled = !sheetReady;
     $('exportFloorCount').textContent = `One sheet per floor (${floorCount} ${floorCount === 1 ? 'page' : 'pages'})`;
-    floorScale.hidden = !printingFloors;
-    if (printingFloors) {
+    floorScale.hidden = !floorPages;
+    if (floorPages) {
       const { scale } = getSheet();
-      floorScale.textContent = scale === 'auto' ? 'Auto fit uses the full page to choose a shared scale for the floor set.' : `Every floor prints at 1:${scale}.`;
+      floorScale.textContent = scale === 'auto' ? 'Auto fit uses the full page to choose a shared scale for the floor set.' : `Every floor uses 1:${scale}.`;
     }
-    let problem = sheetReady || printingFloors ? '' : 'This sheet has no visible geometry.';
+    let problem = sheetReady || floorPages ? '' : 'This sheet has no visible geometry.';
     if (format === 'psd') {
       const [width, height] = drawingPsdSize(getSheet().paper, psdPreferences().ppi);
       $('psdDimensions').value = `${width.toLocaleString()} × ${height.toLocaleString()} px`;
@@ -94,7 +100,7 @@ function createSheetExportPanel({ storageKey, getSheet, artwork, filename, prepa
     printFloors.checked = !sheetReady;
     printCurrent.checked = sheetReady;
     if (!sheetReady && floorCount) {
-      selected = tabs.find((tab) => tab.dataset.format === 'print');
+      selected = tabs.find((tab) => tab.dataset.format === 'pdf');
       selectInspectorTab(selected);
     }
     dialog.showModal();
@@ -110,9 +116,9 @@ function createSheetExportPanel({ storageKey, getSheet, artwork, filename, prepa
   form.onsubmit = async (event) => {
     event.preventDefault();
     if (submit.disabled) return;
-    const format = selected.dataset.format, printingFloors = format === 'print' && floorSet();
-    const { paper: dimensions } = getSheet();
-    const name = format === 'print' ? null : filename(format);
+    const format = selected.dataset.format, floorPages = isPageOutput(format) && floorSet();
+    const { paper: dimensions, title } = getSheet();
+    const name = format === 'print' ? null : filename(format, floorPages);
     const { signal } = (job = new AbortController());
     const report = (message) => { progress.textContent = message; };
     report(`Preparing ${format === 'print' ? 'print pages' : `${format.toUpperCase()} export`}…`);
@@ -122,11 +128,13 @@ function createSheetExportPanel({ storageKey, getSheet, artwork, filename, prepa
     try {
       await yieldForDrawingOutput();
       signal.throwIfAborted();
-      if (format === 'print') {
-        const pages = printingFloors ? await prepareFloors(signal, report) : [artwork()];
+      if (isPageOutput(format)) {
+        const pages = floorPages ? await prepareFloors(signal, report) : [artwork()];
+        const pdf = format === 'pdf' ? await createBluebeamPdf(pages, dimensions, title, signal, report) : null;
         signal.throwIfAborted();
         dialog.close();
-        printSheets(pages, dimensions);
+        if (pdf) downloadBlob(pdf, 'application/pdf', name);
+        else printSheets(pages, dimensions);
       } else {
         let file, type;
         if (format === 'svg') {
@@ -138,9 +146,6 @@ function createSheetExportPanel({ storageKey, getSheet, artwork, filename, prepa
           const svg = artwork({ includePaper: options.paper, includeAnnotations: options.annotations });
           file = await createDrawingPsd(svg, dimensions, options.ppi, signal, report);
           type = 'image/vnd.adobe.photoshop';
-        } else {
-          file = await createBluebeamPdf(artwork(), dimensions);
-          type = 'application/pdf';
         }
         signal.throwIfAborted();
         dialog.close();

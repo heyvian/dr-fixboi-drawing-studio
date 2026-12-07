@@ -851,7 +851,7 @@ const openDrawingWorkspace = (() => {
     return group;
   }
   function sheetInk(paper) {
-    const preferred = dot(rgb(paper), [0.21, 0.72, 0.07]) < 0.45 ? '#ebeee8' : '#243c30';
+    const preferred = dot(rgb(paper), [0.21, 0.72, 0.07]) < 0.45 ? '#ffffff' : '#000000';
     return accessibleInk(preferred, paper, 4.5);
   }
 
@@ -2335,7 +2335,8 @@ const openDrawingWorkspace = (() => {
     return root;
   }
 
-  function drawingFilename(extension) {
+  function drawingFilename(extension, floorPages = false) {
+    if (floorPages) return `${fileStem(sheetTitle())}-floor-set.${extension}`;
     const view = allPlans() ? 'floor-plans' : rendered.optics
       ? currentPlane()?.axis === 'horizontal' ? 'plan-perspective' : 'section-perspective'
       : settings.view;
@@ -2351,7 +2352,7 @@ const openDrawingWorkspace = (() => {
     else window.print();
   }
 
-  async function prepareFloorPrint(signal, report) {
+  async function prepareFloorPages(signal, report) {
     const paper = paperDimensions(), plans = floorPlans(), revision = renderRevision, camera = viewCamera();
     const { scale, glazing, mode, pens, bodies } = settings;
     const denominator = floorSetScale(plans, camera, paper, null, scale, glazing, bodies, pens);
@@ -2360,7 +2361,7 @@ const openDrawingWorkspace = (() => {
       report(`Preparing floor ${index + 1} of ${plans.length}…`);
       await yieldForDrawingOutput();
       signal.throwIfAborted();
-      if (!currentRender(revision)) throw Error('The drawing changed while preparing the floor set. Try printing again.');
+      if (!currentRender(revision)) throw Error('The drawing changed while preparing the floor set. Try again.');
       const frame = renderDrawing(
         geometryFor(camera, planes, glazing, bodies, pens), camera, planes, paper, denominator, glazing,
         { x: 0, y: 0, ground: false, center: true }, mode, pens, null, null, sectionView(camera, planes)
@@ -2388,7 +2389,7 @@ const openDrawingWorkspace = (() => {
     },
     artwork: vectorDrawingSheet,
     filename: drawingFilename,
-    prepareFloors: prepareFloorPrint,
+    prepareFloors: prepareFloorPages,
     printSheets: printPages
   });
   window.addEventListener('afterprint', () => {
