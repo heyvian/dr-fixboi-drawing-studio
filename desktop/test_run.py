@@ -50,7 +50,8 @@ def run(args):
         with (profile / "studio.log").open("w+", encoding="utf-8", errors="replace") as log:
             app = subprocess.Popen(command, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
             try:
-                suite = "tests/rhino-link.test.cjs" if args.rhino_link else "tests/desktop-parity.cjs"
+                suite = ("tests/feedback-ui.cjs" if args.feedback else
+                         "tests/rhino-link.test.cjs" if args.rhino_link else "tests/desktop-parity.cjs")
                 subprocess.run(["node", suite], cwd=ROOT, env=env, check=True, timeout=360)
                 if args.bench_out:
                     subprocess.run(["node", "tests/benchmark.cjs"], cwd=ROOT, env=env, check=True, timeout=600)
@@ -74,5 +75,7 @@ if __name__ == "__main__":
     parser.add_argument("--project-in", type=Path)
     parser.add_argument("--project-out", type=Path)
     parser.add_argument("--bench-out", type=Path)
-    parser.add_argument("--rhino-link", action="store_true")
+    suite = parser.add_mutually_exclusive_group()
+    suite.add_argument("--rhino-link", action="store_true")
+    suite.add_argument("--feedback", action="store_true")
     run(parser.parse_args())

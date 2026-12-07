@@ -100,8 +100,20 @@ class WorkspaceAssets(QWebEngineUrlSchemeHandler):
 
 
 class WorkspaceRequests(QWebEngineUrlRequestInterceptor):
+    def __init__(self, profile):
+        super().__init__(profile)
+        config = SITE / "feedback-config.json"
+        self.feedback = QUrl(json.loads(config.read_text(encoding="utf-8"))["origin"] if config.is_file() else "")
+
     def interceptRequest(self, info):
         url = info.requestUrl()
+        if (
+            not self.feedback.isEmpty()
+            and (url.scheme(), url.host(), url.port()) == (self.feedback.scheme(), self.feedback.host(), self.feedback.port())
+            and url.path() in {"/feedback/auth/start", "/feedback/auth/poll", "/feedback/reports"}
+            and bytes(info.requestMethod()) in {b"POST", b"OPTIONS"}
+        ):
+            return
         if url.scheme() not in {"blob", "data"} and (url.scheme() != "studio" or url.host() != "app"):
             info.block(True)
 
@@ -115,6 +127,8 @@ class WorkspacePage(QWebEnginePage):
         return False
 
     def chooseFiles(self, mode, _old_files, accepted_types):
+        if any(value.startswith("image/") or value.lower() in {".png", ".jpg", ".jpeg", ".webp"} for value in accepted_types):
+            return QFileDialog.getOpenFileNames(self.view(), "Attach screenshots", filter="Images (*.png *.jpg *.jpeg *.webp)")[0]
         filters = {
             frozenset({".fixboi"}): PROJECTS,
             frozenset({".3dm"}): RHINO_FILES,
@@ -255,6 +269,7 @@ class StudioWindow(QMainWindow):
         view_menu.addAction("Drawing Sheet", partial(self.activate, "modeDraw"))
         help_menu = self.menuBar().addMenu("&Help")
         help_menu.addAction("Check for Updates…", partial(self.updates.check, True))
+        help_menu.addAction("Send Feedback…", partial(self.activate, "openFeedback"))
         help_menu.addAction("Credits", partial(self.activate, "openCredits"))
 
     def activate(self, button):

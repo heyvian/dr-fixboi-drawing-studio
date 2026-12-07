@@ -29,6 +29,7 @@ jobs:
       - name: Assemble static site
         env:
           PAGES_URL: ${{ steps.pages.outputs.base_url }}
+          STUDIO_FEEDBACK_URL: ${{ vars.STUDIO_FEEDBACK_URL }}
         run: |
           npm run build:web
           node -e 'const fs = require("node:fs"); const file = "_site/index.html"; const base = process.env.PAGES_URL; if (base) fs.writeFileSync(file, fs.readFileSync(file, "utf8").replaceAll("https://heyvian.github.io/dr-fixboi-drawing-studio/", base.replace(/\/$/, "") + "/"));'

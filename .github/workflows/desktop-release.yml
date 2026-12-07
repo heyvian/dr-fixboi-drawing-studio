@@ -26,10 +26,13 @@ jobs:
       - uses: jurplel/install-qt-action@v4
         with:
           no-qt-binaries: true
+          setup-python: false
           tools: 'tools_ifw,qt.tools.ifw.47'
       - run: npm ci --no-audit --no-fund
       - run: python -m pip install -r desktop/requirements.txt
       - run: python desktop/build.py
+        env:
+          STUDIO_FEEDBACK_URL: ${{ vars.STUDIO_FEEDBACK_URL }}
       - uses: azure/login@v3
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
@@ -88,12 +91,14 @@ jobs:
       - uses: jurplel/install-qt-action@v4
         with:
           no-qt-binaries: true
+          setup-python: false
           tools: 'tools_ifw,qt.tools.ifw.47'
       - run: npm ci --no-audit --no-fund
       - run: python -m pip install -r desktop/requirements.txt
       - name: Sign, notarize, and package the application
         env:
           STUDIO_UPDATE_URL: ${{ vars.STUDIO_MACOS_UPDATE_URL }}
+          STUDIO_FEEDBACK_URL: ${{ vars.STUDIO_FEEDBACK_URL }}
           APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}

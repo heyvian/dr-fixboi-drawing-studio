@@ -6,4 +6,6 @@ desktop/dist/
 desktop/__pycache__/
 rhino-live/bin/
 rhino-live/obj/
+feedback/.wrangler/
+feedback/.dev.vars*
 

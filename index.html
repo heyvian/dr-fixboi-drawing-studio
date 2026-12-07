@@ -22,6 +22,7 @@
     <link rel="icon" type="image/svg+xml" sizes="any" href="src/assets/share/favicon.svg?v=2" />
     <link rel="apple-touch-icon" sizes="180x180" href="src/assets/share/apple-touch-icon.png?v=2" />
     <link rel="manifest" href="site.webmanifest" />
+    <meta name="studio-feedback-url" content="" />
     <link rel="stylesheet" href="src/css/base.css" />
     <link rel="stylesheet" href="src/css/layout.css" />
     <link rel="stylesheet" href="src/css/drawing.css" />
@@ -58,8 +59,9 @@
             </label>
             <p id="modelUnitsUsed" class="hint" hidden></p>
             <p id="projectModelSource" class="hint" hidden></p>
+            <button type="button" id="openFeedback" aria-haspopup="dialog">Send feedback…</button>
+            <button type="button" id="openDesktopDownloads" aria-haspopup="dialog">Desktop downloads…</button>
             <button type="button" id="openCredits">Credits</button>
-            <p class="file-menu-coffee">Found this useful? Buy me a coffee.</p>
           </div>
         </details>
         <span id="fileName" class="file-name" hidden></span>
@@ -74,7 +76,7 @@
         <span class="registration-mark" aria-hidden="true"></span>
         <div>
           <h1 aria-label="Dr. FixBoi®’s Drawing Studio">Dr. FixBoi<sup>®</sup>’s</h1>
-          <p class="sub">Drawing studio <span class="app-version" id="appVersion">V2.8.0</span></p>
+          <p class="sub">Drawing studio <span class="app-version" id="appVersion">V2.9.0</span></p>
         </div>
       </div>
     </header>
@@ -101,6 +103,7 @@
               <button type="button" class="primary" id="openFileZone">Open model or project</button>
               <button type="button" id="loadSampleZone">Load sample</button>
             </div>
+            <button type="button" class="landing-download" id="openDesktopDownloadsZone" aria-haspopup="dialog">Download the desktop app</button>
             <p class="landing-note">Drop a .3dm, .obj, .ifc, .gltf, .glb, or .fixboi file anywhere on the plate. Files are processed on your device.</p>
             <p class="mobile-view-note">For drawing and exporting, use a larger screen with a mouse and keyboard.</p>
           </div>
@@ -677,9 +680,71 @@
       </ul>
       <p><a href="src/vendor/opentype-LICENSE.txt">OpenType.js licence</a> · <a href="src/vendor/DejaVu-LICENSE.txt">DejaVu licence</a></p>
     </dialog>
+    <dialog id="studioFeedback" aria-labelledby="feedbackTitle">
+      <form id="studioFeedbackForm">
+        <header class="feedback-header">
+          <h2 id="feedbackTitle">Send feedback</h2>
+          <button type="button" id="closeFeedback">Close</button>
+        </header>
+        <fieldset class="feedback-kind">
+          <legend>Feedback type</legend>
+          <label><input type="radio" name="feedbackKind" value="bug" checked /> Bug report</label>
+          <label><input type="radio" name="feedbackKind" value="feature" /> Feature request</label>
+        </fieldset>
+        <label>Title <input id="feedbackSummary" required maxlength="110" autofocus /></label>
+        <label>Description <textarea id="feedbackDescription" rows="4" required maxlength="5000"></textarea></label>
+        <div id="feedbackBugFields">
+          <label>Steps to reproduce <textarea id="feedbackSteps" rows="2" maxlength="2500"></textarea></label>
+          <label>Expected result <textarea id="feedbackExpected" rows="2" maxlength="2500"></textarea></label>
+        </div>
+        <div class="feedback-attachments">
+          <label for="feedbackScreenshots">Screenshots</label>
+          <input id="feedbackScreenshots" type="file" multiple accept="image/png,image/jpeg,image/webp" />
+          <p class="hint">Up to four screenshots. Review them for anything private before sending.</p>
+          <ul id="feedbackImages" aria-label="Attached screenshots" hidden></ul>
+        </div>
+        <details id="feedbackDiagnostics">
+          <summary>Diagnostics included with this report</summary>
+          <dl id="feedbackDiagnosticRows"></dl>
+        </details>
+        <label>Estimated scope
+          <select id="feedbackScope">
+            <option value="focused">One specific issue</option>
+            <option value="workflow" selected>Part of a workflow</option>
+            <option value="broad">Several workflows or core drawing behavior</option>
+          </select>
+        </label>
+        <p class="hint">Rough Codex estimate <strong id="feedbackEstimate"></strong></p>
+        <p class="hint" id="feedbackPrivacy">The report and its screenshots will be public on GitHub.</p>
+        <div id="feedbackDevice" hidden>
+          <p>Enter <strong id="feedbackDeviceCode"></strong> on GitHub to connect your account.</p>
+          <a id="feedbackAuthorize" href="https://github.com/login/device">Open GitHub to enter the code</a>
+        </div>
+        <p id="feedbackStatus" role="status" hidden></p>
+        <div class="dialog-actions">
+          <button type="button" id="feedbackSignIn">Connect GitHub</button>
+          <button type="submit" id="feedbackSend" class="primary" disabled>Send report</button>
+          <a id="feedbackGitHub" href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues/new" hidden>Open GitHub form</a>
+          <a id="feedbackIssue" href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues" hidden>View submitted issue</a>
+        </div>
+        <p class="feedback-coffee">Like the app? I like oatmeal lattes.</p>
+      </form>
+    </dialog>
+    <dialog id="desktopDownloads" aria-labelledby="desktopDownloadsTitle">
+      <div class="downloads-heading">
+        <h2 id="desktopDownloadsTitle">Download Drawing Studio</h2>
+        <button type="button" id="closeDesktopDownloads">Close</button>
+      </div>
+      <p id="desktopDownloadStatus" role="status"></p>
+      <ul id="desktopDownloadFiles" hidden></ul>
+      <a href="https://github.com/heyvian/dr-fixboi-drawing-studio/releases" target="_blank" rel="noopener">View GitHub releases</a>
+    </dialog>
 
     <!-- Classic scripts, in dependency order. They share globals so the app runs from file://. -->
     <script src="src/js/util.js"></script>
+    <script src="src/js/feedback-policy.js"></script>
+    <script src="src/js/feedback.js"></script>
+    <script src="src/js/desktop-downloads.js"></script>
     <script src="src/js/contrast.js"></script>
     <script src="src/js/project-file.js"></script>
     <script src="src/js/drawing-raster.js"></script>

@@ -33,7 +33,18 @@ const drawingRasterKernel = new WebAssembly.Instance(new WebAssembly.Module(
   }
 }
 
+function feedbackOrigin() {
+  const configured = process.env.STUDIO_FEEDBACK_URL?.trim();
+  if (!configured) return '';
+  const url = new URL(configured);
+  const local = url.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(url.hostname);
+  if ((!local && url.protocol !== 'https:') || url.pathname !== '/' || url.username || url.password || url.search || url.hash)
+    throw Error('STUDIO_FEEDBACK_URL must be an HTTPS origin or a local development origin.');
+  return url.origin;
+}
+
 async function build() {
+  const feedback = feedbackOrigin();
   await mkdir(path.join(site, 'tools'), { recursive: true });
   await Promise.all([
     ...['site.webmanifest', 'src', 'tools/Poly-Nation-SVG-to-Layers.jsx'].map((name) =>
@@ -46,13 +57,14 @@ async function build() {
       target: 'es2022', bundle: true, platform: 'browser', format: 'esm', minify: true, external: ['node:*'],
       outfile: path.join(vendor, 'gltf', 'reader.js'), legalComments: 'linked'
     }),
-    buildRaster()
+    buildRaster(),
+    writeFile(path.join(site, 'feedback-config.json'), JSON.stringify({ origin: feedback }))
   ]);
   const html = await readFile(path.join(root, 'index.html'), 'utf8');
   await writeFile(path.join(site, 'index.html'), html.replace(
     '    <script src="src/js/drawing-raster.js"></script>',
     '    <script src="vendor/drawing-raster.js"></script>\n    <script src="src/js/drawing-raster.js"></script>'
-  ));
+  ).replace('name="studio-feedback-url" content=""', 'name="studio-feedback-url" content="' + feedback + '"'));
 }
 
 build().catch((error) => {

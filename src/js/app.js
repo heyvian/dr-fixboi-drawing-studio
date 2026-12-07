@@ -254,6 +254,7 @@
     } catch (error) {
       unitSelect.value = current?.units.choice ?? 'auto';
       console.error('Import failed', error);
+      drawingStudioFeedback.record('import');
       say(
         'Could not open ' + file.name + ': ' + (error && error.message ? error.message : error),
         'error',
@@ -303,6 +304,7 @@
       return true;
     } catch (error) {
       console.error('Rhino replacement failed', error);
+      drawingStudioFeedback.record('replace Rhino model');
       say('Could not replace the Rhino model: ' + error.message, 'error');
     } finally {
       setImportBusy(false);
@@ -330,6 +332,7 @@
       closeFileMenu(true);
     } catch (error) {
       console.error('Project save failed', error);
+      drawingStudioFeedback.record('save project');
       say('Could not save the project: ' + error.message, 'error');
     }
   };
@@ -354,6 +357,14 @@
   $('openCredits').onclick = () => {
     closeFileMenu(true);
     $('studioCredits').showModal();
+  };
+  $('openFeedback').onclick = () => {
+    closeFileMenu(true);
+    drawingStudioFeedback.open();
+  };
+  $('openDesktopDownloads').onclick = () => {
+    closeFileMenu(true);
+    desktopDownloads.open();
   };
   // Controls
   $('modeNav').onclick = () => mode !== 'nav' && setMode('nav');

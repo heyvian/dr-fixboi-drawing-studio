@@ -3,6 +3,7 @@ name: Verify Drawing Studio desktop apps
 on:
   push:
     branches: ['desktop/**']
+    tags: ['desktop-preview-v*']
   workflow_dispatch:
 
 permissions:
@@ -33,6 +34,7 @@ jobs:
           export APP_URL=http://127.0.0.1:8080/
           export BROWSER_EXECUTABLE="$(node -e 'process.stdout.write(require("playwright-core").chromium.executablePath())')"
           npm test
+          node --test tests/feedback-worker.test.mjs
           STUDIO_PROJECT_OUT=web.fixboi node tests/desktop-parity.cjs
           node tests/rhino-link.test.cjs
       - uses: actions/upload-artifact@v4
@@ -72,6 +74,7 @@ jobs:
       - uses: jurplel/install-qt-action@v4
         with:
           no-qt-binaries: true
+          setup-python: false
           tools: 'tools_ifw,qt.tools.ifw.47'
       - uses: actions/download-artifact@v4
         with:
@@ -92,15 +95,20 @@ jobs:
         with:
           name: windows-project
           path: windows.fixboi
+      - name: Name the Windows installer for download
+        run: |
+          $installer = @(Get-ChildItem 'desktop/dist/*-Installer.exe')
+          if ($installer.Count -ne 1) { throw "Expected one Windows installer." }
+          Copy-Item $installer[0].FullName DrawingStudio-Setup-Windows-x64.exe
       - uses: actions/upload-artifact@v4
         with:
           name: windows-verification
           path: |
             windows-benchmark.json
-            desktop/dist/*-Installer.exe
+            DrawingStudio-Setup-Windows-x64.exe
 
   macos:
-    needs: windows
+    needs: web
     runs-on: macos-15
     timeout-minutes: 35
     steps:
@@ -117,35 +125,69 @@ jobs:
       - uses: jurplel/install-qt-action@v4
         with:
           no-qt-binaries: true
+          setup-python: false
           tools: 'tools_ifw,qt.tools.ifw.47'
       - uses: actions/download-artifact@v4
         with:
-          name: windows-project
+          name: web-project
       - run: npm ci --no-audit --no-fund
       - run: python -m pip install -r desktop/requirements.txt
       - run: python desktop/build.py --ifw-bin "$(dirname "$(command -v binarycreator)")"
       - name: Install, test, and benchmark on macOS
-        run: python desktop/install_test.py --root "$RUNNER_TEMP/studio-test" -- --project-in windows.fixboi --project-out macos.fixboi --bench-out macos-benchmark.json
+        run: python desktop/install_test.py --root "$RUNNER_TEMP/studio-test" -- --project-in web.fixboi --project-out macos-native.fixboi --bench-out macos-benchmark.json
       - name: Verify an installed macOS update
         run: |
           npm version patch --no-git-tag-version
           python desktop/build.py --repository-only --ifw-bin "$(dirname "$(command -v binarycreator)")"
-          python desktop/update_test.py --root "$RUNNER_TEMP/studio-test" --project macos.fixboi
+          python desktop/update_test.py --root "$RUNNER_TEMP/studio-test" --project macos-native.fixboi
       - name: Archive installer bundle
-        run: ditto -c -k --keepParent "$(find desktop/dist -maxdepth 1 -name '*-Installer.app' -print -quit)" macos-installer.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: macos-project
-          path: macos.fixboi
+        run: |
+          case "$(uname -m)" in
+            arm64) target=arm64 ;;
+            x86_64) target=x64 ;;
+            *) echo "Unsupported macOS architecture" >&2; exit 1 ;;
+          esac
+          ditto -c -k --keepParent "$(find desktop/dist -maxdepth 1 -name '*-Installer.app' -print -quit)" \
+            "DrawingStudio-Setup-macOS-$target.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: macos-verification
           path: |
             macos-benchmark.json
-            macos-installer.zip
+            DrawingStudio-Setup-macOS-*.zip
+
+  macos-round-trip:
+    needs: [windows, macos]
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-project
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-verification
+          path: mac-setup
+      - run: npm ci --no-audit --no-fund
+      - name: Reopen the Windows project on macOS
+        run: |
+          ditto -x -k mac-setup/DrawingStudio-Setup-macOS-*.zip desktop/dist
+          python desktop/install_test.py --root "$RUNNER_TEMP/studio-roundtrip" -- --project-in windows.fixboi --project-out macos.fixboi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-project
+          path: macos.fixboi
 
   round-trip:
-    needs: macos
+    needs: macos-round-trip
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -169,3 +211,41 @@ jobs:
             sleep 1
           done
           STUDIO_PROJECT_IN=macos.fixboi node tests/desktop-parity.cjs
+
+  publish-preview:
+    if: startsWith(github.ref, 'refs/tags/desktop-preview-v')
+    needs: [windows, macos, round-trip]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-verification
+          path: release/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-verification
+          path: release/macos
+      - name: Publish the tested installer pair
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          test "$TAG" = "desktop-preview-v$version"
+          windows=release/windows/DrawingStudio-Setup-Windows-x64.exe
+          shopt -s nullglob
+          macos=(release/macos/DrawingStudio-Setup-macOS-*.zip)
+          test -s "$windows"
+          test -s "$macos"
+          printf '%s\n' \
+            'Drawing Studio desktop preview installers, built and checked on Windows and macOS.' \
+            'These preview installers await production signing and macOS notarization.' \
+            "Verification run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            > "$RUNNER_TEMP/release-notes.md"
+          gh release create "$TAG" --verify-tag --prerelease --title "Drawing Studio $version desktop preview" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" "$windows" "${macos[@]}"

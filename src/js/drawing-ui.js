@@ -1220,6 +1220,7 @@ const openDrawingWorkspace = (() => {
     } catch (error) {
       if (!currentRender(revision)) return;
       console.error('Drawing render failed', error);
+      drawingStudioFeedback.record('render drawing');
       status.textContent = 'The drawing could not be rendered.';
     } finally {
       if (revision === renderRevision && !loading.hidden) setDrawingProgress('');
