@@ -10,18 +10,21 @@ const root = path.resolve(__dirname, '..');
 const baseline = 'ab42797724b41103f0aefb8f56b73c3e201d3963';
 const baselineSources = ['util.js', 'contrast.js', 'drawing-core.js', 'drawing-render.js'].map((file) =>
   execFileSync('git', ['show', baseline + ':src/js/' + file], { cwd: root, encoding: 'utf8' })).join('\n');
+const fallbackFiles = ['util.js', 'project-file.js', 'contrast.js', 'drawing-raster.js', 'drawing-core.js', 'drawing-render.js'];
 
 async function main() {
   const sample = process.env.STUDIO_BENCH_MODEL;
   const bytes = sample ? await fs.readFile(sample) : await makeBenchmarkFixture();
   const repetitions = Number(process.env.STUDIO_BENCH_REPETITIONS || 3);
   assert(Number.isInteger(repetitions) && repetitions >= 1);
+  const fallbackSources = (await Promise.all(fallbackFiles.map((file) => fs.readFile(path.join(root, 'src', 'js', file), 'utf8')))).join('\n');
   const { browser, page } = await openWorkspace();
   try {
-    const report = await page.evaluate(async ({ data, repetitions, baselineSources }) => {
+    const report = await page.evaluate(async ({ data, repetitions, baselineSources, fallbackSources }) => {
       const library = await loadRhino();
       const model = await importRhino(library, Uint8Array.from(atob(data), (char) => char.charCodeAt(0)), 'Benchmark');
       const reference = new Function(baselineSources + '\nreturn {drawingGeometry, drawingPens, renderDrawing}')();
+      const fallback = new Function('const drawingRasterKernel = null;\n' + fallbackSources + '\nreturn renderDrawing')();
       const engines = [
         { name: 'V2.8.0 JavaScript', geometry: reference.drawingGeometry, pens: reference.drawingPens, draw: reference.renderDrawing },
         { name: 'Compiled visibility engine', geometry: drawingGeometry, pens: drawingPens, draw: renderDrawing }
@@ -45,7 +48,8 @@ async function main() {
       const results = [];
       for (const { name, frames } of tasks) {
         const timings = versions.map(() => []);
-        let referenceDrawing;
+        const signature = (sheets) => JSON.stringify(sheets.map(({ ink, silhouetteInk, section, cutFills, cutHatch }) =>
+          ({ ink, silhouetteInk, section, cutFills, cutHatch })));
         for (let trial = 0; trial <= repetitions; trial++) {
           for (const index of trial % 2 ? [1, 0] : [0, 1]) {
             const engine = versions[index];
@@ -56,10 +60,11 @@ async function main() {
             if (trial) timings[index].push(elapsed);
             else {
               if (!sheets.every((sheet) => sheet.populated)) throw Error('Benchmark produced a blank sheet.');
-              const output = JSON.stringify(sheets.map(({ ink, silhouetteInk, section, cutFills, cutHatch }) =>
-                ({ ink, silhouetteInk, section, cutFills, cutHatch })));
-              if (index === 0) referenceDrawing = output;
-              else if (referenceDrawing !== output) throw Error(name + ' produced different vector strokes.');
+              if (index === 1) {
+                const expected = frames.map(([camera, clips, cut]) => fallback(engine.geometry, camera, clips, paper,
+                  'auto', false, placement, 'linework', engine.pens, null, null, cut));
+                if (signature(expected) !== signature(sheets)) throw Error(name + ' differs from the current JavaScript fallback.');
+              }
             }
           }
         }
@@ -72,7 +77,7 @@ async function main() {
         results.push({ operation: name, sheets: frames.length, baselineMs: before, compiledMs: after, speedup: before / after, timings });
       }
       return { triangles: model.triangleCount, results };
-    }, { data: Buffer.from(bytes).toString('base64'), repetitions, baselineSources });
+    }, { data: Buffer.from(bytes).toString('base64'), repetitions, baselineSources, fallbackSources });
     const output = {
       model: sample ? path.basename(sample) : 'Generated 16-floor structural Rhino model',
       operatingSystem: process.platform, architecture: process.arch, cpu: os.cpus()[0]?.model,

@@ -339,11 +339,14 @@ class StudioWindow(QMainWindow):
     def show_print_dialog(self, width, height):
         if not (0 < width <= 120 and 0 < height <= 120) or self.printer:
             return
+        landscape = width > height
+        paper_width, paper_height = (height, width) if landscape else (width, height)
         page_size = QPageSize(
-            QSizeF(width, height), QPageSize.Unit.Inch,
+            QSizeF(paper_width, paper_height), QPageSize.Unit.Inch,
             matchPolicy=QPageSize.SizeMatchPolicy.ExactMatch,
         )
-        layout = QPageLayout(page_size, QPageLayout.Orientation.Portrait, QMarginsF())
+        orientation = QPageLayout.Orientation.Landscape if landscape else QPageLayout.Orientation.Portrait
+        layout = QPageLayout(page_size, orientation, QMarginsF())
         if self.download_directory:
             self.page.printToPdf(str(self.download_directory / "floor-set-print.pdf"), layout)
             return

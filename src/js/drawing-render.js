@@ -398,7 +398,7 @@ function renderDrawing(
     section = [],
     recedingSection = [],
     seen = new Set(),
-    tolerance = Math.max(0.035, 0.85 / scale);
+    depthEpsilon = 1e-5;
   const coordinate = (p) => p[0].toFixed(1) + ' ' + p[1].toFixed(1);
   const cropWidth = captureScale ? Math.min(width - 2 * margin, 2 * frame.halfWidth * scale) : width - 2 * margin;
   const cropHeight = captureScale ? Math.min(drawingHeight, 2 * frame.halfHeight * scale) : drawingHeight;
@@ -462,11 +462,15 @@ function renderDrawing(
         x = a[0] + (b[0] - a[0]) * t,
         y = a[1] + (b[1] - a[1]) * t,
         z = a[2] + (b[2] - a[2]) * t,
-        visible = frontCut || !drawingStrokeOccluded(occlusion, width, x, y, z + (optics ? optics.depthTolerance(z, tolerance) : tolerance));
+        visible = frontCut || !drawingStrokeOccluded(occlusion, width, x, y,
+          z + (optics ? optics.depthTolerance(z, depthEpsilon) : depthEpsilon));
       if (visible && start == null) start = Math.max(0, i - 0.5);
       if ((!visible || i === steps) && start != null) {
         const end = visible ? i : i - 0.5;
-        if (end - start > 0.2) {
+        const wholeStroke = start === 0 && end === steps;
+        // A single visible sample along an obscured edge can come from a depth-buffer gap.
+        // Keep genuine short strokes when the entire source stroke is visible.
+        if (end > start && (wholeStroke || (end - start) * length / steps >= 1)) {
           const first = drawingMix(a, b, start / steps),
             last = drawingMix(a, b, end / steps),
             from = coordinate(first),

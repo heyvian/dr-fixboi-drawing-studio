@@ -369,21 +369,21 @@ const DRAWING_TILE_MARGIN = 8;
 const DRAWING_TILE_RESERVED_HEIGHT = 35;
 const DRAWING_PEN_PRESETS = [
   [],
-  [0.35],
-  [0.5, 0.22],
-  [0.5, 0.3, 0.18],
-  [0.6, 0.45, 0.3, 0.18],
-  [0.7, 0.5, 0.35, 0.25, 0.18]
+  [0.20],
+  [0.20, 0.10],
+  [0.20, 0.15, 0.10],
+  [0.20, 0.15, 0.10, 0.07],
+  [0.20, 0.16, 0.12, 0.09, 0.06]
 ];
 const DRAWING_PEN_LIMITS = { min: 0.05, max: 2, step: 0.01 };
 const RHINO_DEFAULT_PLOT_WIDTH = 0.25;
 const rhinoPlotWidth = ({ plotWeight }) => plotWeight === -1 || plotWeight > 0 ? plotWeight : RHINO_DEFAULT_PLOT_WIDTH;
 const DRAWING_DETAIL_PENS = {
-  silhouette: { id: 'drawingSilhouette', label: 'Overall silhouette', width: 0.70,
+  silhouette: { id: 'drawingSilhouette', label: 'Overall silhouette', width: 0.20,
     help: 'Emphasizes the visible outer edge of the model.' },
-  componentOutlines: { id: 'drawingComponentOutlines', label: 'Key outlines', width: 0.50,
+  componentOutlines: { id: 'drawingComponentOutlines', label: 'Key outlines', width: 0.20,
     help: 'Emphasizes the visible edges of each layer or object. Choose the grouping under Layers → Outlines follow.' },
-  groundLine: { id: 'drawingGroundLine', label: 'Ground line', width: 0.25,
+  groundLine: { id: 'drawingGroundLine', label: 'Ground line', width: 0.20,
     help: 'Marks the model’s base in elevations and vertical sections.' }
 };
 
@@ -446,7 +446,7 @@ function drawingPens(saved = {}) {
       const pen = saved?.detailPens?.[key];
       return [key, {
         width: Number.isFinite(pen?.width) ? clamp(pen.width, DRAWING_PEN_LIMITS.min, DRAWING_PEN_LIMITS.max) : width,
-        color: paintHex(pen?.color) || paintHex(saved?.colors?.[0]) || '#43534c'
+        color: paintHex(pen?.color) || paintHex(saved?.colors?.[0]) || '#000000'
       }];
     })),
     // Which mesh edges become strokes; all on with a 10° crease angle matches the original drawings.
@@ -457,7 +457,7 @@ function drawingPens(saved = {}) {
     creaseAngle: Number.isFinite(saved?.creaseAngle) ? clamp(Math.round(saved.creaseAngle), 5, 90) : 10,
     depthBreaks: drawingDepthBoundaries(count, saved),
     paper: paintHex(saved?.paper) || '#ffffff',
-    colors: DRAWING_PEN_PRESETS[count].map((_, i) => paintHex(saved?.colors?.[i]) || '#43534c'),
+    colors: DRAWING_PEN_PRESETS[count].map((_, i) => paintHex(saved?.colors?.[i]) || '#000000'),
     widths: DRAWING_PEN_PRESETS[count].map((width, i) =>
       Number.isFinite(saved?.widths?.[i])
         ? clamp(saved.widths[i], DRAWING_PEN_LIMITS.min, DRAWING_PEN_LIMITS.max)

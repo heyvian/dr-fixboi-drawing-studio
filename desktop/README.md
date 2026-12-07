@@ -20,7 +20,7 @@ App changes on `main` trigger releases. Shared workspace changes deploy to the w
 
 The website publishes the installers under **Downloads** and hosts the desktop update repositories. The preview installers set up the update channel automatically. Installed previews check for new releases and offer to open the native updater.
 
-Set `STUDIO_BENCH_MODEL` to a large `.3dm` path, then run `python desktop/test_run.py --app /path/to/app-executable --bench-out benchmark.json`. The default fixture is a 16-floor, 63,552-triangle Rhino model. The test compares median times and checks vector strokes against V2.8.0 in the same runtime. It measures hidden-line removal, a section cut, and four floor drawings. Your checkout must include commit `ab42797` for the baseline.
+Set `STUDIO_BENCH_MODEL` to a large `.3dm` path, then run `python desktop/test_run.py --app /path/to/app-executable --bench-out benchmark.json`. The default fixture is a 16-floor, 63,552-triangle Rhino model. The test compares median times with V2.8.0 and verifies that the compiled renderer and current JavaScript fallback produce the same vector strokes. It measures hidden-line removal, a section cut, and four floor drawings. Your checkout must include commit `ab42797` for the timing baseline.
 
 ## Sign installers for public distribution
 

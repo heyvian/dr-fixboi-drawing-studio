@@ -623,7 +623,7 @@ const { version } = require('../package.json');
   assert.match(customDownload.suggestedFilename(), /-Desk_proof-1-\d+\.svg$/);
   const customSvg = await fs.promises.readFile(await customDownload.path(), 'utf8');
   assert.match(customSvg, /data-weight-mm="0.82"[^>]+data-layer="Overall silhouette"/);
-  assert.match(customSvg, /data-weight-mm="0.25"[^>]+data-layer="Ground line"/);
+  assert.match(customSvg, /data-weight-mm="0.2"[^>]+data-layer="Ground line"/);
   const customBox = customSvg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/).slice(1).map(Number);
   assert(customBox.every((value, index) => Math.abs(value - [250, 400][index] * 72 / 25.4) < 1e-6));
   await page.uncheck('#drawingSilhouette');
@@ -1027,7 +1027,9 @@ const { version } = require('../package.json');
     assert.deepStrictEqual(floorSet.children.find(({ name }) => name === 'Sheet annotations').children.map(({ name }) => name),
       ['Floor labels', 'Title and scale']);
     await exportPage.evaluate(() => {
+      window.printerOpened = false;
       window.print = () => {
+        window.printerOpened = true;
         window.printPreview = {
           dialogOpen: document.getElementById('sheetExport').open,
           sheets: [...document.querySelectorAll('#drawingPrintPages > svg')].map((page) => ({
@@ -1037,6 +1039,16 @@ const { version } = require('../package.json');
         window.dispatchEvent(new Event('afterprint'));
       };
     });
+    await openOutput(exportPage, 'pdf');
+    await output.getByRole('radio', { name: 'One sheet per floor (2 pages)' }).check();
+    const [floorDownload] = await Promise.all([exportPage.waitForEvent('download'),
+      output.getByRole('button', { name: 'Save floor set PDF' }).click()]);
+    assert.match(floorDownload.suggestedFilename(), /floor-set\.pdf$/);
+    const floorPdf = await fs.promises.readFile(await floorDownload.path(), 'latin1');
+    assert.equal((floorPdf.match(/\/Type\s+\/Page\b/g) || []).length, 2);
+    assert.equal((floorPdf.match(/\/MediaBox\s*\[\s*0\s+0\s+1224(?:\.0*)?\s+792(?:\.0*)?\s*\]/g) || []).length, 2);
+    assert.doesNotMatch(floorPdf, /\/Subtype\s*\/Image/);
+    assert.equal(await exportPage.evaluate(() => window.printerOpened), false);
     await openOutput(exportPage, 'print');
     assert(await output.getByRole('radio', { name: 'Current sheet' }).isChecked());
     await output.getByRole('button', { name: 'Print sheet' }).click();
