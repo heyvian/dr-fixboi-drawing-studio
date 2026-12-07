@@ -1,0 +1,48 @@
+name: Check the Windows 2.11.4 relaunch
+
+on:
+  push:
+    branches: [release/check-relaunch-2.11.4]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installer-candidate
+          run-id: 47934811353
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-project
+          run-id: 47934811353
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-update-repository
+          path: updates
+          run-id: 47936900686
+          github-token: ${{ github.token }}
+      - run: npm ci --no-audit --no-fund
+      - run: python -m pip install -r desktop/requirements.txt
+      - name: Install 2.11.3 and confirm the 2.11.4 updater opens Drawing Studio
+        shell: pwsh
+        run: |
+          $testRoot = Join-Path $env:RUNNER_TEMP 'studio-test'
+          $install = Start-Process -Wait -PassThru -FilePath .\DrawingStudio-Setup-Windows-x64.exe -ArgumentList @('--root', $testRoot, '--accept-licenses', '--confirm-command', 'install')
+          if ($install.ExitCode) { exit $install.ExitCode }
+          python desktop/update_test.py --root $testRoot --repository updates --project windows.fixboi
