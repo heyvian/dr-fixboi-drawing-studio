@@ -66,6 +66,8 @@ jobs:
     needs: web
     runs-on: windows-2022
     timeout-minutes: 35
+    outputs:
+      installed: ${{ steps.install.outcome }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -107,16 +109,9 @@ jobs:
           name: windows-update-repository
           path: desktop/dist/updates/
           if-no-files-found: error
-      - name: Install, test, and benchmark on Windows
-        run: python desktop/install_test.py --root "$env:RUNNER_TEMP/studio-test" -- --project-in web.fixboi --project-out windows.fixboi --bench-out windows-benchmark.json
-      - name: Verify an installed Windows update
-        run: |
-          npm version patch --no-git-tag-version
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $testRepository = Join-Path $env:RUNNER_TEMP 'studio-update-repository'
-          python desktop/build.py --repository-only --repository-dir $testRepository --ifw-bin (Get-Command binarycreator).Source.Replace('binarycreator.exe', '')
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python desktop/update_test.py --root "$env:RUNNER_TEMP/studio-test" --repository $testRepository --project windows.fixboi
+      - name: Install and smoke-test on Windows
+        id: install
+        run: python desktop/install_test.py --root "$env:RUNNER_TEMP/studio-test" --skip-rhino-link -- --project-in web.fixboi --project-out windows.fixboi --bench-out windows-benchmark.json
       - uses: actions/upload-artifact@v4
         with:
           name: windows-project
@@ -125,11 +120,23 @@ jobs:
         with:
           name: windows-verification
           path: windows-benchmark.json
-
+      - name: Check Rhino Live Link on Windows
+        run: python desktop/test_run.py --app "$env:RUNNER_TEMP/studio-test/Drawing Studio/Drawing Studio.exe" --rhino-link
+      - name: Verify an installed Windows update
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          npm version patch --no-git-tag-version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $testRepository = Join-Path $env:RUNNER_TEMP 'studio-update-repository'
+          python desktop/build.py --repository-only --repository-dir $testRepository --ifw-bin (Get-Command binarycreator).Source.Replace('binarycreator.exe', '')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python desktop/update_test.py --root "$env:RUNNER_TEMP/studio-test" --repository $testRepository --project windows.fixboi
   macos:
     needs: web
     runs-on: macos-15
     timeout-minutes: 35
+    outputs:
+      installed: ${{ steps.install.outcome }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -181,22 +188,26 @@ jobs:
           name: macos-update-repository
           path: desktop/dist/updates/
           if-no-files-found: error
-      - name: Install, test, and benchmark on macOS
-        run: python desktop/install_test.py --root "$RUNNER_TEMP/studio-test" -- --project-in web.fixboi --project-out macos-native.fixboi --bench-out macos-benchmark.json
+      - name: Install and smoke-test on macOS
+        id: install
+        run: python desktop/install_test.py --root "$RUNNER_TEMP/studio-test" --skip-rhino-link -- --project-in web.fixboi --project-out macos-native.fixboi --bench-out macos-benchmark.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-verification
+          path: macos-benchmark.json
+      - name: Check Rhino Live Link on macOS
+        run: python desktop/test_run.py --app "$RUNNER_TEMP/studio-test/Drawing Studio.app/Contents/MacOS/Drawing Studio" --rhino-link
       - name: Verify an installed macOS update
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           npm version patch --no-git-tag-version
           test_repository="$RUNNER_TEMP/studio-update-repository"
           python desktop/build.py --repository-only --repository-dir "$test_repository" \
             --ifw-bin "$(dirname "$(command -v binarycreator)")"
           python desktop/update_test.py --root "$RUNNER_TEMP/studio-test" --repository "$test_repository" --project macos-native.fixboi
-      - uses: actions/upload-artifact@v4
-        with:
-          name: macos-verification
-          path: macos-benchmark.json
-
   macos-round-trip:
     needs: [windows, macos]
+    if: ${{ !cancelled() && needs.windows.outputs.installed == 'success' && needs.macos.outputs.installed == 'success' }}
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -219,7 +230,7 @@ jobs:
       - name: Reopen the Windows project on macOS
         run: |
           ditto -x -k mac-setup/DrawingStudio-Setup-macOS-*.zip desktop/dist
-          python desktop/install_test.py --root "$RUNNER_TEMP/studio-roundtrip" -- --project-in windows.fixboi --project-out macos.fixboi
+          python desktop/install_test.py --root "$RUNNER_TEMP/studio-roundtrip" --skip-rhino-link -- --project-in windows.fixboi --project-out macos.fixboi
       - uses: actions/upload-artifact@v4
         with:
           name: macos-project

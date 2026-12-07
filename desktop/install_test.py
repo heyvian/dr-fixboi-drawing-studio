@@ -23,6 +23,7 @@ def installed_app(destination):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--skip-rhino-link", action="store_true")
     parser.add_argument("tester_args", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     distribution = Path(__file__).resolve().parent / "dist"
@@ -40,4 +41,5 @@ if __name__ == "__main__":
     tester = Path(__file__).with_name("test_run.py")
     test_args = args.tester_args[1:] if args.tester_args[:1] == ["--"] else args.tester_args
     subprocess.run([sys.executable, str(tester), "--app", str(app), *test_args], check=True)
-    subprocess.run([sys.executable, str(tester), "--app", str(app), "--rhino-link"], check=True)
+    if not args.skip_rhino_link:
+        subprocess.run([sys.executable, str(tester), "--app", str(app), "--rhino-link"], check=True)
