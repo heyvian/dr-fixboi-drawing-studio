@@ -1,9 +1,10 @@
 """Check the installed Qt Installer Framework channel without blocking the workspace."""
+import os
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from PySide6.QtCore import QProcess, QTimer, Qt
+from PySide6.QtCore import QProcess, QProcessEnvironment, QTimer, Qt
 from PySide6.QtWidgets import QMessageBox
 
 
@@ -31,6 +32,32 @@ def available_version(output):
     except ET.ParseError:
         return None
     return next((element.get("version") for element in root.findall("update") if element.get("version")), None)
+
+
+def start_updater_after_exit(tool):
+    """Wait outside the app so the updater can replace every Qt runtime file."""
+    launcher = QProcess()
+    pid = str(os.getpid())
+    if sys.platform == "win32":
+        environment = QProcessEnvironment.systemEnvironment()
+        environment.insert("DRAWING_STUDIO_UPDATE_PID", pid)
+        environment.insert("DRAWING_STUDIO_UPDATE_TOOL", str(tool))
+        launcher.setProcessEnvironment(environment)
+        system_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+        launcher.setProgram(str(system_root / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"))
+        launcher.setArguments([
+            "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command",
+            "$app = Get-Process -Id $env:DRAWING_STUDIO_UPDATE_PID -ErrorAction SilentlyContinue; "
+            "if ($app) { Wait-Process -InputObject $app -ErrorAction Stop }; "
+            "Start-Process -FilePath $env:DRAWING_STUDIO_UPDATE_TOOL -ArgumentList '--updater'",
+        ])
+    else:
+        launcher.setProgram("/bin/sh")
+        launcher.setArguments([
+            "-c", 'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; exec "$2" --updater',
+            "drawing-studio-updater", pid, str(tool),
+        ])
+    return launcher.startDetached()
 
 
 class Updates:
@@ -75,13 +102,15 @@ class Updates:
             box.setWindowTitle("Drawing Studio Updates")
             box.setTextFormat(Qt.TextFormat.PlainText)
             box.setText(f"Drawing Studio {version} is available.")
-            box.setInformativeText("Save any open project before installing the update.")
-            install = box.addButton("Open Updater", QMessageBox.ButtonRole.AcceptRole)
-            box.addButton("Later", QMessageBox.ButtonRole.RejectRole)
+            box.setInformativeText("Drawing Studio will close before installation. Choose Later if you need to save your project first.")
+            install = box.addButton("Close and Update", QMessageBox.ButtonRole.AcceptRole)
+            later = box.addButton("Later", QMessageBox.ButtonRole.RejectRole)
+            box.setDefaultButton(later)
             box.exec()
             if box.clickedButton() == install:
-                started, _ = QProcess.startDetached(str(self.tool), ["--updater"])
-                if not started:
+                if start_updater_after_exit(self.tool):
+                    self.window.close()
+                else:
                     QMessageBox.warning(self.window, "Drawing Studio Updates", "Could not open the updater.")
         elif manual:
             if code == 0 and status == QProcess.ExitStatus.NormalExit:
