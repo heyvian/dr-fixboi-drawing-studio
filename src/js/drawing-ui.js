@@ -567,6 +567,11 @@ const openDrawingWorkspace = (() => {
     closeSheetOrbit();
     setBase(camera, true, false);
   };
+  sheet.addEventListener('dblclick', (event) => {
+    if (orbitButton.hidden || orbitButton.disabled || placing ||
+        planeGuides.contains(event.target) || volumeGuides.contains(event.target)) return;
+    void openSheetOrbit();
+  });
   orbitCancel.onclick = () => { closeSheetOrbit(); orbitButton.focus(); };
   orbitCanvas.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;

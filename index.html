@@ -35,7 +35,7 @@
     <a class="skip-to-viewport" id="skipViewport" href="#navCanvas" hidden>Skip to viewport</a>
     <header class="app-header">
       <div class="header-actions">
-        <details id="fileMenu" class="file-menu">
+        <details id="fileMenu" class="file-menu" name="app-menu">
           <summary id="fileMenuToggle">File</summary>
           <div class="file-menu-panel">
             <button type="button" class="primary" id="openFile">Open model…</button>
@@ -63,9 +63,14 @@
             <button type="button" id="openFeedback" aria-haspopup="dialog">Send feedback…</button>
             <button type="button" id="openCredits">Credits</button>
             <div class="desktop-file-actions" id="desktopFileActions" hidden>
-              <button type="button" id="desktopCheckUpdates">Check for updates…</button>
               <button type="button" id="desktopQuit">Quit Drawing Studio</button>
             </div>
+          </div>
+        </details>
+        <details id="helpMenu" class="file-menu" name="app-menu" hidden>
+          <summary id="helpMenuToggle">Help</summary>
+          <div class="file-menu-panel">
+            <button type="button" id="desktopCheckUpdates">Check for updates…</button>
           </div>
         </details>
         <button type="button" id="openDesktopDownloads" aria-haspopup="dialog">Downloads</button>

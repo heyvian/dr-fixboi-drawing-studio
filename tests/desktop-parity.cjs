@@ -138,14 +138,23 @@ async function main() {
     assert.equal(await page.locator('#appVersion').textContent(), 'V' + version);
     assert.equal(await page.locator('link[rel="icon"][type="image/svg+xml"]').count(), 1);
     assert.equal(await page.evaluate(() => typeof drawingRasterKernel), 'object');
+    if (downloads) await page.locator('#helpMenuToggle').waitFor();
     await page.click('#fileMenuToggle');
     if (downloads) {
-      await page.getByRole('button', { name: 'Check for updates…' }).waitFor();
+      assert(await page.locator('#openFeedback').isHidden());
       assert(await page.getByRole('button', { name: 'Quit Drawing Studio' }).isVisible());
     } else {
-      assert(await page.locator('#desktopFileActions').isHidden());
+      assert(await page.locator('#helpMenu').isHidden());
+      assert(await page.locator('#openFeedback').isVisible());
     }
     await page.locator('#fileMenuToggle').press('Escape');
+    if (downloads) {
+      await page.locator('#helpMenuToggle').press('Enter');
+      assert(await page.getByRole('button', { name: 'Check for updates…' }).isVisible());
+      await page.getByRole('button', { name: 'Send feedback…' }).click();
+      await page.getByRole('dialog', { name: 'Send feedback' }).waitFor();
+      await page.click('#closeFeedback');
+    }
     const input = process.env.STUDIO_PROJECT_IN;
     if (input) {
       if (process.env.STUDIO_TEST_NATIVE_OPEN)

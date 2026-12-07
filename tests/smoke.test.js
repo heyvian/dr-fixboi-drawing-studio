@@ -334,9 +334,10 @@ const { version } = require('../package.json');
   assert.notStrictEqual(await page.locator('#drawingLinework').getAttribute('d'), axo);
   assert.deepStrictEqual(await page.evaluate(() => viewer.snapshot()), capturedCamera);
 
-  await page.click('#orbitDrawingView');
-  await page.locator('#orbitDrawingView:enabled').waitFor();
   const orbitCanvas = page.locator('#drawingOrbitCanvas');
+  await page.locator('#drawingSheet').dblclick();
+  await orbitCanvas.waitFor();
+  await page.locator('#orbitDrawingView:enabled').waitFor();
   const orbitBox = await orbitCanvas.boundingBox();
   await page.mouse.move(orbitBox.x + orbitBox.width / 2, orbitBox.y + orbitBox.height / 2);
   await page.mouse.down();
