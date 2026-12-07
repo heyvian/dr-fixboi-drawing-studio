@@ -110,9 +110,8 @@ def installer(app, ifw, channel, repository_only=False, repository=None):
         "Version": VERSION, "ReleaseDate": datetime.date.today().isoformat(), "Default": "true", "ForcedInstallation": "true",
     }.items():
         item(generated, key, value)
-    if WINDOWS:
-        shutil.copy(DESKTOP / "windows-install.qs", meta / "install.qs")
-        item(generated, "Script", "install.qs")
+    shutil.copy(DESKTOP / "install.qs", meta / "install.qs")
+    item(generated, "Script", "install.qs")
     xml(meta / "package.xml", generated)
 
     if channel or repository_only:
