@@ -18,6 +18,9 @@ const rhinoFile = 'DrawingStudioRhinoLive.rhp';
 const installerJobs = ['windows', 'macos', 'macos-round-trip', 'round-trip'];
 const installerArtifacts = ['windows-installer-candidate', 'macos-installer-candidate'];
 const updateArtifacts = ['windows-update-repository', 'macos-update-repository'];
+// Both installers from this run completed installation. The later verification failures
+// allow a test download, while the update feed still requires a fully passing run.
+const firstTestPreview = { id: 47903127175, commit: 'aad39f42ba352b0365f607fe80d4ff2ba7f4fcfe' };
 const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
 const api = (route) => JSON.parse(gh('api', `repos/${repo}/${route}`));
 const versionOrder = new Intl.Collator('en', { numeric: true });
@@ -123,7 +126,7 @@ function releaseVersion(run) {
 function findSources() {
   const { workflow_runs: runs } = api('actions/workflows/desktop.yml/runs?per_page=30');
   const tags = new Map(api('git/matching-refs/tags/desktop-preview-v').map(({ ref, object }) => [ref, object]));
-  let desktop, rhino;
+  let desktop, rhino, testPreview;
   for (const run of runs) {
     if (run.head_repository?.full_name !== repo) continue;
     const main = run.head_branch === 'main' && ['push', 'workflow_dispatch'].includes(run.event);
@@ -136,21 +139,24 @@ function findSources() {
     }
     const { jobs } = api(`actions/runs/${run.id}/jobs?per_page=50`);
     const passed = (name) => jobs.some((job) => job.name === name && job.conclusion === 'success');
-    if (!passed('rhino-plugin') && !installerJobs.every(passed)) continue;
+    const testBuild = main && run.id === firstTestPreview.id && run.head_sha === firstTestPreview.commit;
+    if (!passed('rhino-plugin') && !installerJobs.every(passed) && !testBuild) continue;
     const { artifacts } = api(`actions/runs/${run.id}/artifacts?per_page=30`);
     const available = (name) => artifacts.some((item) => item.name === name && !item.expired);
     const hasRhino = !rhino && passed('rhino-plugin') && available('rhino-live-plugin');
     const hasUpdates = updateArtifacts.every(available);
     const hasInstallers = !desktop && run.status === 'completed' && installerJobs.every(passed)
       && installerArtifacts.every(available) && (!main || hasUpdates);
-    if (hasRhino || hasInstallers) {
+    const hasTestInstallers = !testPreview && testBuild && run.status === 'completed' && installerArtifacts.every(available);
+    if (hasRhino || hasInstallers || hasTestInstallers) {
       const version = releaseVersion(run);
       if (hasRhino) rhino = { ...run, version };
       if (hasInstallers) desktop = { ...run, version, hasUpdates };
+      if (hasTestInstallers) testPreview = { ...run, version, testPreview: true };
     }
     if (desktop && rhino) break;
   }
-  return { desktop, rhino };
+  return { desktop: desktop ?? testPreview, rhino };
 }
 
 const { desktop, rhino } = findSources();
@@ -172,6 +178,7 @@ for (const [run, type, files] of [
   const assets = [];
   for (const [artifactName, accepts] of files) assets.push(await installerAsset(run, artifactName, accepts, tag));
   const release = { tag_name: tag, prerelease: true, assets };
+  if (run.testPreview) release.test_preview = true;
   if (run.hasUpdates) {
     const macPlatform = assets[1].name.match(/macOS-(arm64|x64)/)[1];
     release.update_files = [

@@ -82,9 +82,12 @@
     if (recommended) primary.append(downloadItem('Download ' + recommended.label,
       sizeOf(recommended.asset), recommended.asset.browser_download_url));
     const { release, available } = installerRelease ?? { available: [] };
-    status.textContent = release
-      ? release.tag_name.replace(/^desktop-(?:preview-)?/, '') + (release.prerelease ? ' · Preview installers' : '')
-      : unavailable || 'Pending verification';
+    if (release) {
+      const label = release.test_preview ? ' · Unsigned test preview' : release.prerelease ? ' · Preview installers' : '';
+      status.textContent = release.tag_name.replace(/^desktop-(?:preview-)?/, '') + label;
+    } else {
+      status.textContent = unavailable || 'Pending verification';
+    }
 
     const rows = available.filter((build) => build !== recommended).map((build) => {
       const item = document.createElement('li');
