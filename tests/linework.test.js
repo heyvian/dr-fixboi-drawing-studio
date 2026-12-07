@@ -92,6 +92,24 @@ const points = [
 const faces = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]
   .flatMap(([a, b, c, d]) => [[a, b, c], [a, c, d]])
   .map((vertices) => ({ vertices, body: 1, cutGroup: 0, glazing: false }));
+const closedBlock = { points, faces, edges: [], lines: [] };
+const solidCuts = (geometry, planes, cutTreatment = 'crosshatch') => renderDrawing(
+  geometry, { az: Math.PI / 4, el: Math.PI / 6 }, planes, { width: 11, height: 8.5 }, 50, false,
+  { x: 0, y: 0, ground: false, center: true }, 'linework', drawingPens({ widths: [0.5] }),
+  null, null, { cutTreatment, hatchSpacing: 2 }
+);
+const interiorVolumes = prepareClippingVolumes([{ ...box, center: [0, 1.5, 0] }]);
+const innerBlock = clipDrawingVolumes(closedBlock, interiorVolumes, 'inside', true);
+assert.equal(innerBlock.cutSurfaces.length, 12, 'an inclusion box entirely inside a solid has six cut faces');
+const volumeHatch = solidCuts(innerBlock, []);
+assert(volumeHatch.cutFills.length > 0 && volumeHatch.cutHatch.length > 0, 'a box volume produces a vector hatch');
+const closedCavity = clipDrawingVolumes(closedBlock, interiorVolumes, 'outside', true);
+assert.equal(solidCuts(closedCavity, []).cutFills.length, 0, 'the solid conceals an enclosed subtraction cavity');
+const oblique = solidCuts(closedBlock, [{ normal: [1, 0, 0], offset: 0 }]);
+assert(oblique.cutFills.length > 0 && oblique.cutHatch.length > 0, 'an oblique plane has a visible hatched cut face');
+assert.equal(solidCuts(innerBlock, [], 'none').cutFills.length, 0, 'none switches off fills on clipping volumes');
+assert.equal(clipDrawingVolumes(clippingSheet, interiorVolumes, 'inside', true).cutSurfaces.length, 0,
+  'an open surface has no solid cut fill');
 function drawSection(lens, horizontal = false, cutTreatment = 'solid', denominator = 50, origin = {}, pan = [0, 0]) {
   return renderDrawing(
     { points, faces, lines: [{ a: 8, b: 9, component: 'Curve' }], edges: [] },

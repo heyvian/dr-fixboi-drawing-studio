@@ -279,15 +279,20 @@ function drawingBoundary(owner, width, height, from, to, bodies) {
 // Trace only boundaries between visible colours. Shared edges use the same grid, and tracing
 // with the filled side on the right gives any holes the opposite winding from the outline.
 function traceDrawingFills(pixels, width, height, resolution) {
-  const stride = width + 1,
-    steps = [1, stride, -1, -stride],
-    colors = new Int32Array(width * height),
-    boundaries = new Map();
+  const colors = new Int32Array(width * height);
   for (let i = 0; i < colors.length; i++) {
     const offset = i * 4;
     if (pixels[offset + 3])
       colors[i] = 1 + ((pixels[offset] << 16) | (pixels[offset + 1] << 8) | pixels[offset + 2]);
   }
+  return traceDrawingFillLoops(colors, width, height, resolution).map(({ color, loops }) => ({
+    fill: '#' + (color - 1).toString(16).padStart(6, '0'),
+    d: loops.map((loop) => 'M' + loop.map(([x, y]) => `${x} ${y}`).join('L') + 'Z').join('')
+  }));
+}
+
+function traceDrawingFillLoops(colors, width, height, resolution = 1) {
+  const stride = width + 1, steps = [1, stride, -1, -stride], boundaries = new Map();
   for (let y = 0, i = 0; y < height; y++) {
     for (let x = 0; x < width; x++, i++) {
       const color = colors[i];
@@ -306,21 +311,20 @@ function traceDrawingFills(pixels, width, height, resolution) {
       if (left) edges.add((corner + stride) * 4 + 3);
     }
   }
-  const position = (point) =>
-    `${(point % stride) / resolution} ${Math.floor(point / stride) / resolution}`;
+  const position = (point) => [(point % stride) / resolution, Math.floor(point / stride) / resolution];
   return [...boundaries].map(([color, edges]) => {
-    const paths = [];
+    const loops = [];
     for (const start of edges) {
       const origin = Math.floor(start / 4);
       let point = origin,
         edge = start,
         previousDirection = -1;
-      const corners = ['M' + position(origin)];
+      const corners = [position(origin)];
       do {
         edges.delete(edge);
         const direction = edge % 4;
         if (previousDirection >= 0 && direction !== previousDirection)
-          corners.push('L' + position(point));
+          corners.push(position(point));
         point += steps[direction];
         previousDirection = direction;
         if (point === origin) break;
@@ -333,9 +337,9 @@ function traceDrawingFills(pixels, width, height, resolution) {
             ? straight
             : point * 4 + ((direction + 3) % 4);
       } while (edges.has(edge));
-      paths.push(corners.join('') + 'Z');
+      loops.push(corners);
     }
-    return { fill: '#' + (color - 1).toString(16).padStart(6, '0'), d: paths.join('') };
+    return { color, loops };
   });
 }
 

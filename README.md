@@ -30,6 +30,8 @@ With **Cuts** open, drag the selected plane's arrow to move it along its normal,
 
 Under **Cuts → Clipping objects**, choose **Box**, **Spheroid**, or **Model object**, then click **Add object**. A source object needs a closed mesh and is hidden from the drawing while it serves as a cutter. Drag an axis arrow to move along X, Y, or Z. Use the centre dot to move freely in the view and the outer dot to resize. **Keep geometry** applies to the combined volume of all clipping objects. The sheet and exports include the resulting cut edges, while saved views and `.fixboi` projects retain the clipping objects and their settings.
 
+Use **Cuts → Cut solids** to choose a solid fill, diagonal hatch, crosshatch, or no treatment for exposed cut faces from planes and clipping objects. Hatch spacing is measured on the printed sheet. SVG and PDF retain vector fills and hatch strokes.
+
 Open **File → File details…** to see the model summary, units, and import warnings.
 
 On phones, open models or projects, switch projections, and browse saved sheet views. Use a larger screen with a mouse and keyboard for drawing setup and export. The inspector tabs support arrow keys, Home and End. **Skip to viewport** appears at the start of the keyboard tab order after loading a model.

@@ -156,6 +156,11 @@ function insideClippingVolume(volume, point) {
     if (distance < 0.9) return true;
     if (distance > 1 + VOLUME_EPSILON) return false;
   }
+  return insideVolumeMesh(tree, point);
+}
+
+function insideVolumeMesh(tree, point) {
+  if (!volumeHasPoint(tree.bounds, point)) return false;
   // An oblique ray avoids lining up with the common axes of architectural models.
   const reach = tree.bounds.high[0] - point[0] + 1;
   const outside = volumeAdd(point, [reach, reach * 0.37139, reach * 0.19473]);
@@ -188,7 +193,88 @@ function volumeCutPlane(triangle, face, normal, facePlanes) {
   return { x, y, z, level: dot(line[0], [x, y, z]) };
 }
 
-function clipDrawingVolumes(geometry, volumes, mode) {
+function partitionVolumeFace(triangle, normal, bounds, trees) {
+  const boundary = volumeFacePlanes(triangle, normal), planes = new Map();
+  for (const tree of trees) visitVolumeTriangles(tree, (box) => volumeBoundsOverlap(bounds, box), (cutter) => {
+    const plane = volumeCutPlane(cutter, triangle, normal, boundary);
+    if (!plane) return;
+    const { x, y, z, level } = plane;
+    const sign = Math.sign([x, y, z].find((value) => Math.abs(value) > VOLUME_EPSILON));
+    const key = [x, y, z, level].map((value) => Math.round(sign * value / VOLUME_EPSILON)).join(',');
+    planes.set(key, plane);
+  });
+  let polygons = [triangle];
+  for (const plane of planes.values()) polygons = polygons.flatMap((polygon) => {
+    const distances = polygon.map((point) => drawingDistance(point, plane));
+    if (!distances.some((d) => d > VOLUME_EPSILON) || !distances.some((d) => d < -VOLUME_EPSILON)) return [polygon];
+    return [clipDrawingPolygon(polygon, plane), clipDrawingPolygon(polygon,
+      { x: -plane.x, y: -plane.y, z: -plane.z, level: -plane.level })].filter((part) => part.length >= 3);
+  });
+  return { polygons, boundary, split: planes.size > 0 };
+}
+
+const polygonCentre = (polygon) => polygon[0].map((_, axis) =>
+  polygon.reduce((sum, point) => sum + point[axis], 0) / polygon.length);
+
+const drawingSolidGroups = new WeakMap();
+
+function clippingSolidGroups(geometry) {
+  if (drawingSolidGroups.has(geometry)) return drawingSolidGroups.get(geometry);
+  const groups = new Map();
+  for (const face of geometry.faces) {
+    if (face.cutGroup == null) continue;
+    if (!groups.has(face.cutGroup)) groups.set(face.cutGroup, { faces: [], glazing: true });
+    const group = groups.get(face.cutGroup);
+    group.faces.push(face);
+    group.glazing &&= Boolean(face.glazing);
+  }
+  for (const group of groups.values()) {
+    group.bounds = volumeBounds(group.faces.flatMap(({ vertices }) => vertices.map((index) => geometry.points[index])));
+  }
+  drawingSolidGroups.set(geometry, groups);
+  return groups;
+}
+
+function volumeCutSurfaces(geometry, volumes, vertex, keepInside) {
+  const surfaces = [];
+  for (const [cutGroup, solid] of clippingSolidGroups(geometry)) {
+    const cutters = volumes.filter(({ tree }) => volumeBoundsOverlap(solid.bounds, tree.bounds));
+    if (!cutters.length) continue;
+    if (solid.tree === undefined) {
+      const triangles = solid.faces.map(({ vertices }) => vertices.map((index) => geometry.points[index]));
+      solid.tree = closedVolumeMesh(triangles)
+        ? volumeTree(triangles.map((points) => ({ points, bounds: volumeBounds(points) }))) : null;
+    }
+    if (!solid.tree) continue;
+    for (const cutter of cutters) {
+      visitVolumeTriangles(cutter.tree, (bounds) => volumeBoundsOverlap(solid.bounds, bounds), (triangle) => {
+        const normal = unit(cross(sub(triangle[1], triangle[0]), sub(triangle[2], triangle[0])));
+        const nearby = cutters.filter((other) => other !== cutter);
+        const { polygons } = partitionVolumeFace(triangle, normal, volumeBounds(triangle),
+          [solid.tree, ...nearby.map(({ tree }) => tree)]);
+        for (const polygon of polygons) {
+          const centre = polygonCentre(polygon), shift = volumeScale(normal, VOLUME_EPSILON * 32);
+          const a = volumeAdd(centre, shift), b = sub(centre, shift);
+          if (!insideVolumeMesh(solid.tree, a) || !insideVolumeMesh(solid.tree, b)) continue;
+          const insideA = insideClippingVolume(cutter, a), insideB = insideClippingVolume(cutter, b);
+          const unionA = insideA || nearby.some((other) => insideClippingVolume(other, a));
+          const unionB = insideB || nearby.some((other) => insideClippingVolume(other, b));
+          if (unionA === unionB) continue;
+          const ids = polygon.map(vertex);
+          if (unionA === keepInside) ids.reverse();
+          for (let i = 1; i + 1 < ids.length; i++) {
+            if (ids[0] !== ids[i] && ids[0] !== ids[i + 1] && ids[i] !== ids[i + 1]) {
+              surfaces.push({ vertices: [ids[0], ids[i], ids[i + 1]], glazing: solid.glazing, cutGroup });
+            }
+          }
+        }
+      });
+    }
+  }
+  return surfaces;
+}
+
+function clipDrawingVolumes(geometry, volumes, mode, fillCuts = false) {
   if (!volumes.length) return geometry;
   const keepInside = mode === 'inside';
   const points = [], faces = [], edges = [], lines = [], volumeCuts = [];
@@ -218,31 +304,15 @@ function clipDrawingVolumes(geometry, volumes, mode) {
     if (!candidates.length && keepInside) continue;
     const normal = face.normal ?? unit(cross(sub(triangle[1], triangle[0]), sub(triangle[2], triangle[0])));
     if (volumeLength(normal) < VOLUME_EPSILON) continue;
-    const boundary = volumeFacePlanes(triangle, normal), planes = new Map();
-    for (const { tree } of candidates) visitVolumeTriangles(tree, (box) => volumeBoundsOverlap(bounds, box), (cutter) => {
-      const plane = volumeCutPlane(cutter, triangle, normal, boundary);
-      if (!plane) return;
-      const { x, y, z, level } = plane;
-      const sign = Math.sign([x, y, z].find((value) => Math.abs(value) > VOLUME_EPSILON));
-      const key = [x, y, z, level].map((value) => Math.round(sign * value / VOLUME_EPSILON)).join(',');
-      planes.set(key, plane);
-    });
-    let polygons = [triangle];
-    for (const plane of planes.values()) polygons = polygons.flatMap((polygon) => {
-      const distances = polygon.map((point) => drawingDistance(point, plane));
-      if (!distances.some((d) => d > VOLUME_EPSILON) || !distances.some((d) => d < -VOLUME_EPSILON)) return [polygon];
-      return [clipDrawingPolygon(polygon, plane), clipDrawingPolygon(polygon,
-        { x: -plane.x, y: -plane.y, z: -plane.z, level: -plane.level })].filter((part) => part.length >= 3);
-    });
+    const { polygons, boundary, split } = partitionVolumeFace(triangle, normal, bounds, candidates.map(({ tree }) => tree));
     for (const polygon of polygons) {
-      if (candidates.length && !keep(polygon[0].map((_, axis) =>
-        polygon.reduce((sum, point) => sum + point[axis], 0) / polygon.length), candidates)) continue;
+      if (candidates.length && !keep(polygonCentre(polygon), candidates)) continue;
       const vertices = polygon.map(vertex);
       for (let i = 1; i + 1 < vertices.length; i++) {
         const corners = [vertices[0], vertices[i], vertices[i + 1]];
         if (new Set(corners).size === 3) faces.push({ ...face, vertices: corners });
       }
-      if (!planes.size) continue;
+      if (!split) continue;
       for (const [i, a] of polygon.entries()) {
         const b = polygon[(i + 1) % polygon.length], along = sub(b, a), length = volumeLength(along);
         if (length <= VOLUME_EPSILON || boundary.some((plane) =>
@@ -260,5 +330,6 @@ function clipDrawingVolumes(geometry, volumes, mode) {
   const { low, high } = volumeBounds(volumes.flatMap(({ tree }) => [tree.bounds.low, tree.bounds.high]));
   const volumeFrame = Array.from({ length: 8 }, (_, index) => low.map((value, axis) =>
     index & (1 << axis) ? high[axis] : value));
-  return { ...geometry, points, faces, edges, lines, volumeCuts, volumeFrame };
+  const cutSurfaces = fillCuts ? volumeCutSurfaces(geometry, volumes, vertex, keepInside) : [];
+  return { ...geometry, points, faces, edges, lines, volumeCuts, cutSurfaces, volumeFrame };
 }

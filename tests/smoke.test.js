@@ -488,6 +488,9 @@ const { version } = require('../package.json');
   await page.click('#clipMenuToggle');
   await page.selectOption('#drawingVolumeKind', 'spheroid');
   await page.click('#addDrawingVolume');
+  await page.selectOption('#drawingCutTreatment', 'crosshatch');
+  await page.locator('#drawingSheet [data-layer="Cut hatch"] path').waitFor();
+  await page.selectOption('#drawingCutTreatment', 'solid');
   async function dragClippingArrow(selector) {
     const arrow = page.locator(selector);
     await arrow.waitFor({ state: 'visible' });

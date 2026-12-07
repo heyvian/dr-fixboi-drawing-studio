@@ -190,7 +190,7 @@ const openDrawingWorkspace = (() => {
   const volumeEditor = createClippingObjectEditor({ sheet, guides: volumeGuides, settings: () => settings,
     model: () => sourceModel, frame: () => rendered,
     showGuides: () => !cutsPanel.hidden && !allPlans() && !placing && loading.hidden,
-    redraw: queueDrawing, setOutputAvailable: setDrawingOutputAvailable });
+    redraw: () => { syncCutStyle(); queueDrawing(); }, setOutputAvailable: setDrawingOutputAvailable });
 
   const viewList = $('savedViews'), viewName = $('savedViewName'), viewStatus = $('savedViewStatus'),
     viewDialog = $('savedViewDialog'), viewError = $('savedViewError');
@@ -655,7 +655,6 @@ const openDrawingWorkspace = (() => {
   function sectionView(camera, planes) {
     const plane = settings.view === 'aligned' ? currentPlane() : null;
     const planeIndex = plane ? settings.planes.indexOf(plane) : facingCutIndex(camera, planes);
-    if (planeIndex < 0) return null;
     return {
       planeIndex,
       lens: plane && settings.sectionProjection === 'perspective' ? settings.sectionLens : 0,
@@ -668,7 +667,7 @@ const openDrawingWorkspace = (() => {
   }
   function syncCutStyle() {
     const { cutTreatment, cutColor, hatchSpacing } = settings;
-    $('drawingCutStyle').hidden = !allPlans() && !sectionView(viewCamera(), drawingClips(settings.planes));
+    $('drawingCutStyle').hidden = !allPlans() && !settings.planes.length && !settings.volumes.length;
     $('drawingCutTreatment').value = cutTreatment;
     $('drawingCutColor').value = cutColor;
     $('drawingHatchSpacing').value = hatchSpacing;
@@ -1060,9 +1059,11 @@ const openDrawingWorkspace = (() => {
       geometryCutterIds = cutterIds;
     }
     if (!volumes.length) return geometry;
-    if (clippedGeometry?.source !== geometry || clippedGeometry.volumes !== volumes || clippedGeometry.mode !== settings.volumeMode)
-      clippedGeometry = { source: geometry, volumes, mode: settings.volumeMode,
-        drawing: clipDrawingVolumes(geometry, volumes, settings.volumeMode) };
+    const fillCuts = settings.cutTreatment !== 'none';
+    if (clippedGeometry?.source !== geometry || clippedGeometry.volumes !== volumes ||
+      clippedGeometry.mode !== settings.volumeMode || clippedGeometry.fillCuts !== fillCuts)
+      clippedGeometry = { source: geometry, volumes, mode: settings.volumeMode, fillCuts,
+        drawing: clipDrawingVolumes(geometry, volumes, settings.volumeMode, fillCuts) };
     return clippedGeometry.drawing;
   }
 
