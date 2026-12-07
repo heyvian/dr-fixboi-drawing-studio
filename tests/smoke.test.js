@@ -71,6 +71,30 @@ const { version } = require('../package.json');
   await installers.getByRole('button', { name: 'Close' }).click();
   await page.evaluate(() => { delete navigator.userAgentData; });
 
+  if (process.env.APP_URL) {
+    const hosted = await browser.newPage({ viewport: { width: 360, height: 640 }, userAgent: 'Windows' });
+    await hosted.addInitScript(() => {
+      Object.defineProperty(navigator, 'userAgentData', { value: { platform: 'Windows' } });
+      document.addEventListener('DOMContentLoaded', () => {
+        const tag_name = 'desktop-preview-v2.9.2';
+        const names = ['DrawingStudio-Setup-Windows-x64.exe', 'DrawingStudio-Setup-macOS-arm64.zip', 'DrawingStudioRhinoLive.rhp'];
+        const assets = names.map((name) => ({ name, browser_download_url: `downloads/${tag_name}/${name}`, size: 1024 }));
+        document.body.append(Object.assign(document.createElement('script'), {
+          id: 'siteDownloads', type: 'application/json', textContent: JSON.stringify([{ tag_name, assets, prerelease: true }])
+        }));
+      });
+    });
+    let releaseRequests = 0;
+    await hosted.route('https://api.github.com/**', (route) => { releaseRequests++; return route.abort(); });
+    await hosted.goto(appUrl);
+    await hosted.getByRole('button', { name: 'Downloads', exact: true }).click();
+    const publicInstaller = hosted.getByRole('link', { name: /Download Windows · x64/ });
+    assert.equal(await publicInstaller.getAttribute('href'), 'downloads/desktop-preview-v2.9.2/DrawingStudio-Setup-Windows-x64.exe');
+    assert.equal(await publicInstaller.getAttribute('download'), '');
+    assert.equal(releaseRequests, 0, 'A public website download does not contact GitHub');
+    await hosted.close();
+  }
+
   const shot = async (name) => process.env.SHOT && (await page.screenshot({ path: path.join(process.env.SHOT, name + '.png') }));
   const exportDialog = page.getByRole('dialog', { name: 'Export and print' });
   async function openOutput(tab, format) {

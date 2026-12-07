@@ -3,10 +3,14 @@ name: Deploy GitHub Pages
 on:
   push:
     branches: [main]
+  workflow_run:
+    workflows: ['Verify Drawing Studio desktop apps']
+    types: [completed]
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -16,6 +20,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.head_repository.full_name == github.repository && startsWith(github.event.workflow_run.head_branch, 'desktop-preview-v'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,6 +38,11 @@ jobs:
         run: |
           npm run build:web
           node -e 'const fs = require("node:fs"); const file = "_site/index.html"; const base = process.env.PAGES_URL; if (base) fs.writeFileSync(file, fs.readFileSync(file, "utf8").replaceAll("https://heyvian.github.io/dr-fixboi-drawing-studio/", base.replace(/\/$/, "") + "/"));'
+      - name: Stage public downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGES_URL: ${{ steps.pages.outputs.base_url }}
+        run: node .github/scripts/public-downloads.mjs
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
