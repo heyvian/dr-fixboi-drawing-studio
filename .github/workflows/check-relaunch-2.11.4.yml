@@ -34,6 +34,12 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: windows-update-repository
+          path: updates-before
+          run-id: 47934811353
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-update-repository
           path: updates
           run-id: 47936900686
           github-token: ${{ github.token }}
@@ -43,6 +49,9 @@ jobs:
         shell: pwsh
         run: |
           $testRoot = Join-Path $env:RUNNER_TEMP 'studio-test'
-          $install = Start-Process -Wait -PassThru -FilePath .\DrawingStudio-Setup-Windows-x64.exe -ArgumentList @('--root', $testRoot, '--accept-licenses', '--confirm-command', 'install')
-          if ($install.ExitCode) { exit $install.ExitCode }
+          $beforeChannel = ([Uri](Resolve-Path 'updates-before').Path).AbsoluteUri
+          python -c 'import subprocess,sys; subprocess.run(["DrawingStudio-Setup-Windows-x64.exe", "--root", sys.argv[1], "--set-temp-repository", sys.argv[2], "--accept-licenses", "--confirm-command", "install"], check=True)' $testRoot $beforeChannel
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-Content (Join-Path $testRoot 'components.xml') | Select-String '<Version>'
+          Get-Content 'updates/Updates.xml' | Select-String '<Version>'
           python desktop/update_test.py --root $testRoot --repository updates --project windows.fixboi
