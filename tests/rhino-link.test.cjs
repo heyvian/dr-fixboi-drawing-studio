@@ -53,10 +53,14 @@ async function editClippingPlanes(page) {
   assert.notEqual(dragged, 0, 'Dragging the vertical guide in plan moves its cut offset');
   await vertical.press('Home');
   assert.equal(Number(await page.inputValue('#drawingPlaneOffset')), 0);
-  await page.click('#addDrawingPlane');
+  await page.locator('#drawingLoading').waitFor({ state: 'hidden' });
+  await page.locator('#addDrawingPlane').press('Enter');
   assert.equal(await page.inputValue('#drawingPlaneAxis'), 'horizontal', 'Plan view adds a horizontal cut');
-  const firstPlane = page.locator('#drawingPlanes .drawing-plane-row').first();
-  await firstPlane.getByRole('button', { name: /^Plane 1/ }).click();
+  await page.locator('#drawingLoading').waitFor({ state: 'hidden' });
+  await page.click('#clipMenuToggle');
+  const planes = page.locator('#drawingPlanes .drawing-plane-row');
+  assert.equal(await planes.count(), 2, 'The Cut tab contains both clipping planes');
+  await planes.first().locator('button').first().press('Enter');
   assert.equal(await page.inputValue('#drawingPlaneAxis'), 'vertical', 'The first plane defines the section view');
   await page.click('[data-sheet-view="aligned"]');
   await page.locator('#drawingLoading').waitFor({ state: 'hidden' });
