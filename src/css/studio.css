@@ -417,16 +417,6 @@ main:has(.drop-zone:not([hidden])) .drawing-workspace { visibility: hidden; }
 .drop-zone .actions button { min-height: 44px; padding: 9px 16px; }
 .drop-zone .actions .primary { color: #211c28; background: #e6fb57; border-color: #272332; box-shadow: 4px 4px 0 #272332; }
 .drop-zone .actions .primary:hover { background: #f2ff95; }
-.landing-download {
-  margin-top: 8px;
-  padding: 2px 0;
-  min-height: auto;
-  border: 0;
-  color: var(--accent);
-  background: transparent;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
 .landing-note { max-width: 43ch; margin: 17px 0 0; color: #484451; font: 11px/1.5 var(--mono); }
 .sample-fragment {
   position: absolute;
@@ -651,7 +641,7 @@ main:has(.drop-zone:not([hidden])) .drawing-workspace { visibility: hidden; }
 @media screen and (max-height: 430px) {
   body:has(#fileName[hidden]) .app-header .mode-tabs { display: none; }
   body:has(#fileName[hidden]) .app-header .header-actions { width: auto; }
-  .landing-note, .landing-download { display: none; }
+  .landing-note { display: none; }
 }
 @media print {
   .drawing-paper::before, .drawing-paper::after, .workbench-fragments, #studioCredits { display: none; }
@@ -806,6 +796,19 @@ main:has(.drop-zone:not([hidden])) .drawing-workspace { visibility: hidden; }
 #desktopDownloads [hidden] { display: none; }
 .downloads-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
 .downloads-heading h2 { margin: 0; font-size: 21px; }
-#desktopDownloadFiles { list-style: none; padding: 0; display: grid; gap: 8px; }
-#desktopDownloadFiles a { display: flex; align-items: center; gap: 8px 16px; justify-content: space-between; padding: 9px; border: 1px solid var(--control-border); }
-#desktopDownloadFiles small { flex-shrink: 0; }
+#desktopDownloads h3 { margin: 16px 0 6px; font-size: 14px; }
+#desktopDownloads > a { font-size: 12px; }
+.download-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
+.download-list a, .download-list li:not(:has(a)), #desktopDownloadPrimary a {
+  display: flex; align-items: center; gap: 5px 12px; justify-content: space-between; flex-wrap: wrap;
+  padding: 8px; border: 1px solid var(--control-border);
+}
+.download-list small, #desktopDownloadPrimary small { color: var(--muted); }
+#desktopDownloadPrimary a {
+  background: #e6fb57;
+  color: var(--ink);
+  text-decoration: none;
+  font-weight: 700;
+  box-shadow: 3px 3px 0 var(--ink);
+}
+#desktopDownloadPrimary a:hover { background: #f2ff95; }
