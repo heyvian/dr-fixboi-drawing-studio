@@ -77,7 +77,7 @@
         <span class="registration-mark" aria-hidden="true"></span>
         <div>
           <h1 aria-label="Dr. FixBoi®’s Drawing Studio">Dr. FixBoi<sup>®</sup>’s</h1>
-          <p class="sub">Drawing studio <span class="app-version" id="appVersion">V2.11.0</span></p>
+          <p class="sub">Drawing studio <span class="app-version" id="appVersion">V2.11.1</span></p>
         </div>
       </div>
     </header>
@@ -307,7 +307,9 @@
                   <option value="flat">Flat · exact model colours</option>
                 </select>
               </label>
-              <label class="check"><input type="checkbox" id="drawingGlazing" /> See through glazing</label>
+              <label class="check" id="drawingGlazingControl" hidden title="Let glass and transparent surfaces reveal the geometry behind them">
+                <input type="checkbox" id="drawingGlazing" /> See through glazing
+              </label>
               <details class="inspector-details">
                 <summary>Captured view</summary>
                 <p class="hint">Capture updates the sheet from the current 3D camera and resets sheet panning.</p>

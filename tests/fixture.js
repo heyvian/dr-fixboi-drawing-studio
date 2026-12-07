@@ -134,4 +134,44 @@ async function makeBenchmarkFixture() {
   return bytes;
 }
 
-module.exports = { makeFixture, makeRhinoRevision, makeBenchmarkFixture };
+async function makeGlazingFixture() {
+  const r = await rhino3dm();
+  const doc = new r.File3dm();
+  doc.settings().modelUnitSystem = r.UnitSystem.Meters;
+  const material = new r.Material();
+  doc.materials().add(material);
+  material.transparency = 0.8;
+  doc.materials().add(material);
+  material.transparency = 0;
+  material.toPhysicallyBased();
+  const pbr = material.physicallyBased();
+  pbr.opacity = 0.2;
+  doc.materials().add(material);
+  const layer = new r.Layer();
+  layer.name = 'Envelope';
+  const envelope = doc.layers().add(layer);
+  layer.name = 'Secondary facade';
+  layer.renderMaterialIndex = 2;
+  const facade = doc.layers().add(layer);
+  layer.name = 'Glazing frames';
+  layer.renderMaterialIndex = -1;
+  const frames = doc.layers().add(layer);
+  const attributes = new r.ObjectAttributes();
+  const add = (number, index, min, max) => {
+    attributes.layerIndex = number;
+    attributes.materialIndex = index;
+    attributes.materialSource = index < 0 ? r.ObjectMaterialSource.MaterialFromLayer : r.ObjectMaterialSource.MaterialFromObject;
+    const mesh = boxMesh(r, min, max);
+    doc.objects().add(mesh, attributes);
+    mesh.delete();
+  };
+  add(envelope, 1, [0, 0, 2], [6, 6, 2.1]);
+  add(envelope, 0, [2, 2, 0], [4, 4, 1]);
+  add(facade, -1, [7, 0, 2], [8, 2, 2.1]);
+  add(frames, -1, [9, 0, 2], [10, 2, 2.1]);
+  const bytes = doc.toByteArray();
+  for (const item of [attributes, layer, pbr, material, doc]) item.delete();
+  return bytes;
+}
+
+module.exports = { makeFixture, makeRhinoRevision, makeBenchmarkFixture, makeGlazingFixture };
