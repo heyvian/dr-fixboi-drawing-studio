@@ -727,11 +727,12 @@ const { version } = require('../package.json');
       const drawingBefore = await reopened.locator('#drawingSheet').innerHTML();
       const cameraBefore = await reopened.evaluate(() => viewer.projectState());
 
-      async function replaceModel(tab, name, buffer, statusText) {
+      async function replaceModel(tab, name, buffer, statusText, target = 'importStatus') {
         await tab.click('#fileMenuToggle');
         const [picker] = await Promise.all([tab.waitForEvent('filechooser'), tab.click('#replaceRhinoModel')]);
         await picker.setFiles({ name, mimeType: 'application/octet-stream', buffer });
-        await tab.waitForFunction((text) => document.querySelector('#importStatus').textContent.includes(text), statusText);
+        await tab.waitForFunction(({ target, statusText }) => document.getElementById(target).textContent.includes(statusText),
+          { target, statusText });
       }
       const revisionBytes = Buffer.from(makeRhinoRevision(r, bytes));
       await replaceModel(reopened, 'revision.3dm', revisionBytes, 'Model updated from revision.3dm');
@@ -748,7 +749,7 @@ const { version } = require('../package.json');
       assert.match(await reopened.locator('#modelUnitsUsed').textContent(), /metres \(from file\)/);
       assert.match(await reopened.locator('#projectModelSource').textContent(), /revision\.3dm/);
       await reopened.locator('#fileMenuToggle').press('Escape');
-      await replaceModel(reopened, 'unreadable.3dm', Buffer.from('unreadable'), 'Could not replace the Rhino model');
+      await replaceModel(reopened, 'unreadable.3dm', Buffer.from('unreadable'), 'Could not replace the Rhino model', 'importActivity');
       assert.strictEqual(await reopened.inputValue('#drawingScale'), '50');
       assert.strictEqual(await reopened.getByLabel('Colour for Envelope', { exact: true }).inputValue(), '#3068a7');
       await reopened.click('#fileMenuToggle');
