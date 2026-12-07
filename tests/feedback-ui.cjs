@@ -5,7 +5,8 @@ const { openWorkspace } = require('./workspace-backend.cjs');
 (async () => {
   const { browser, page } = await openWorkspace();
   try {
-    await page.click('#fileMenuToggle');
+    if (process.env.STUDIO_CDP) await page.click('#helpMenuToggle');
+    else await page.click('#fileMenuToggle');
     await page.click('#openFeedback');
     const dialog = page.getByRole('dialog', { name: 'Send feedback' });
     assert(await dialog.getByText('Like the app? I like oat milk lattes.').isVisible());

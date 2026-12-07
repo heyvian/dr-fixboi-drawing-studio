@@ -91,8 +91,62 @@ const openDrawingWorkspace = (() => {
   let planeDrag = null;
   sheet.append(clip, paperLayer, drawingArea, footer, perspectiveMarker, planeGuides, volumeGuides);
   document.head.append(pageStyle);
-  for (const scale of DRAWING_SCALES)
-    $('drawingScale').add(new Option(`1:${scale}`, String(scale)));
+  const scaleButton = $('drawingScale'), scaleMenu = $('drawingScaleChoices');
+  const scaleOptions = ['auto', ...DRAWING_SCALES.map(String)].map((value) => {
+    const option = document.createElement('button');
+    option.type = 'button';
+    option.tabIndex = -1;
+    option.value = value;
+    option.textContent = value === 'auto' ? 'Auto fit' : `1:${value}`;
+    option.setAttribute('role', 'menuitemradio');
+    option.onclick = () => {
+      scaleMenu.hidePopover();
+      changeDrawingScale(value);
+      scaleButton.focus();
+    };
+    return option;
+  });
+  scaleMenu.append(...scaleOptions);
+  function positionScaleMenu() {
+    const trigger = scaleButton.getBoundingClientRect(), gap = 4, edge = 8,
+      width = Math.min(160, window.innerWidth - 2 * edge),
+      below = window.innerHeight - trigger.bottom - gap - edge, above = trigger.top - gap - edge,
+      openAbove = above > below && below < 240;
+    Object.assign(scaleMenu.style, {
+      width: `${width}px`,
+      left: `${clamp(trigger.left, edge, window.innerWidth - width - edge)}px`,
+      top: openAbove ? 'auto' : `${trigger.bottom + gap}px`,
+      bottom: openAbove ? `${window.innerHeight - trigger.top + gap}px` : 'auto',
+      maxHeight: `${Math.max(0, openAbove ? above : below)}px`
+    });
+  }
+  scaleMenu.addEventListener('beforetoggle', (event) => {
+    if (event.newState === 'open') positionScaleMenu();
+  });
+  scaleMenu.addEventListener('toggle', (event) => {
+    if (event.newState === 'open') scaleMenu.querySelector('[aria-checked="true"]')?.focus();
+  });
+  window.addEventListener('resize', () => {
+    if (scaleMenu.matches(':popover-open')) positionScaleMenu();
+  });
+  scaleButton.addEventListener('keydown', (event) => {
+    if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+    event.preventDefault();
+    scaleMenu.showPopover({ source: scaleButton });
+  });
+  scaleMenu.addEventListener('keydown', (event) => {
+    const index = scaleOptions.indexOf(document.activeElement);
+    const next = { Home: 0, End: scaleOptions.length - 1,
+      ArrowDown: (index + 1) % scaleOptions.length,
+      ArrowUp: (index + scaleOptions.length - 1) % scaleOptions.length }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    scaleOptions[next].focus();
+  });
+  scaleMenu.addEventListener('focusout', (event) => {
+    const target = event.relatedTarget;
+    if (target && target !== scaleButton && !scaleMenu.contains(target)) scaleMenu.hidePopover();
+  });
 
   const cutTreatments = ['none', 'solid', 'diagonal', 'crosshatch'];
   const validHatchSpacing = (spacing) => clamp(Math.round(spacing * 10) / 10, 0.5, 20);
@@ -513,6 +567,11 @@ const openDrawingWorkspace = (() => {
     closeSheetOrbit();
     setBase(camera, true, false);
   };
+  sheet.addEventListener('dblclick', (event) => {
+    if (orbitButton.hidden || orbitButton.disabled || placing ||
+        planeGuides.contains(event.target) || volumeGuides.contains(event.target)) return;
+    void openSheetOrbit();
+  });
   orbitCancel.onclick = () => { closeSheetOrbit(); orbitButton.focus(); };
   orbitCanvas.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
@@ -1952,16 +2011,16 @@ const openDrawingWorkspace = (() => {
     settings.orientation = event.target.value;
     queueDrawing();
   };
-  $('drawingScale').onchange = (event) => {
-    const choice = event.target.value;
+  function changeDrawingScale(choice) {
     if (choice === 'auto') fitDrawing();
     else {
       keepCenterAtScale(choice);
       if (settings.scale === 'auto') settings.placement.center = true;
       settings.scale = choice;
+      syncDrawingScale();
       queueDrawing();
     }
-  };
+  }
   // The drawing is placed relative to the model's centre, so a new scale would swing it back to the
   // middle. Adjust the placement so whatever sits at the sheet centre stays there.
   function keepCenterAtScale(choice) {
@@ -1980,9 +2039,12 @@ const openDrawingWorkspace = (() => {
     queueDrawing();
   };
   function syncDrawingScale() {
-    const scale = $('drawingScale');
-    scale.options[0].textContent = settings.view === 'nav' && base?.captureFraming && !settings.placement.fit ? 'Match 3D view' : 'Auto fit';
-    scale.value = settings.scale;
+    scaleOptions[0].textContent = settings.view === 'nav' && base?.captureFraming && !settings.placement.fit ? 'Match 3D view' : 'Auto fit';
+    for (const option of scaleOptions) {
+      const selected = option.value === settings.scale;
+      option.setAttribute('aria-checked', String(selected));
+      if (selected) scaleButton.textContent = option.textContent;
+    }
   }
   function fitDrawing() {
     settings.scale = 'auto';

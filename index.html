@@ -35,7 +35,7 @@
     <a class="skip-to-viewport" id="skipViewport" href="#navCanvas" hidden>Skip to viewport</a>
     <header class="app-header">
       <div class="header-actions">
-        <details id="fileMenu" class="file-menu">
+        <details id="fileMenu" class="file-menu" name="app-menu">
           <summary id="fileMenuToggle">File</summary>
           <div class="file-menu-panel">
             <button type="button" class="primary" id="openFile">Open model…</button>
@@ -63,9 +63,14 @@
             <button type="button" id="openFeedback" aria-haspopup="dialog">Send feedback…</button>
             <button type="button" id="openCredits">Credits</button>
             <div class="desktop-file-actions" id="desktopFileActions" hidden>
-              <button type="button" id="desktopCheckUpdates">Check for updates…</button>
               <button type="button" id="desktopQuit">Quit Drawing Studio</button>
             </div>
+          </div>
+        </details>
+        <details id="helpMenu" class="file-menu" name="app-menu" hidden>
+          <summary id="helpMenuToggle">Help</summary>
+          <div class="file-menu-panel">
+            <button type="button" id="desktopCheckUpdates">Check for updates…</button>
           </div>
         </details>
         <button type="button" id="openDesktopDownloads" aria-haspopup="dialog">Downloads</button>
@@ -81,7 +86,7 @@
         <span class="registration-mark" aria-hidden="true"></span>
         <div>
           <h1 aria-label="Dr. FixBoi®’s Drawing Studio">Dr. FixBoi<sup>®</sup>’s</h1>
-          <p class="sub">Drawing studio <span class="app-version" id="appVersion">V2.11.4</span></p>
+          <p class="sub">Drawing studio <span class="app-version" id="appVersion">V2.11.5</span></p>
         </div>
       </div>
     </header>
@@ -198,12 +203,12 @@
               <button type="button" data-sheet-view="nav" aria-pressed="false" disabled>Captured</button>
             </div>
             <div class="toolbar-group sheet-placement">
-              <label class="desktop-edit"
-                >Scale
-                <select id="drawingScale">
-                  <option value="auto">Auto fit</option>
-                </select>
-              </label>
+              <div class="drawing-scale desktop-edit">
+                <span id="drawingScaleLabel">Scale</span>
+                <button type="button" id="drawingScale" aria-labelledby="drawingScaleLabel drawingScale"
+                  aria-haspopup="menu" popovertarget="drawingScaleChoices">Auto fit</button>
+                <div id="drawingScaleChoices" popover role="menu" aria-labelledby="drawingScaleLabel"></div>
+              </div>
               <div class="toolbar-group" role="group" aria-label="Sheet placement">
                 <button type="button" id="fitDrawing" title="Center the drawing and fit its scale to the sheet">
                   Fit

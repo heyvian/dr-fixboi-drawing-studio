@@ -5,7 +5,8 @@
   const status = $('importActivity'),
     fileDetails = $('openFileDetails'),
     fileMenu = $('fileMenu'),
-    fileMenuToggle = $('fileMenuToggle'),
+    helpMenu = $('helpMenu'),
+    feedbackButton = $('openFeedback'),
     dropZone = $('dropZone'),
     fileInput = $('fileInput'),
     replaceRhinoInput = $('replaceRhinoInput'),
@@ -343,23 +344,30 @@
     }
   };
 
+  function closeHeaderMenu(menu, restoreFocus = false) {
+    if (!menu.open) return;
+    menu.open = false;
+    if (restoreFocus) menu.querySelector('summary').focus();
+  }
   function closeFileMenu(restoreFocus = false) {
-    if (!fileMenu.open) return;
-    fileMenu.open = false;
-    if (restoreFocus) fileMenuToggle.focus();
+    closeHeaderMenu(fileMenu, restoreFocus);
   }
   document.addEventListener('pointerdown', (event) => {
-    if (!fileMenu.contains(event.target)) closeFileMenu();
-  });
-  fileMenu.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && fileMenu.open) {
-      event.preventDefault();
-      closeFileMenu(true);
+    for (const menu of [fileMenu, helpMenu]) {
+      if (!menu.contains(event.target)) closeHeaderMenu(menu);
     }
   });
-  fileMenu.addEventListener('focusout', (event) => {
-    if (event.relatedTarget && !fileMenu.contains(event.relatedTarget)) closeFileMenu();
-  });
+  for (const menu of [fileMenu, helpMenu]) {
+    menu.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && menu.open) {
+        event.preventDefault();
+        closeHeaderMenu(menu, true);
+      }
+    });
+    menu.addEventListener('focusout', (event) => {
+      if (event.relatedTarget && !menu.contains(event.relatedTarget)) closeHeaderMenu(menu);
+    });
+  }
   fileDetails.onclick = () => {
     closeFileMenu(true);
     $('fileDetailsDialog').showModal();
@@ -368,17 +376,19 @@
     closeFileMenu(true);
     $('studioCredits').showModal();
   };
-  $('openFeedback').onclick = () => {
-    closeFileMenu(true);
+  feedbackButton.onclick = () => {
+    closeHeaderMenu(feedbackButton.closest('details'), true);
     drawingStudioFeedback.open();
   };
-  function syncDesktopFileActions() {
-    $('desktopFileActions').hidden = !window.studioWindow;
+  function syncDesktopMenus() {
+    if (!window.studioWindow) return;
+    helpMenu.hidden = $('desktopFileActions').hidden = false;
+    $('desktopCheckUpdates').before(feedbackButton);
   }
-  window.addEventListener('studio-file-access-ready', syncDesktopFileActions);
-  syncDesktopFileActions();
+  window.addEventListener('studio-file-access-ready', syncDesktopMenus);
+  syncDesktopMenus();
   $('desktopCheckUpdates').onclick = () => {
-    closeFileMenu(true);
+    closeHeaderMenu(helpMenu, true);
     window.studioWindow?.checkForUpdates();
   };
   $('desktopQuit').onclick = () => window.studioWindow?.quit();
