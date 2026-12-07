@@ -98,20 +98,26 @@ const dispose = (o) => {
 
 // --- Model builder ----------------------------------------------------------------------------
 
-// Layers whose names suggest glazing go into the "see through" glass buffer.
-const GLASS_LAYER = /glass|glazing|window|curtain|vitrine/i;
+const GLASS_PEN_LAYER = /glass|glazing|window|curtain|vitrine/i;
+
+// An assembly name alone cannot distinguish panes from their frames and mullions.
+function namedGlazing(path) {
+  const name = path.split('::').at(-1);
+  return /(?:^|[^a-z])(glass|glazing|panes?|vitrines?)(?=$|[^a-z])/i.test(path) &&
+    !/(?:^|[^a-z])(frames?|mullions?|transoms?|sills?|hardware|trim)(?=$|[^a-z])/i.test(name);
+}
 
 // Default pen portion (0 = heaviest pen, 1 = lightest) by layer name, used in "Layers" pen mode.
 function defaultPenPortion(name) {
   if (/struct|wall|core|column|slab|beam|frame|shell/i.test(name)) return 0.15;
-  if (GLASS_LAYER.test(name) || /site|ground|land|context|furniture|plant|tree|topo/i.test(name)) return 1;
+  if (GLASS_PEN_LAYER.test(name) || /site|ground|land|context|furniture|plant|tree|topo/i.test(name)) return 1;
   return 0.5;
 }
 
 class ModelBuilder {
   constructor(name) {
     this.name = name;
-    this.layers = []; // { key, label, color: [r,g,b], visible, glass, triangles, segments }
+    this.layers = []; // { key, label, color: [r,g,b], visible, glass, triangles, glazingTriangles, segments }
     this.layerIndex = new Map();
     this.objects = []; // { layer, name, color, tris: flat xyz triples x3, segs: flat xyz pairs }
     this.warnings = [];
@@ -128,8 +134,9 @@ class ModelBuilder {
         color,
         visible,
         plotWeight,
-        glass: GLASS_LAYER.test(path),
+        glass: namedGlazing(path),
         triangles: 0,
+        glazingTriangles: 0,
         segments: 0
       });
     }
@@ -141,10 +148,10 @@ class ModelBuilder {
   }
 
   // Start a Rhino object. Geometry is added to the returned record with tri() and seg().
-  object(layer, name, color, sourceId) {
+  object(layer, name, color, sourceId, glazing) {
     const label = name || 'Object ' + (this.objects.length + 1);
     const id = sourceId || JSON.stringify([this.layers[layer].key, label, this.objects.length]);
-    const record = { id, layer, name: label, color, tris: [], segs: [] };
+    const record = { id, layer, name: label, color, glazing: glazing ?? this.layers[layer].glass, tris: [], segs: [] };
     this.objects.push(record);
     return record;
   }
@@ -152,6 +159,7 @@ class ModelBuilder {
   tri(object, a, b, c) {
     object.tris.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
     this.layers[object.layer].triangles++;
+    if (object.glazing) this.layers[object.layer].glazingTriangles++;
     this.triangleCount++;
   }
 
@@ -220,7 +228,7 @@ class ModelBuilder {
       },
       // Build the flat vertex buffers drawingGeometry() reads, honouring layer visibility and colour.
       // Each vertex is 10 floats: position (3), normal (3) and colour (4). Triangles go to 'solid'
-      // (or 'glass' for glazing layers) and segments to 'lines'. 'groups' records where each Rhino
+      // (or 'glass' for glazing objects) and segments to 'lines'. 'groups' records where each Rhino
       // object starts in every buffer.
       assemble(includeStudioFloor, includeLayer, excludeObjects) {
         const mesh = { solid: [], glass: [], lines: [], groups: [] };
@@ -232,7 +240,7 @@ class ModelBuilder {
           const studio = object.studioFloor !== undefined;
           if (studio && includeStudioFloor && !includeStudioFloor(object.studioFloor)) continue;
           const colour = [...(object.color ?? layerColors[object.colorLayer ?? object.layer]), 1];
-          const buffer = layer.glass ? mesh.glass : mesh.solid;
+          const buffer = object.glazing ? mesh.glass : mesh.solid;
           mesh.groups.push({
             layer: layer.key,
             name: object.name,
@@ -353,6 +361,7 @@ async function importRhino(r, bytes, name, unitChoice = 'auto', progress = () =>
         parent: layer.parentLayerId,
         color: to255(layer.color),
         visible: layer.visible,
+        materialIndex: layer.renderMaterialIndex,
         plotWeight: Number.isFinite(layer.plotWeight) ? layer.plotWeight : 0
       });
       dispose(layer);
@@ -375,23 +384,45 @@ async function importRhino(r, bytes, name, unitChoice = 'auto', progress = () =>
       total = objects.count,
       stats = { unmeshed: 0, skipped: new Map(), instances: 0 };
     const skip = (kind) => stats.skipped.set(kind, (stats.skipped.get(kind) || 0) + 1);
+    const materialCache = new Map();
 
-    function objectAppearance(attributes, colorLayer, parentAppearance) {
-      switch (attributes.colorSource.value) {
-        case r.ObjectColorSource.ColorFromObject.value:
-          return { color: to255(attributes.objectColor) };
-        case r.ObjectColorSource.ColorFromParent.value:
-          return parentAppearance ?? { colorLayer };
-        case r.ObjectColorSource.ColorFromMaterial.value: {
-          const material = materials.findFromAttributes(attributes);
+    function readMaterial(index) {
+      if (!Number.isInteger(index) || index < 0) return null;
+      if (!materialCache.has(index)) {
+        const material = materials.findIndex(index);
+        if (!material) {
+          materialCache.set(index, null);
+        } else {
+          const pbr = material.physicallyBased();
           try {
-            return material ? { color: to255(material.diffuseColor) } : { colorLayer };
+            const opacity = pbr?.supported ? pbr.opacity : null;
+            materialCache.set(index, {
+              color: to255(material.diffuseColor),
+              glazing: Number.isFinite(opacity) ? opacity < 0.95 : material.transparency > 0.05
+            });
           } finally {
+            dispose(pbr);
             dispose(material);
           }
         }
+      }
+      return materialCache.get(index);
+    }
+
+    function objectAppearance(attributes, colorLayer, layer, parentAppearance) {
+      const source = attributes.materialSource.value;
+      const index = source === r.ObjectMaterialSource.MaterialFromObject.value ? attributes.materialIndex : layer?.materialIndex;
+      const material = source === r.ObjectMaterialSource.MaterialFromParent.value && parentAppearance
+        ? parentAppearance.material : readMaterial(index);
+      switch (attributes.colorSource.value) {
+        case r.ObjectColorSource.ColorFromObject.value:
+          return { material, color: to255(attributes.objectColor) };
+        case r.ObjectColorSource.ColorFromParent.value:
+          return { colorLayer, ...parentAppearance, material };
+        case r.ObjectColorSource.ColorFromMaterial.value:
+          return material ? { material, color: material.color } : { material, colorLayer };
         default:
-          return { colorLayer };
+          return { material, colorLayer };
       }
     }
 
@@ -401,13 +432,13 @@ async function importRhino(r, bytes, name, unitChoice = 'auto', progress = () =>
       if (layer && !layerVisible(layer)) return;
       const key = layer?.key || 'Default';
       const layerIdx = builder.layer(key, layer?.color, true, layer?.plotWeight ?? 0, layer?.path ?? key);
-      const appearance = objectAppearance(attributes, layerIdx, parentAppearance);
+      const appearance = objectAppearance(attributes, layerIdx, layer, parentAppearance);
       const sourceId = attributes.id ? `${instancePath}/${attributes.id}` : '';
       if (geometry.constructor.name === 'InstanceReference') {
         expandBlock(geometry, matrix, depth, appearance, sourceId);
         return;
       }
-      const record = builder.object(layerIdx, attributes.name || layer?.path || key, appearance.color, sourceId);
+      const record = builder.object(layerIdx, attributes.name || layer?.path || key, appearance.color, sourceId, appearance.material?.glazing);
       record.colorLayer = appearance.colorLayer;
       addGeometry(record, geometry, matrix);
     }

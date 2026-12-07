@@ -58,7 +58,8 @@ function importIfc({ api, library }, bytes, name, unitChoice = 'auto') {
         const label = category + (glazing ? ' · glazing' : '');
         const color = [placed.color.x, placed.color.y, placed.color.z];
         const layer = builder.layer(label, color);
-        const object = builder.object(layer, category + ' #' + mesh.expressID, placed.hasColor ? color : undefined);
+        const object = builder.object(layer, category + ' #' + mesh.expressID, placed.hasColor ? color : undefined,
+          undefined, placed.hasColor ? glazing : undefined);
         const geometry = api.GetGeometry(model, placed.geometryExpressID);
         try {
           const data = api.GetVertexArray(geometry.GetVertexData(), geometry.GetVertexDataSize());
@@ -168,7 +169,7 @@ async function importGltf(file, name, unitChoice = 'auto') {
       const color = factor.slice(0, 3).map((channel) => channel <= 0.0031308 ? channel * 12.92 : 1.055 * channel ** (1 / 2.4) - 0.055);
       const glazing = material?.getAlphaMode() === 'BLEND' && factor[3] < 0.95;
       const layer = builder.layer(label + (glazing ? ' · glazing' : ''), color);
-      const object = builder.object(layer, name, color);
+      const object = builder.object(layer, name, color, undefined, material ? glazing : undefined);
       const triangle = (a, b, c) => exchangeTriangle(builder, object, vertices, at(a), at(b), at(c), mirrored);
       const line = (a, b) => {
         const start = vertices[at(a)], end = vertices[at(b)];

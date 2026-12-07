@@ -1800,6 +1800,7 @@ const openDrawingWorkspace = (() => {
     $('drawingOrientation').value = settings.orientation;
     syncDrawingScale();
     $('drawingGlazing').checked = settings.glazing;
+    $('drawingGlazingControl').hidden = !sourceModel?.layers.some((layer) => layer.visible && layer.glazingTriangles > 0);
     $('drawingNoPlanes').hidden = Boolean(plane);
     $('drawingPlaneFields').hidden = !plane;
     $('drawingPlanes').replaceChildren(

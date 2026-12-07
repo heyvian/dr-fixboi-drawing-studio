@@ -22,6 +22,8 @@ Choose **Expand sheet** to inspect the current sheet in a full-window viewer. Zo
 
 Choose **Orbit view** to navigate the model within a single sheet. Drag to orbit, Shift-drag to pan, scroll to zoom, or double-click a point to set the orbit centre. **Apply view** redraws the sheet with that framing. **Cancel** or **Escape** returns to the previous sheet.
 
+In the drawing sheet properties, **View → See through glazing** lets model geometry show through glass. The option appears when visible layers contain glazing. Drawing Studio reads transparency from Rhino object and layer materials, IFC styles, and glTF blended materials. It can also recognise clearly named glazing layers in models without material information.
+
 **File → Save project…** downloads a `.fixboi` file with the source model, current sheet, saved views, referenced custom paper sizes, camera, model units, and export options. **File → Open project…** opens that saved copy, including in another browser. You can also drop a project onto the studio. Projects made with the sample use the built-in building. Each save downloads a new copy.
 
 To update a Rhino-backed project, open it and choose **File → Replace Rhino model…**. Pick the revised `.3dm`, then use **Save project…** to download a copy with the new source embedded. The working sheet, saved views, cameras, cuts, and matching layers’ visibility, colours, and pen assignments carry forward. Layers match by Rhino ID first and full layer path second. The revision opens with **From file** units. Keep revisions in the same Rhino coordinate system so existing cuts stay aligned. Auto fit recalculates for the revised geometry.

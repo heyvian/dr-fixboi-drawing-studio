@@ -5,7 +5,7 @@ const fs = require('fs');
 const assert = require('assert');
 const { pathToFileURL } = require('url');
 const { chromium } = require('playwright-core');
-const { makeFixture, makeRhinoRevision } = require('./fixture');
+const { makeFixture, makeRhinoRevision, makeGlazingFixture } = require('./fixture');
 const { version } = require('../package.json');
 
 (async () => {
@@ -505,6 +505,7 @@ const { version } = require('../package.json');
     return sheet.textContent.includes('smoke') && sheet.querySelectorAll('path').length > 1;
   });
   assert.strictEqual(await page.locator('#savedViews button').count(), 0, 'saved views are isolated by model');
+  assert(await page.locator('#drawingGlazingControl').isHidden(), 'models without glazing have no glazing toggle');
   await shot('obj');
 
   await projection('plan');
@@ -1050,6 +1051,26 @@ const { version } = require('../package.json');
     assert(pages.sheets.every(({ width, height, paths }) => width === '17in' && height === '11in' && paths > 0));
   } finally {
     await exportPage.close();
+  }
+
+  const glazingPage = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  try {
+    await glazingPage.goto(appUrl);
+    await glazingPage.setInputFiles('#fileInput', { name: 'Glazing fixture.3dm', mimeType: 'application/octet-stream',
+      buffer: Buffer.from(await makeGlazingFixture()) });
+    await glazingPage.waitForFunction(() => document.querySelector('#fileName').textContent === 'Glazing fixture.3dm');
+    await glazingPage.click('#modeDraw');
+    await glazingPage.click('[data-sheet-view="plan"]');
+    await glazingPage.locator('#openSheetExport:enabled').waitFor();
+    const artwork = glazingPage.locator('#drawingSheet [data-layer="Artwork"]');
+    const opaque = await artwork.innerHTML();
+    await glazingPage.check('#drawingGlazing');
+    await glazingPage.locator('#openSheetExport:enabled').waitFor();
+    assert.notStrictEqual(await artwork.innerHTML(), opaque, 'imported glass can reveal geometry behind it');
+    for (const name of ['Envelope', 'Secondary facade']) await glazingPage.getByRole('checkbox', { name, exact: true }).uncheck();
+    assert(await glazingPage.locator('#drawingGlazingControl').isHidden(), 'hiding glazed layers removes the control');
+  } finally {
+    await glazingPage.close();
   }
 
   assert.deepStrictEqual(errors, []);

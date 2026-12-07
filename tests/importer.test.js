@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const assert = require('assert');
-const { makeFixture, makeRhinoRevision } = require('./fixture');
+const { makeFixture, makeRhinoRevision, makeGlazingFixture } = require('./fixture');
 
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', 'src', 'js', f), 'utf8');
 const sandbox = { console, setTimeout, URL, Blob };
@@ -65,6 +65,14 @@ const { importRhino, importObj, sampleModel, DRAWING_COMPONENTS } = sandbox.api;
   // Layer visibility filters the buffers.
   walls.visible = false;
   assert.strictEqual(model.assemble().solid.length, 0);
+
+  const glazed = await importRhino(r, await makeGlazingFixture(), 'Glazing fixture');
+  const glazingTriangles = (key) => glazed.layers.find((layer) => layer.key === key).glazingTriangles;
+  assert.strictEqual(glazingTriangles('Envelope'), 12, 'object materials distinguish glazing from opaque objects on the same layer');
+  assert.strictEqual(glazingTriangles('Secondary facade'), 12, 'the layer PBR material supplies transparency');
+  assert.strictEqual(glazingTriangles('Glazing frames'), 0, 'frame names do not qualify as glass');
+  assert.strictEqual(glazed.assemble().glass.length, 24 * 30);
+  assert.strictEqual(glazed.assemble().solid.length, 24 * 30);
 
   // Unit override: pretend the file is in metres.
   const metres = await importRhino(r, bytes, 'fixture', 'm');
