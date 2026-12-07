@@ -69,10 +69,15 @@ async function carryForward(release) {
 }
 
 function findSources() {
-  const { workflow_runs: runs } = api('actions/workflows/desktop.yml/runs?event=push&per_page=30');
+  const { workflow_runs: runs } = api('actions/workflows/desktop.yml/runs?per_page=30');
+  const tags = new Map(api('git/matching-refs/tags/desktop-preview-v').map(({ ref, object }) => [ref, object]));
   let desktop, rhino;
   for (const run of runs.filter((item) => item.head_repository?.full_name === repo && previewTag.test(item.head_branch))
     .sort((a, b) => compareVersions(b.head_branch, a.head_branch))) {
+    const object = tags.get(`refs/tags/${run.head_branch}`);
+    if (!object) continue;
+    const commit = object.type === 'tag' ? api(`git/tags/${object.sha}`).object : object;
+    if (commit.type !== 'commit' || commit.sha !== run.head_sha) continue;
     const { jobs } = api(`actions/runs/${run.id}/jobs?per_page=50`);
     const passed = (name) => jobs.some((job) => job.name === name && job.conclusion === 'success');
     if (!passed('rhino-plugin') && !installerJobs.every(passed)) continue;
