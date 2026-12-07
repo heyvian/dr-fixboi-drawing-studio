@@ -138,6 +138,14 @@ async function main() {
     assert.equal(await page.locator('#appVersion').textContent(), 'V' + version);
     assert.equal(await page.locator('link[rel="icon"][type="image/svg+xml"]').count(), 1);
     assert.equal(await page.evaluate(() => typeof drawingRasterKernel), 'object');
+    await page.click('#fileMenuToggle');
+    if (downloads) {
+      await page.getByRole('button', { name: 'Check for updates…' }).waitFor();
+      assert(await page.getByRole('button', { name: 'Quit Drawing Studio' }).isVisible());
+    } else {
+      assert(await page.locator('#desktopFileActions').isHidden());
+    }
+    await page.locator('#fileMenuToggle').press('Escape');
     const input = process.env.STUDIO_PROJECT_IN;
     if (input) {
       if (process.env.STUDIO_TEST_NATIVE_OPEN)

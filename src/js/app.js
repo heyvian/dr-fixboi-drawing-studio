@@ -372,6 +372,16 @@
     closeFileMenu(true);
     drawingStudioFeedback.open();
   };
+  function syncDesktopFileActions() {
+    $('desktopFileActions').hidden = !window.studioWindow;
+  }
+  window.addEventListener('studio-file-access-ready', syncDesktopFileActions);
+  syncDesktopFileActions();
+  $('desktopCheckUpdates').onclick = () => {
+    closeFileMenu(true);
+    window.studioWindow?.checkForUpdates();
+  };
+  $('desktopQuit').onclick = () => window.studioWindow?.quit();
   // Controls
   $('modeNav').onclick = () => mode !== 'nav' && setMode('nav');
   $('modeDraw').onclick = () => mode !== 'draw' && setMode('draw');

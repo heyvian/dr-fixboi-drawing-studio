@@ -9,7 +9,7 @@ from functools import partial
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QEvent, QFile, QIODevice, QMarginsF, QObject, QSettings, QSizeF, QTimer, QUrl, Slot
-from PySide6.QtGui import QDesktopServices, QIcon, QKeySequence, QPageLayout, QPageSize
+from PySide6.QtGui import QAction, QDesktopServices, QIcon, QKeySequence, QPageLayout, QPageSize
 from PySide6.QtPrintSupport import QPrintDialog, QPrinter
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import (
@@ -155,6 +155,16 @@ class PrintBridge(QObject):
         self.parent().show_print_dialog(width, height)
 
 
+class WindowBridge(QObject):
+    @Slot()
+    def checkForUpdates(self):
+        self.parent().updates.check(True)
+
+    @Slot()
+    def quit(self):
+        self.parent().close()
+
+
 class FileBridge(QObject):
     """Only files selected through native UI or opened by the OS can be read."""
     def __init__(self, window):
@@ -251,24 +261,42 @@ class StudioWindow(QMainWindow):
         self.setCentralWidget(self.view)
         self.install_workspace_bridge()
         self.updates = Updates(self)
-        self.setup_menus()
+        self.setup_commands()
         self.view.setUrl(HOME)
 
-    def setup_menus(self):
-        file_menu = self.menuBar().addMenu("&File")
-        file_menu.addAction("Open Model or Project…", QKeySequence.StandardKey.Open, partial(self.choose_open, ALL_FILES))
+    def command(self, label, key, callback):
+        action = QAction(label, self)
+        action.setShortcuts(key)
+        action.triggered.connect(callback)
+        self.addAction(action)
+        return action
+
+    def setup_commands(self):
+        open_model = self.command("Open Model or Project…", QKeySequence.StandardKey.Open, partial(self.choose_open, ALL_FILES))
+        save_project = self.command("Save Project…", QKeySequence.StandardKey.Save, partial(self.activate, "saveProject"))
+        print_sheet = self.command("Export and Print…", QKeySequence.StandardKey.Print, partial(self.activate, "openSheetExport"))
+        quit_app = self.command("Quit Drawing Studio", QKeySequence.StandardKey.Quit, self.close)
+        if sys.platform != "darwin":
+            return
+
+        # macOS displays the standard menus in the system menu bar, outside the window.
+        bar = self.menuBar()
+        bar.setNativeMenuBar(True)
+        file_menu = bar.addMenu("&File")
+        file_menu.addAction(open_model)
         file_menu.addAction("Open Project…", partial(self.choose_open, PROJECTS))
-        file_menu.addAction("Save Project…", QKeySequence.StandardKey.Save, partial(self.activate, "saveProject"))
+        file_menu.addAction(save_project)
         file_menu.addAction("Link Rhino File…", partial(self.activate, "linkRhinoModel"))
         file_menu.addSeparator()
-        file_menu.addAction("Export or Print…", QKeySequence.StandardKey.Print, partial(self.activate, "openSheetExport"))
+        file_menu.addAction(print_sheet)
         file_menu.addAction("Load Sample", partial(self.activate, "loadSample"))
         file_menu.addSeparator()
-        file_menu.addAction("Quit", QKeySequence.StandardKey.Quit, self.close)
-        view_menu = self.menuBar().addMenu("&View")
+        quit_app.setMenuRole(QAction.MenuRole.QuitRole)
+        file_menu.addAction(quit_app)
+        view_menu = bar.addMenu("&View")
         view_menu.addAction("3D Model", partial(self.activate, "modeNav"))
         view_menu.addAction("Drawing Sheet", partial(self.activate, "modeDraw"))
-        help_menu = self.menuBar().addMenu("&Help")
+        help_menu = bar.addMenu("&Help")
         help_menu.addAction("Check for Updates…", partial(self.updates.check, True))
         help_menu.addAction("Send Feedback…", partial(self.activate, "openFeedback"))
         help_menu.addAction("Credits", partial(self.activate, "openCredits"))
@@ -317,8 +345,10 @@ class StudioWindow(QMainWindow):
         self.channel = QWebChannel(self.page)
         self.print_bridge = PrintBridge(self)
         self.file_bridge = FileBridge(self)
+        self.window_bridge = WindowBridge(self)
         self.channel.registerObject("studioPrint", self.print_bridge)
         self.channel.registerObject("studioFiles", self.file_bridge)
+        self.channel.registerObject("studioWindow", self.window_bridge)
         self.page.setWebChannel(self.channel)
         source = QFile(":/qtwebchannel/qwebchannel.js")
         if not source.open(QIODevice.OpenModeFlag.ReadOnly):
@@ -331,6 +361,7 @@ class StudioWindow(QMainWindow):
           new QWebChannel(qt.webChannelTransport, ({objects}) => {
             window.studioPrintSheet = (width, height) => objects.studioPrint.printSheet(width, height);
             window.studioFileAccess = objects.studioFiles;
+            window.studioWindow = objects.studioWindow;
             window.dispatchEvent(new Event('studio-file-access-ready'));
           });
         """)
