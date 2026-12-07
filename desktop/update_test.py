@@ -90,10 +90,11 @@ Controller.prototype.LicenseAgreementPageCallback = function() {
 };
 Controller.prototype.ReadyForInstallationPageCallback = function() { gui.clickButton(buttons.CommitButton); };
 """, encoding="utf-8")
-        # Without --verbose, Windows IFW detaches from the runner's console by spawning
-        # a second maintenance process and returning 1 before the update has started.
-        subprocess.run([*channel, "--updater", "--verbose", "--script", str(controller)],
-                       env=environment, check=True, timeout=600)
+        # Windows IFW relaunches itself from a shared console. Start the GUI without a
+        # console so we can wait for it with its normal automatic progress behavior.
+        flags = subprocess.DETACHED_PROCESS if sys.platform == "win32" else 0
+        subprocess.run([*channel, "--updater", "--script", str(controller)],
+                       env=environment, creationflags=flags, check=True, timeout=600)
         subprocess.run(["node", "-e", """
 const { openWorkspace } = require('./tests/workspace-backend.cjs');
 const assert = require('node:assert/strict');
