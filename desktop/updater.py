@@ -102,7 +102,10 @@ class Updates:
             box.setWindowTitle("Drawing Studio Updates")
             box.setTextFormat(Qt.TextFormat.PlainText)
             box.setText(f"Drawing Studio {version} is available.")
-            box.setInformativeText("Drawing Studio will close before installation. Choose Later if you need to save your project first.")
+            box.setInformativeText(
+                "Drawing Studio will close for installation and reopen when it finishes. "
+                "Choose Later if you need to save your project first."
+            )
             install = box.addButton("Close and Update", QMessageBox.ButtonRole.AcceptRole)
             later = box.addButton("Later", QMessageBox.ButtonRole.RejectRole)
             box.setDefaultButton(later)
