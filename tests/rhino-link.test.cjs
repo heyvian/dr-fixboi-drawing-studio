@@ -60,8 +60,10 @@ async function editClippingPlanes(page) {
   await page.click('#clipMenuToggle');
   const planes = page.locator('#drawingPlanes .drawing-plane-row');
   assert.equal(await planes.count(), 2, 'The Cut tab contains both clipping planes');
-  await planes.first().locator('button').first().press('Enter');
-  assert.equal(await page.inputValue('#drawingPlaneAxis'), 'vertical', 'The first plane defines the section view');
+  const firstPlane = planes.first().locator('button').first();
+  assert.match(await firstPlane.textContent(), /^Plane 1.*Vertical$/);
+  await firstPlane.click();
+  await page.locator('#drawingPlanes button[aria-pressed="true"]').filter({ hasText: /^Plane 1/ }).waitFor();
   await page.click('[data-sheet-view="aligned"]');
   await page.locator('#drawingLoading').waitFor({ state: 'hidden' });
   const horizontal = page.getByRole('slider', { name: 'Move horizontal clipping plane 2', exact: true });
