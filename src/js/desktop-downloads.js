@@ -1,64 +1,127 @@
-const desktopDownloads = (() => {
-  const dialog = $('desktopDownloads'), status = $('desktopDownloadStatus'), files = $('desktopDownloadFiles');
+(() => {
+  const dialog = $('desktopDownloads'), launcher = $('openDesktopDownloads');
+  const status = $('desktopDownloadStatus'), primary = $('desktopDownloadPrimary');
+  const files = $('desktopDownloadFiles'), plugin = $('desktopDownloadRhino');
   const repo = 'heyvian/dr-fixboi-drawing-studio';
-  const names = new Map([
-    ['DrawingStudio-Setup-Windows-x64.exe', 'Windows · x64'],
-    ['DrawingStudio-Setup-macOS-arm64.zip', 'macOS · Apple Silicon'],
-    ['DrawingStudio-Setup-macOS-x64.zip', 'macOS · Intel']
-  ]);
-  let pending = false, settled = false;
+  const github = 'https://github.com/' + repo;
+  const releasesUrl = 'https://api.github.com/repos/' + repo + '/releases?per_page=15';
+  const desktopTag = /^desktop-(?:preview-)?v\d+\.\d+\.\d+$/;
+  const pluginTag = /^(?:desktop-(?:preview-)?|rhino-live-preview-)v\d+\.\d+\.\d+$/;
+  const builds = [
+    { name: 'DrawingStudio-Setup-Windows-x64.exe', label: 'Windows · x64', os: 'Windows', arch: 'x64' },
+    { name: 'DrawingStudio-Setup-macOS-arm64.zip', label: 'macOS · Apple Silicon', os: 'macOS', arch: 'arm64' },
+    { name: 'DrawingStudio-Setup-macOS-x64.zip', label: 'macOS · Intel', os: 'macOS', arch: 'x64' }
+  ];
+  let pending = false, lastCheck = 0;
 
-  $('closeDesktopDownloads').onclick = () => dialog.close();
-  $('openDesktopDownloadsZone').onclick = () => open();
-  if (location.protocol === 'studio:') {
-    $('openDesktopDownloads').hidden = true;
-    $('openDesktopDownloadsZone').hidden = true;
+  async function clientPlatform() {
+    const uaData = navigator.userAgentData;
+    const platform = uaData?.platform || navigator.platform || navigator.userAgent;
+    if (/^win/i.test(platform)) return { os: 'Windows' };
+    if (!/^mac/i.test(platform)) return {};
+    if (navigator.maxTouchPoints > 1) return {}; // Some iPads identify as a Mac.
+    let arch = /(?:arm64|aarch64)/i.test(navigator.userAgent) ? 'arm64' : '';
+    try {
+      const { architecture } = await uaData?.getHighEntropyValues(['architecture']) ?? {};
+      if (architecture === 'arm') arch = 'arm64';
+      if (architecture === 'x86') arch = 'x64';
+    } catch {
+      // Architecture exposure depends on the browser's privacy settings.
+    }
+    return { os: 'macOS', arch };
   }
 
-  function availableAssets(release) {
-    if (release.draft || !Array.isArray(release.assets) || !/^desktop-(?:preview-)?v\d+\.\d+\.\d+$/.test(release.tag_name))
-      return [];
-    const prefix = 'https://github.com/' + repo + '/releases/download/' + release.tag_name + '/';
-    return release.assets.filter((asset) => names.has(asset.name) && asset.browser_download_url === prefix + asset.name);
+  function assetFor(release, name) {
+    const url = github + '/releases/download/' + release.tag_name + '/' + name;
+    return release.assets?.find((item) => item.name === name && item.browser_download_url === url);
+  }
+
+  function chooseReleases(releases, platform) {
+    let installerRelease, rhino;
+    for (const release of releases) {
+      if (release.draft) continue;
+      if (!installerRelease && desktopTag.test(release.tag_name)) {
+        const available = builds.map((build) => ({ ...build, asset: assetFor(release, build.name) })).filter(({ asset }) => asset);
+        if (available.some(({ os }) => os === 'Windows') && available.some(({ os }) => os === 'macOS'))
+          installerRelease = { release, available };
+      }
+      if (!rhino && pluginTag.test(release.tag_name)) {
+        const asset = assetFor(release, 'DrawingStudioRhinoLive.rhp');
+        if (asset) rhino = { asset, release };
+      }
+    }
+    const current = installerRelease?.available.filter(({ os }) => os === platform.os) ?? [];
+    const recommended = platform.arch ? current.find(({ arch }) => arch === platform.arch)
+      : current.length === 1 ? current[0] : null;
+    return { installerRelease, recommended, rhino };
+  }
+
+  function downloadLink(label, detail, url) {
+    const link = Object.assign(document.createElement('a'), { href: url });
+    link.append(Object.assign(document.createElement('span'), { textContent: label }),
+      Object.assign(document.createElement('small'), { textContent: detail }));
+    return link;
+  }
+
+  function sizeOf(asset) {
+    return asset.size >= 1024 * 1024 ? Math.round(asset.size / (1024 * 1024)) + ' MB'
+      : Math.max(1, Math.round(asset.size / 1024)) + ' KB';
+  }
+
+  function render({ installerRelease, recommended, rhino }, unavailable = '') {
+    primary.replaceChildren();
+    primary.hidden = !recommended;
+    if (recommended) primary.append(downloadLink('Download ' + recommended.label,
+      sizeOf(recommended.asset), recommended.asset.browser_download_url));
+    const { release, available } = installerRelease ?? { available: [] };
+    status.textContent = release
+      ? release.tag_name.replace(/^desktop-(?:preview-)?/, '') + (release.prerelease ? ' · Preview installers' : '')
+      : unavailable || 'Windows and macOS installers will appear here after verification.';
+
+    const rows = available.filter((build) => build !== recommended).map((build) => {
+      const item = document.createElement('li');
+      item.append(downloadLink(build.label, sizeOf(build.asset), build.asset.browser_download_url));
+      return item;
+    });
+    for (const os of ['Windows', 'macOS']) {
+      if (available.some((build) => build.os === os)) continue;
+      const item = document.createElement('li');
+      item.append(Object.assign(document.createElement('span'), { textContent: os }),
+        Object.assign(document.createElement('small'), { textContent: 'Installer pending' }));
+      rows.push(item);
+    }
+    files.replaceChildren(...rows);
+    files.hidden = !rows.length;
+    if (rhino) {
+      plugin.replaceChildren(downloadLink('Rhino Live Link plugin',
+        'Rhino 8.21+ · ' + (rhino.release.prerelease ? 'Preview' : sizeOf(rhino.asset)), rhino.asset.browser_download_url));
+    } else {
+      plugin.replaceChildren(Object.assign(document.createElement('span'), { textContent: 'Rhino Live Link plugin' }),
+        Object.assign(document.createElement('small'), { textContent: 'Preview pending' }));
+    }
   }
 
   async function open() {
     if (!dialog.open) dialog.showModal();
-    if (pending || settled) return;
+    if (pending || Date.now() - lastCheck < 30_000) return;
     pending = true;
-    status.textContent = 'Checking GitHub releases…';
+    status.textContent = 'Checking published downloads…';
     try {
-      const response = await fetch('https://api.github.com/repos/' + repo + '/releases?per_page=15', {
-        credentials: 'omit', signal: AbortSignal.timeout(12_000)
-      });
-      if (!response.ok) throw Error('GitHub releases are temporarily unavailable.');
-      const releases = await response.json();
-      const release = releases.find((candidate) => {
-        const assets = availableAssets(candidate);
-        return assets.some((asset) => asset.name.includes('Windows')) && assets.some((asset) => asset.name.includes('macOS'));
-      });
-      if (!release) {
-        status.textContent = 'Desktop installers will appear here after a verified build is published.';
-        return;
-      }
-      const title = release.tag_name.replace(/^desktop-(?:preview-)?/, '');
-      status.textContent = title + (release.prerelease ? ' · Preview installers' : ' · Installers');
-      const rows = availableAssets(release).sort((a, b) => [...names.keys()].indexOf(a.name) - [...names.keys()].indexOf(b.name));
-      files.replaceChildren(...rows.map((asset) => {
-        const item = document.createElement('li');
-        const link = Object.assign(document.createElement('a'), { href: asset.browser_download_url, textContent: names.get(asset.name) });
-        const size = Object.assign(document.createElement('small'), { textContent: Math.round(asset.size / (1024 * 1024)) + ' MB' });
-        link.append(size);
-        item.append(link);
-        return item;
-      }));
-      files.hidden = false;
-      settled = true;
-    } catch (error) {
-      status.textContent = error.message || 'Could not check GitHub releases.';
+      const [response, platform] = await Promise.all([
+        fetch(releasesUrl, { credentials: 'omit', signal: AbortSignal.timeout(12_000) }),
+        clientPlatform()
+      ]);
+      if (!response.ok) throw Error('Could not check downloads on GitHub.');
+      render(chooseReleases(await response.json(), platform));
+      lastCheck = Date.now();
+    } catch {
+      render({}, 'Could not check downloads. Use the GitHub releases link to browse packages.');
     } finally {
       pending = false;
     }
   }
-  return { open };
+
+  $('closeDesktopDownloads').onclick = () => dialog.close();
+  launcher.onclick = open;
+  launcher.hidden = location.protocol === 'studio:';
 })();
