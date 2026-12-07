@@ -40,3 +40,4 @@ if __name__ == "__main__":
     tester = Path(__file__).with_name("test_run.py")
     test_args = args.tester_args[1:] if args.tester_args[:1] == ["--"] else args.tester_args
     subprocess.run([sys.executable, str(tester), "--app", str(app), *test_args], check=True)
+    subprocess.run([sys.executable, str(tester), "--app", str(app), "--rhino-link"], check=True)

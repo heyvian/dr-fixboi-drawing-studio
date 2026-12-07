@@ -25,6 +25,7 @@
 
 @media print {
   body.drawings-open .import-status,
+  body.drawings-open #drawingPlaneGuides,
   body.drawings-open .drop-zone { display: none !important; }
   body.drawings-open main { display: block; }
 }

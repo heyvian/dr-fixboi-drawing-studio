@@ -22,6 +22,10 @@ Choose **Expand sheet** to inspect the current sheet in a full-window viewer. Zo
 
 To update a Rhino-backed project, open it and choose **File → Replace Rhino model…**. Pick the revised `.3dm`, then use **Save project…** to download a copy with the new source embedded. The working sheet, saved views, cameras, cuts, and matching layers’ visibility, colours, and pen assignments carry forward. Layers match by Rhino ID first and full layer path second. The revision opens with **From file** units. Keep revisions in the same Rhino coordinate system so existing cuts stay aligned. Auto fit recalculates for the revised geometry.
 
+The desktop app watches an open local Rhino file and shows **Update model** when a newer save is available. Use **File → Link Rhino file…** to attach a source to an existing project or to link in a web browser that supports file handles. Turn on **Update linked Rhino model automatically** in the **File** menu for hands-free updates. The file permission lasts for the session, and `.fixboi` projects keep the latest imported snapshot. [Rhino 8 live-link prototype](rhino-live/README.md)
+
+With **Cuts** open, drag any highlighted cut line that is edge-on in the current plan, elevation, or orthographic section. The drawing updates when you release the line. The line snaps near zero, and the offset slider and number field are still available. Focus a cut line to move it with the arrow keys or press **Home** to return to zero.
+
 On phones, open models or projects, switch projections, and browse saved sheet views. Use a larger screen with a mouse and keyboard for drawing setup and export. The inspector tabs support arrow keys, Home and End. **Skip to viewport** appears at the start of the keyboard tab order after loading a model.
 
 Choose **Auto fit** or a fixed drawing scale from 1:1 to 1:5000. Changing the scale keeps whatever is at the centre of the sheet in place. The working sheet, named views and export preferences are stored in the current browser. Reopen the same model to continue. Your model file stays on your device.

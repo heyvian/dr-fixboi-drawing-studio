@@ -35,16 +35,23 @@ def run(args):
             env["STUDIO_PROJECT_OUT"] = str(args.project_out.resolve())
         if args.bench_out:
             env["STUDIO_BENCH_OUT"] = str(args.bench_out.resolve())
+        if args.rhino_link:
+            fixture = profile / "Watched.3dm"
+            subprocess.run(["node", "tests/rhino-link.test.cjs", "--prepare", str(fixture)], cwd=ROOT, env=env, check=True)
+            env["STUDIO_RHINO_WATCH_PATH"] = str(fixture)
         if sys.platform == "linux" and not os.environ.get("DISPLAY"):
             env["QT_QPA_PLATFORM"] = "offscreen"
         command = [str(args.app.resolve())] if args.app else [sys.executable, str(ROOT / "desktop/main.py")]
         command.extend(["--test-download-directory", str(downloads)])
         if args.project_in:
             command.append(str(args.project_in.resolve()))
+        if args.rhino_link:
+            command.append(str(fixture))
         with (profile / "studio.log").open("w+", encoding="utf-8", errors="replace") as log:
             app = subprocess.Popen(command, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
             try:
-                subprocess.run(["node", "tests/desktop-parity.cjs"], cwd=ROOT, env=env, check=True, timeout=360)
+                suite = "tests/rhino-link.test.cjs" if args.rhino_link else "tests/desktop-parity.cjs"
+                subprocess.run(["node", suite], cwd=ROOT, env=env, check=True, timeout=360)
                 if args.bench_out:
                     subprocess.run(["node", "tests/benchmark.cjs"], cwd=ROOT, env=env, check=True, timeout=600)
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
@@ -67,4 +74,5 @@ if __name__ == "__main__":
     parser.add_argument("--project-in", type=Path)
     parser.add_argument("--project-out", type=Path)
     parser.add_argument("--bench-out", type=Path)
+    parser.add_argument("--rhino-link", action="store_true")
     run(parser.parse_args())

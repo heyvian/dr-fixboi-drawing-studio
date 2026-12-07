@@ -61,6 +61,7 @@
     replaceRhinoModel.disabled = value || !canReplaceRhino();
     projectModelSource.hidden = !lastFile;
     projectModelSource.textContent = lastFile ? 'Source model · ' + lastFile.name : '';
+    rhinoLink.sync();
   }
   function loadingModel(message, done, total) {
     say(message, 'loading');
@@ -245,9 +246,11 @@
       show(model, label, { identity, reinterpret, project });
       lastFile = modelFile;
       if (!reinterpret) {
+        rhinoLink.clear();
         projectId = project?.id ?? null;
         projectName = project ? file.name.replace(PROJECT_EXTENSION, '') : '';
       }
+      return true;
     } catch (error) {
       unitSelect.value = current?.units.choice ?? 'auto';
       console.error('Import failed', error);
@@ -274,6 +277,7 @@
       lastFile = null;
       projectId = null;
       projectName = '';
+      rhinoLink.clear();
     } catch (error) {
       console.error('Sample failed', error);
       say('Could not build the sample: ' + error.message, 'error');
@@ -282,7 +286,7 @@
     }
   }
 
-  async function replaceRhinoFile(file) {
+  async function replaceRhinoFile(file, unitChoice = 'auto') {
     if (busy || !file || !canReplaceRhino()) return;
     if (!/\.3dm$/i.test(file.name)) {
       say('Choose a Rhino .3dm file to replace the model.', 'error');
@@ -291,11 +295,12 @@
     setImportBusy(true);
     try {
       // Parse the revision first so an unreadable file leaves the working model and project intact.
-      const model = await readModel(file, 'auto', { reference: current.sourceReference });
+      const model = await readModel(file, unitChoice, { reference: current.sourceReference });
       const name = projectName || current.name;
       show(model, fileName.textContent, { replacement: file.name });
       projectName = name;
       lastFile = file;
+      return true;
     } catch (error) {
       console.error('Rhino replacement failed', error);
       say('Could not replace the Rhino model: ' + error.message, 'error');
@@ -303,6 +308,11 @@
       setImportBusy(false);
     }
   }
+
+  const rhinoLink = createRhinoLink({
+    isBusy: () => busy,
+    replace: (file) => replaceRhinoFile(file, current?.units.choice)
+  });
 
   saveProject.onclick = () => {
     if (!current || busy) return;
@@ -401,8 +411,16 @@
   $('navStatus').textContent = 'Drag to orbit · Shift-drag to pan · Scroll to zoom';
   if (!viewer.ok) $('modeNav').hidden = $('modeDraw').hidden = true;
   setMode(viewer.ok ? 'nav' : 'draw');
-  function pickFile(accept) {
+  async function pickFile(accept, mode) {
     closeFileMenu(true);
+    if (window.studioFileAccess) {
+      await openStudioFiles(await desktopFileCall('chooseFiles', mode), mode === 'replace');
+      return;
+    }
+    if (mode === 'replace') {
+      replaceRhinoInput.click();
+      return;
+    }
     fileInput.accept = accept;
     fileInput.click();
   }
@@ -411,31 +429,59 @@
     const model = files.find((file) => PROJECT_MODEL_EXTENSION.test(file.name) || PROJECT_EXTENSION.test(file.name));
     if (files.length) openFile(model ?? files[0], { files });
   }
-  if (location.protocol === 'studio:') {
-    window.openStudioFiles = async (entries) => {
-      try {
-        const files = await Promise.all(entries.map(async ({ url, name, lastModified }) => {
-          const response = await fetch(url);
-          if (!response.ok) throw Error('Could not read ' + name);
-          return new File([await response.blob()], name, { lastModified });
-        }));
-        openSelection(files);
-      } catch (error) {
-        say(error.message, 'error');
+  async function openStudioFiles(entries, replace = false) {
+    resetDropZone();
+    if (!entries.length) return;
+    let retained = null;
+    try {
+      const files = await Promise.all(entries.map(readStudioFile));
+      const index = Math.max(0, files.findIndex((file) => PROJECT_MODEL_EXTENSION.test(file.name) || PROJECT_EXTENSION.test(file.name)));
+      const file = files[index], entry = entries[index];
+      const opened = replace ? await replaceRhinoFile(file) : await openFile(file, { files });
+      if (!opened) return;
+      if (replace) rhinoLink.clear();
+      if (entry.rhinoSource && RHINO_LINK_FILE.test(file.name)) {
+        rhinoLink.set(desktopRhinoSource(entry), entry.revision);
+        retained = entry;
       }
-    };
+    } catch (error) {
+      say(error.message, 'error');
+    } finally {
+      for (const entry of entries)
+        if (entry !== retained && entry.rhinoSource) window.studioFileAccess?.releaseRhino(entry.rhinoSource);
+    }
   }
-  $('openFile').onclick = () => pickFile(MODEL_FILE_ACCEPT + ',.bin');
-  $('openProject').onclick = () => pickFile('.fixboi');
-  replaceRhinoModel.onclick = () => {
+  if (location.protocol === 'studio:') window.openStudioFiles = openStudioFiles;
+  $('openFile').onclick = () => pickFile(MODEL_FILE_ACCEPT + ',.bin', 'model');
+  $('openProject').onclick = () => pickFile('.fixboi', 'project');
+  replaceRhinoModel.onclick = () => pickFile('.3dm', 'replace');
+  $('linkRhinoModel').onclick = async () => {
     closeFileMenu(true);
-    replaceRhinoInput.click();
+    let source, retained = false;
+    try {
+      source = await chooseRhinoSource();
+      if (!source || busy) return;
+      const snapshot = await source.inspect();
+      if (!snapshot?.revision) throw Error('The selected Rhino file is unavailable.');
+      if (canReplaceRhino()) {
+        rhinoLink.set(source, null, snapshot);
+      } else {
+        if (!await openFile(await source.read(snapshot))) return;
+        rhinoLink.set(source, snapshot.revision);
+      }
+      retained = true;
+    } catch (error) {
+      if (error.name !== 'AbortError') say('Could not link the Rhino file: ' + error.message, 'error');
+    } finally {
+      if (!retained) source?.release?.();
+    }
   };
-  replaceRhinoInput.onchange = () => {
-    replaceRhinoFile(replaceRhinoInput.files[0]);
+  replaceRhinoInput.onchange = async () => {
+    const file = replaceRhinoInput.files[0];
     replaceRhinoInput.value = '';
+    if (await replaceRhinoFile(file)) rhinoLink.clear();
   };
-  $('openFileZone').onclick = () => pickFile(MODEL_FILE_ACCEPT + ',.bin,.fixboi');
+  $('openFileZone').onclick = () => pickFile(MODEL_FILE_ACCEPT + ',.bin,.fixboi', 'all');
   $('loadSample').onclick = () => {
     closeFileMenu(true);
     openSample();
@@ -452,6 +498,11 @@
 
   // Drag and drop anywhere on the page.
   let depth = 0;
+  function resetDropZone() {
+    depth = 0;
+    dropZone.classList.remove('dragging');
+    dropZone.hidden = Boolean(current);
+  }
   window.addEventListener('dragenter', (event) => {
     if (!event.dataTransfer?.types.includes('Files')) return;
     event.preventDefault();
@@ -462,14 +513,11 @@
   window.addEventListener('dragover', (event) => event.preventDefault());
   window.addEventListener('dragleave', () => {
     if (--depth > 0) return;
-    dropZone.classList.remove('dragging');
-    dropZone.hidden = Boolean(current);
+    resetDropZone();
   });
   window.addEventListener('drop', (event) => {
     event.preventDefault();
-    depth = 0;
-    dropZone.classList.remove('dragging');
-    dropZone.hidden = Boolean(current);
+    resetDropZone();
     openSelection(event.dataTransfer.files);
   });
 })();

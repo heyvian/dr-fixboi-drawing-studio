@@ -40,6 +40,9 @@
             <button type="button" class="primary" id="openFile">Open model…</button>
             <button type="button" id="openProject">Open project…</button>
             <button type="button" id="replaceRhinoModel" disabled>Replace Rhino model…</button>
+            <button type="button" id="linkRhinoModel" hidden>Link Rhino file…</button>
+            <button type="button" id="stopRhinoLink" hidden>Stop watching Rhino file</button>
+            <label id="autoRhinoLinkLabel" hidden><input type="checkbox" id="autoRhinoLink" /> Update linked Rhino model automatically</label>
             <button type="button" id="saveProject" class="desktop-edit" disabled>Save project…</button>
             <button type="button" id="loadSample">Load sample</button>
             <label class="drawing-view-field">
@@ -76,6 +79,10 @@
       </div>
     </header>
     <div id="importStatus" class="import-status" role="status" hidden></div>
+    <div id="rhinoLinkStatus" class="import-status warn rhino-link-status" hidden>
+      <span id="rhinoLinkMessage" role="status"></span>
+      <button type="button" id="applyRhinoLink">Update model</button>
+    </div>
 
     <main id="dropArea">
       <div id="dropZone" class="drop-zone">
@@ -419,6 +426,7 @@
               <p class="hint" id="drawingNoPlanes">Add a plane to cut the model and make a plan or section.</p>
               <button type="button" id="addDrawingPlane">Add plane</button>
               <div id="drawingPlanes" class="drawing-plane-list"></div>
+              <p class="hint" id="drawingPlaneGuideHelp" hidden>Drag a cut line on the sheet to move its plane.</p>
               <div id="drawingPlaneFields" class="drawing-plane-fields" hidden>
                 <label class="drawing-view-field"
                   >Orientation
@@ -679,6 +687,7 @@
     <script src="src/js/drawing-render.js"></script>
     <script src="src/js/model-import.js"></script>
     <script src="src/js/exchange-import.js"></script>
+    <script src="src/js/rhino-link.js"></script>
     <script src="src/js/navigate.js"></script>
     <script src="src/vendor/opentype.min.js"></script>
     <script src="src/vendor/label-font.js"></script>

@@ -182,6 +182,8 @@ summary::marker { color: var(--accent); }
 .mode-tabs button[aria-pressed=true]:not(:disabled) { background: #e6fb57; color: var(--ink); border-color: #e6fb57; }
 .import-status { border-bottom: 1px solid var(--line); background: #edeae0; }
 .import-status.warn { background: #f1ead9; }
+.rhino-link-status:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.file-menu-panel #autoRhinoLinkLabel:not([hidden]) { display: flex; align-items: center; gap: 6px; }
 .import-status.loading:not([hidden]) {
   display: flex;
   align-items: center;

@@ -34,10 +34,25 @@ jobs:
           export BROWSER_EXECUTABLE="$(node -e 'process.stdout.write(require("playwright-core").chromium.executablePath())')"
           npm test
           STUDIO_PROJECT_OUT=web.fixboi node tests/desktop-parity.cjs
+          node tests/rhino-link.test.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: web-project
           path: web.fixboi
+
+  rhino-plugin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet build rhino-live/DrawingStudioRhinoLive.csproj -c Release --nologo
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rhino-live-plugin
+          path: rhino-live/bin/Release/net7.0/DrawingStudioRhinoLive.rhp
 
   windows:
     needs: web

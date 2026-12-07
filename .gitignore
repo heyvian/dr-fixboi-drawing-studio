@@ -4,4 +4,6 @@ _site/
 desktop/build/
 desktop/dist/
 desktop/__pycache__/
+rhino-live/bin/
+rhino-live/obj/
 

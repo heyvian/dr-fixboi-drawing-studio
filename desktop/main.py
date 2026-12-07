@@ -36,6 +36,11 @@ EXTENSIONS = {".3dm", ".obj", ".ifc", ".gltf", ".glb", ".bin", ".fixboi"}
 MODELS = "3D models (*.3dm *.obj *.ifc *.gltf *.glb *.bin)"
 PROJECTS = "Drawing Studio projects (*.fixboi)"
 ALL_FILES = "Models and projects (*.3dm *.obj *.ifc *.gltf *.glb *.bin *.fixboi)"
+RHINO_FILES = "Rhino models (*.3dm)"
+
+
+def file_revision(stat):
+    return f"{stat.st_mtime_ns}:{stat.st_size}:{stat.st_ino}"
 
 
 def register_scheme():
@@ -54,11 +59,13 @@ class WorkspaceAssets(QWebEngineUrlSchemeHandler):
         super().__init__(parent)
         self.open_files = {}
 
-    def readable_file(self, path):
+    def readable_file(self, path, stat=None):
+        stat = path.stat() if stat is None else stat
         token = uuid.uuid4().hex
-        self.open_files[token] = path
+        revision = file_revision(stat)
+        self.open_files[token] = (path, revision)
         QTimer.singleShot(60000, lambda: self.open_files.pop(token, None))
-        return {"url": f"/open/{token}", "name": path.name, "lastModified": path.stat().st_mtime_ns // 1_000_000}
+        return {"url": f"/open/{token}", "name": path.name, "lastModified": stat.st_mtime_ns // 1_000_000, "revision": revision}
 
     def requestStarted(self, request):
         url = request.requestUrl()
@@ -67,7 +74,14 @@ class WorkspaceAssets(QWebEngineUrlSchemeHandler):
             return
         route = url.path()
         if route.startswith("/open/"):
-            path = self.open_files.pop(route.removeprefix("/open/"), None)
+            path, revision = self.open_files.pop(route.removeprefix("/open/"), (None, None))
+            try:
+                if path is None or file_revision(path.stat()) != revision:
+                    request.fail(QWebEngineUrlRequestJob.Error.RequestFailed)
+                    return
+            except OSError:
+                request.fail(QWebEngineUrlRequestJob.Error.UrlNotFound)
+                return
             mime = "application/octet-stream"
         else:
             path = (SITE / route.lstrip("/")).resolve()
@@ -103,7 +117,7 @@ class WorkspacePage(QWebEnginePage):
     def chooseFiles(self, mode, _old_files, accepted_types):
         filters = {
             frozenset({".fixboi"}): PROJECTS,
-            frozenset({".3dm"}): "Rhino models (*.3dm)",
+            frozenset({".3dm"}): RHINO_FILES,
         }.get(frozenset(accepted_types), MODELS if ".fixboi" not in accepted_types else ALL_FILES)
         if mode == self.FileSelectionMode.FileSelectOpenMultiple:
             return QFileDialog.getOpenFileNames(self.view(), "Open in Drawing Studio", filter=filters)[0]
@@ -111,10 +125,80 @@ class WorkspacePage(QWebEnginePage):
         return [file] if file else []
 
 
+class WorkspaceView(QWebEngineView):
+    def dropEvent(self, event):
+        paths = [url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()]
+        if any(Path(path).suffix.lower() in EXTENSIONS for path in paths):
+            self.window().open_files(paths)
+            event.acceptProposedAction()
+        else:
+            super().dropEvent(event)
+
+
 class PrintBridge(QObject):
     @Slot(float, float)
     def printSheet(self, width, height):
         self.parent().show_print_dialog(width, height)
+
+
+class FileBridge(QObject):
+    """Only files selected through native UI or opened by the OS can be read."""
+    def __init__(self, window):
+        super().__init__(window)
+        self.sources = {}
+
+    def describe_files(self, names, watch_only=False):
+        entries = []
+        for name in names:
+            path = Path(name).expanduser().absolute()
+            if path.suffix.lower() not in EXTENSIONS or not path.is_file():
+                continue
+            try:
+                entry = {"name": path.name} if watch_only else self.parent().assets.readable_file(path)
+            except OSError:
+                continue
+            if path.suffix.lower() == ".3dm":
+                reference = uuid.uuid4().hex
+                self.sources[reference] = path
+                entry["rhinoSource"] = reference
+            entries.append(entry)
+        return entries
+
+    @Slot(str, result="QVariantList")
+    def chooseFiles(self, mode):
+        filters = {"all": ALL_FILES, "model": MODELS, "project": PROJECTS, "replace": RHINO_FILES, "rhino": RHINO_FILES}
+        if mode not in filters:
+            return []
+        if mode in {"project", "replace", "rhino"}:
+            title = "Link Rhino file" if mode == "rhino" else "Open in Drawing Studio"
+            name, _ = QFileDialog.getOpenFileName(self.parent(), title, filter=filters[mode])
+            names = [name] if name else []
+        else:
+            names, _ = QFileDialog.getOpenFileNames(self.parent(), "Open in Drawing Studio", filter=filters[mode])
+        return self.describe_files(names, watch_only=mode == "rhino")
+
+    @Slot(str, result="QVariantMap")
+    def inspectRhino(self, reference):
+        path = self.sources.get(reference)
+        try:
+            return {"revision": file_revision(path.stat())} if path else {}
+        except OSError:
+            return {}
+
+    @Slot(str, str, result="QVariantMap")
+    def readRhino(self, reference, revision):
+        path = self.sources.get(reference)
+        if not path:
+            return {}
+        try:
+            stat = path.stat()
+            return self.parent().assets.readable_file(path, stat) if file_revision(stat) == revision else {}
+        except OSError:
+            return {}
+
+    @Slot(str)
+    def releaseRhino(self, reference):
+        self.sources.pop(reference, None)
 
 
 class StudioWindow(QMainWindow):
@@ -132,7 +216,7 @@ class StudioWindow(QMainWindow):
         if geometry is not None:
             self.restoreGeometry(geometry)
 
-        self.view = QWebEngineView(self)
+        self.view = WorkspaceView(self)
         self.profile = QWebEngineProfile(self) if test_profile else QWebEngineProfile("drawing-studio", self)
         if test_profile:
             self.profile.setPersistentStoragePath(str(Path(test_profile) / "profile"))
@@ -150,7 +234,7 @@ class StudioWindow(QMainWindow):
         self.page.pdfPrintingFinished.connect(lambda _path, success: self.print_complete(success))
         self.view.loadFinished.connect(self.loaded_workspace)
         self.setCentralWidget(self.view)
-        self.install_print_bridge()
+        self.install_workspace_bridge()
         self.updates = Updates(self)
         self.setup_menus()
         self.view.setUrl(HOME)
@@ -160,6 +244,7 @@ class StudioWindow(QMainWindow):
         file_menu.addAction("Open Model or Project…", QKeySequence.StandardKey.Open, partial(self.choose_open, ALL_FILES))
         file_menu.addAction("Open Project…", partial(self.choose_open, PROJECTS))
         file_menu.addAction("Save Project…", QKeySequence.StandardKey.Save, partial(self.activate, "saveProject"))
+        file_menu.addAction("Link Rhino File…", partial(self.activate, "linkRhinoModel"))
         file_menu.addSeparator()
         file_menu.addAction("Export or Print…", QKeySequence.StandardKey.Print, partial(self.activate, "openSheetExport"))
         file_menu.addAction("Load Sample", partial(self.activate, "loadSample"))
@@ -192,11 +277,7 @@ class StudioWindow(QMainWindow):
         if not self.loaded:
             self.startup_files.extend(paths)
             return
-        files = []
-        for name in paths:
-            path = Path(name).expanduser().resolve()
-            if path.suffix.lower() in EXTENSIONS and path.is_file():
-                files.append(self.assets.readable_file(path))
+        files = self.file_bridge.describe_files(paths)
         if files:
             self.page.runJavaScript(f"window.openStudioFiles({json.dumps(files)})")
 
@@ -216,21 +297,25 @@ class StudioWindow(QMainWindow):
         item.setDownloadFileName(target.name)
         item.accept()
 
-    def install_print_bridge(self):
+    def install_workspace_bridge(self):
         self.channel = QWebChannel(self.page)
         self.print_bridge = PrintBridge(self)
+        self.file_bridge = FileBridge(self)
         self.channel.registerObject("studioPrint", self.print_bridge)
+        self.channel.registerObject("studioFiles", self.file_bridge)
         self.page.setWebChannel(self.channel)
         source = QFile(":/qtwebchannel/qwebchannel.js")
         if not source.open(QIODevice.OpenModeFlag.ReadOnly):
             raise RuntimeError("The Qt WebChannel JavaScript resource is missing.")
         script = QWebEngineScript()
-        script.setName("Drawing Studio print integration")
+        script.setName("Drawing Studio desktop integration")
         script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
         script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentReady)
         script.setSourceCode(source.readAll().data().decode("utf-8") + """
           new QWebChannel(qt.webChannelTransport, ({objects}) => {
             window.studioPrintSheet = (width, height) => objects.studioPrint.printSheet(width, height);
+            window.studioFileAccess = objects.studioFiles;
+            window.dispatchEvent(new Event('studio-file-access-ready'));
           });
         """)
         self.page.scripts().insert(script)

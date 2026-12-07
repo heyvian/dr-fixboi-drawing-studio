@@ -160,3 +160,10 @@
   .drawing-controls { border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }
   .drawing-paper { min-height: 345px; }
 }
+#drawingPlaneGuides [data-plane-guide] { cursor: move; touch-action: none; outline: none; }
+.plane-guide-line { stroke: #765b8c; stroke-width: 1.5; stroke-dasharray: 5 4; pointer-events: none; }
+.plane-guide-hit { stroke: transparent; stroke-width: 20; }
+.plane-guide-grip { fill: #f8f3ed; stroke: #53326f; stroke-width: 2; }
+#drawingPlaneGuides .selected .plane-guide-line,
+#drawingPlaneGuides [data-plane-guide]:focus .plane-guide-line { stroke: #53326f; stroke-width: 2; }
+#drawingPlaneGuides [data-plane-guide]:focus .plane-guide-grip { fill: #e6fb57; }
