@@ -56,12 +56,19 @@
     return { installerRelease, recommended, rhino };
   }
 
-  function downloadLink(label, detail, url) {
-    const link = Object.assign(document.createElement('a'), { href: url });
-    if (url.startsWith('downloads/')) link.download = '';
-    link.append(Object.assign(document.createElement('span'), { textContent: label }),
+  function downloadItem(label, detail, url) {
+    const item = document.createElement(url ? 'a' : 'div');
+    item.className = 'download-item';
+    item.append(Object.assign(document.createElement('span'), { textContent: label }),
       Object.assign(document.createElement('small'), { textContent: detail }));
-    return link;
+    if (url) {
+      item.href = url;
+      if (url.startsWith('downloads/')) item.download = '';
+      const arrow = Object.assign(document.createElement('span'), { className: 'download-arrow', textContent: '↓' });
+      arrow.setAttribute('aria-hidden', 'true');
+      item.append(arrow);
+    }
+    return item;
   }
 
   function sizeOf(asset) {
@@ -72,33 +79,34 @@
   function render({ installerRelease, recommended, rhino }, unavailable = '') {
     primary.replaceChildren();
     primary.hidden = !recommended;
-    if (recommended) primary.append(downloadLink('Download ' + recommended.label,
+    if (recommended) primary.append(downloadItem('Download ' + recommended.label,
       sizeOf(recommended.asset), recommended.asset.browser_download_url));
     const { release, available } = installerRelease ?? { available: [] };
-    status.textContent = release
-      ? release.tag_name.replace(/^desktop-(?:preview-)?/, '') + (release.prerelease ? ' · Preview installers' : '')
-      : unavailable || 'Windows and macOS installers will appear here after verification.';
+    if (release) {
+      const label = release.test_preview ? ' · Unsigned test preview' : release.prerelease ? ' · Preview installers' : '';
+      status.textContent = release.tag_name.replace(/^desktop-(?:preview-)?/, '') + label;
+    } else {
+      status.textContent = unavailable || 'Pending verification';
+    }
 
     const rows = available.filter((build) => build !== recommended).map((build) => {
       const item = document.createElement('li');
-      item.append(downloadLink(build.label, sizeOf(build.asset), build.asset.browser_download_url));
+      item.append(downloadItem(build.label, sizeOf(build.asset), build.asset.browser_download_url));
       return item;
     });
-    for (const os of ['Windows', 'macOS']) {
+    for (const [os, extension] of [['Windows', '.exe'], ['macOS', '.zip']]) {
       if (available.some((build) => build.os === os)) continue;
       const item = document.createElement('li');
-      item.append(Object.assign(document.createElement('span'), { textContent: os }),
-        Object.assign(document.createElement('small'), { textContent: 'Installer pending' }));
+      item.append(downloadItem(os, extension));
       rows.push(item);
     }
     files.replaceChildren(...rows);
     files.hidden = !rows.length;
     if (rhino) {
-      plugin.replaceChildren(downloadLink('Rhino Live Link plugin',
+      plugin.replaceChildren(downloadItem('Rhino Live Link plugin',
         'Rhino 8.21+ · ' + (rhino.release.prerelease ? 'Preview' : sizeOf(rhino.asset)), rhino.asset.browser_download_url));
     } else {
-      plugin.replaceChildren(Object.assign(document.createElement('span'), { textContent: 'Rhino Live Link plugin' }),
-        Object.assign(document.createElement('small'), { textContent: 'Preview pending' }));
+      plugin.replaceChildren(downloadItem('Rhino Live Link plugin', 'Preview pending'));
     }
   }
 
@@ -124,7 +132,7 @@
       }
       lastCheck = Date.now();
     } catch {
-      render(hosted, 'Could not check installers. Use the GitHub releases link to browse packages.');
+      render(hosted, 'Could not check installers');
     } finally {
       pending = false;
     }
@@ -133,23 +141,4 @@
   $('closeDesktopDownloads').onclick = () => dialog.close();
   launcher.onclick = open;
   launcher.hidden = location.protocol === 'studio:';
-  if (!launcher.hidden) {
-    $('desktopDownloadToolsTitle').parentElement.insertAdjacentHTML('beforeend', `
-      <details class="illustrator-steps">
-        <summary>Install Rhino Live Link</summary>
-        <ol>
-          <li>In Rhino 8.21 or newer, run <code>PlugInManager</code>, choose <strong>Install</strong>, and select the downloaded <code>.rhp</code> file. If Rhino for Windows uses .NET Framework, switch to .NET Core and restart Rhino.</li>
-          <li>Run <code>DrawingStudioLiveLink</code> in Rhino and choose a new local <code>.3dm</code> file for the snapshot.</li>
-          <li>In Drawing Studio, choose <strong>File → Link Rhino file…</strong> and pick the snapshot. To refresh as you edit in Rhino, enable <strong>Update linked Rhino model automatically</strong> in the File menu.</li>
-        </ol>
-      </details>
-      <details class="illustrator-steps">
-        <summary>Use the Illustrator layer script</summary>
-        <ol>
-          <li>Export your drawing as an SVG in Drawing Studio.</li>
-          <li>In Illustrator, choose <strong>File → Scripts → Other Script…</strong> and select the downloaded <code>.jsx</code> file.</li>
-          <li>When prompted, select the exported SVG and choose where to save the layered <code>.ai</code> file.</li>
-        </ol>
-      </details>`);
-  }
 })();

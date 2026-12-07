@@ -59,6 +59,19 @@ const { version } = require('../package.json');
     rhinoRelease + 'DrawingStudioRhinoLive.rhp');
   assert.equal(await installers.getByRole('link', { name: /Illustrator layer script/ }).getAttribute('href'),
     'tools/Poly-Nation-SVG-to-Layers.jsx');
+  for (const [download, instructions, firstStep] of [
+    [/Rhino Live Link plugin/, 'Install Rhino Live Link', /PlugInManager/],
+    [/Illustrator layer script/, 'Use the Illustrator layer script', /Export your drawing as SVG/]
+  ]) {
+    const card = installers.locator('.download-addon').filter({ has: page.getByRole('link', { name: download }) });
+    const summary = card.locator('summary', { hasText: instructions });
+    assert(await card.locator('details').evaluate((details) =>
+      details.previousElementSibling.matches('a') || Boolean(details.previousElementSibling.querySelector('a'))));
+    await summary.click();
+    assert(await card.getByText(firstStep).isVisible());
+    await summary.press('Enter');
+    assert(!(await card.getByText(firstStep).isVisible()));
+  }
   await installers.getByRole('button', { name: 'Close' }).click();
   await page.reload();
   await page.evaluate(() => Object.defineProperty(navigator, 'userAgentData', { configurable: true, value: {
@@ -91,6 +104,7 @@ const { version } = require('../package.json');
     const publicInstaller = hosted.getByRole('link', { name: /Download Windows · x64/ });
     assert.equal(await publicInstaller.getAttribute('href'), 'downloads/desktop-preview-v2.9.2/DrawingStudio-Setup-Windows-x64.exe');
     assert.equal(await publicInstaller.getAttribute('download'), '');
+    assert(await hosted.getByRole('dialog', { name: 'Downloads' }).evaluate((dialog) => dialog.scrollWidth === dialog.clientWidth));
     assert.equal(releaseRequests, 0, 'A public website download does not contact GitHub');
     await hosted.close();
   }
