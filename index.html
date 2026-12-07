@@ -76,7 +76,7 @@
         <span class="registration-mark" aria-hidden="true"></span>
         <div>
           <h1 aria-label="Dr. FixBoi®’s Drawing Studio">Dr. FixBoi<sup>®</sup>’s</h1>
-          <p class="sub">Drawing studio <span class="app-version" id="appVersion">V2.9.4</span></p>
+          <p class="sub">Drawing studio <span class="app-version" id="appVersion">V2.9.5</span></p>
         </div>
       </div>
     </header>
@@ -730,24 +730,54 @@
       </form>
     </dialog>
     <dialog id="desktopDownloads" aria-labelledby="desktopDownloadsTitle">
-      <div class="downloads-heading">
+      <header class="downloads-heading">
         <h2 id="desktopDownloadsTitle">Downloads</h2>
-        <button type="button" id="closeDesktopDownloads">Close</button>
+        <button type="button" id="closeDesktopDownloads" autofocus>Close</button>
+      </header>
+      <div class="downloads-body">
+        <section aria-labelledby="desktopDownloadAppsTitle">
+          <div class="downloads-section-heading">
+            <h3 id="desktopDownloadAppsTitle">Desktop apps</h3>
+            <p id="desktopDownloadStatus" role="status"></p>
+          </div>
+          <div id="desktopDownloadPrimary" hidden></div>
+          <ul id="desktopDownloadFiles" class="download-list"></ul>
+        </section>
+        <section aria-labelledby="desktopDownloadToolsTitle">
+          <h3 id="desktopDownloadToolsTitle">Add-ons</h3>
+          <ul class="download-list download-addons">
+            <li class="download-addon">
+              <div id="desktopDownloadRhino">
+                <div class="download-item"><span>Rhino Live Link plugin</span><small>Checking availability…</small></div>
+              </div>
+              <details class="download-steps">
+                <summary>Install Rhino Live Link</summary>
+                <ol>
+                  <li>In Rhino 8.21 or newer, run <code>PlugInManager</code>, choose <strong>Install</strong>, and select the downloaded <code>.rhp</code> file. If Rhino for Windows uses .NET Framework, switch to .NET Core and restart Rhino.</li>
+                  <li>Run <code>DrawingStudioLiveLink</code> in Rhino and choose a new local <code>.3dm</code> file for the snapshot.</li>
+                  <li>In Drawing Studio, choose <strong>File → Link Rhino file…</strong> and pick the snapshot. Enable <strong>Update linked Rhino model automatically</strong> in the File menu to refresh as you edit.</li>
+                </ol>
+              </details>
+            </li>
+            <li class="download-addon">
+              <a class="download-item" href="tools/Poly-Nation-SVG-to-Layers.jsx" download>
+                <span>Illustrator layer script</span><small>.jsx</small><span class="download-arrow" aria-hidden="true">↓</span>
+              </a>
+              <details class="download-steps">
+                <summary>Use the Illustrator layer script</summary>
+                <ol>
+                  <li>Export your drawing as SVG in Drawing Studio.</li>
+                  <li>In Illustrator, choose <strong>File → Scripts → Other Script…</strong> and select the downloaded <code>.jsx</code> file.</li>
+                  <li>When prompted, select the exported SVG and choose where to save the layered <code>.ai</code> file.</li>
+                </ol>
+              </details>
+            </li>
+          </ul>
+        </section>
+        <footer class="downloads-footer">
+          <a href="https://github.com/heyvian/dr-fixboi-drawing-studio/releases" target="_blank" rel="noopener">View GitHub releases</a>
+        </footer>
       </div>
-      <p id="desktopDownloadStatus" role="status"></p>
-      <div id="desktopDownloadPrimary" hidden></div>
-      <section aria-labelledby="desktopDownloadAppsTitle">
-        <h3 id="desktopDownloadAppsTitle">Desktop apps</h3>
-        <ul id="desktopDownloadFiles" class="download-list"></ul>
-      </section>
-      <section aria-labelledby="desktopDownloadToolsTitle">
-        <h3 id="desktopDownloadToolsTitle">Add-ons</h3>
-        <ul class="download-list">
-          <li id="desktopDownloadRhino"><span>Rhino Live Link plugin</span><small>Checking availability…</small></li>
-          <li><a href="tools/Poly-Nation-SVG-to-Layers.jsx" download><span>Illustrator layer script</span><small>.jsx</small></a></li>
-        </ul>
-      </section>
-      <a href="https://github.com/heyvian/dr-fixboi-drawing-studio/releases" target="_blank" rel="noopener">View GitHub releases</a>
     </dialog>
 
     <!-- Classic scripts, in dependency order. They share globals so the app runs from file://. -->
