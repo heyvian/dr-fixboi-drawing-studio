@@ -223,6 +223,9 @@ const { version } = require('../package.json');
   await page.waitForFunction(() => document.querySelectorAll('#drawingSheet path').length > 3, null, { timeout: 30000 });
   assert.strictEqual(await activeProjection(), 'nav', 'drawing uses the 3D view');
   assert(await page.locator('#groundDrawing').isDisabled(), 'plan views have no vertical ground datum');
+  const capturedFrame = await page.evaluate(() => openDrawingWorkspace.projectState().working.base);
+  assert(capturedFrame.captureFraming);
+  assert.deepEqual(capturedFrame.target, focusAfter, 'the picked orbit centre becomes the captured sheet centre');
   await shot('draw-from-nav');
 
   // Changing scale keeps the framing: the sheet centre must not jump back to the model centre.
@@ -314,6 +317,26 @@ const { version } = require('../package.json');
   await page.locator('#openSheetExport:enabled').waitFor();
   assert.notStrictEqual(await page.locator('#drawingLinework').getAttribute('d'), axo);
   assert.deepStrictEqual(await page.evaluate(() => viewer.snapshot()), capturedCamera);
+
+  await page.click('#orbitDrawingView');
+  await page.locator('#orbitDrawingView:enabled').waitFor();
+  const orbitCanvas = page.locator('#drawingOrbitCanvas');
+  const orbitBox = await orbitCanvas.boundingBox();
+  await page.mouse.move(orbitBox.x + orbitBox.width / 2, orbitBox.y + orbitBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(orbitBox.x + orbitBox.width / 2 + 40, orbitBox.y + orbitBox.height / 2 + 20, { steps: 5 });
+  await page.mouse.up();
+  await orbitCanvas.press('+');
+  await page.click('#orbitDrawingView');
+  await page.locator('#openSheetExport:enabled').waitFor();
+  assert.strictEqual(await activeProjection(), 'nav');
+  const sheetCamera = await page.evaluate(() => openDrawingWorkspace.projectState().working.base);
+  assert.notEqual(sheetCamera.el, 0.57, 'orbit changes the sheet-specific camera');
+  assert.deepStrictEqual(await page.evaluate(() => viewer.snapshot()), capturedCamera, 'orbiting a sheet leaves the model-space camera intact');
+  await page.click('#modeNav');
+  await page.click('#navToDrawing');
+  await page.locator('#openSheetExport:enabled').waitFor();
+  await page.locator('[data-sheet-view="axo"]').click();
 
   const projection = (name) => page.locator(`[data-sheet-view="${name}"]`).click();
   const direction = (point) => page.locator(`#drawingCompass [data-compass-point="${point}"]`);
@@ -484,10 +507,34 @@ const { version } = require('../package.json');
   assert.strictEqual(await page.locator('#savedViews button').count(), 0, 'saved views are isolated by model');
   await shot('obj');
 
+  await projection('plan');
   await page.click('#clipMenuToggle');
   await page.selectOption('#drawingVolumeKind', 'spheroid');
   await page.click('#addDrawingVolume');
+  await page.selectOption('#drawingCutTreatment', 'crosshatch');
+  await page.locator('#drawingSheet [data-layer="Cut hatch"] path').waitFor();
+  await page.selectOption('#drawingCutTreatment', 'solid');
+  async function dragClippingArrow(selector) {
+    const arrow = page.locator(selector);
+    await arrow.waitFor({ state: 'visible' });
+    const [start, end] = await arrow.evaluate((element) => {
+      const matrix = element.getScreenCTM();
+      return [-5, 30].map((x) => new DOMPoint(x, 0).matrixTransform(matrix).toJSON());
+    });
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(end.x, end.y, { steps: 7 });
+    await page.mouse.up();
+    await page.locator('#drawingLoading').waitFor({ state: 'hidden' });
+  }
   const widthField = page.locator('#drawingVolumeSize').getByRole('spinbutton', { name: 'Width' });
+  const centerFields = page.locator('#drawingVolumeCenter input');
+  const centerBefore = await centerFields.evaluateAll((inputs) => inputs.map((input) => input.valueAsNumber));
+  await dragClippingArrow('[data-volume-handle="x"]');
+  const centerAfter = await centerFields.evaluateAll((inputs) => inputs.map((input) => input.valueAsNumber));
+  assert(centerAfter[0] > centerBefore[0], 'the X arrow moves the volume along positive X');
+  assert.deepEqual(centerAfter.slice(1), centerBefore.slice(1), 'the arrow leaves the other coordinates intact');
+  assert.equal(await page.locator('[data-volume-handle="z"]').isVisible(), false, 'the Z arrow is end-on in plan');
   await widthField.fill('14');
   await widthField.press('Tab');
   const xField = page.locator('#drawingVolumeCenter').getByRole('spinbutton', { name: 'X', exact: true });
@@ -516,6 +563,11 @@ const { version } = require('../package.json');
   assert.equal(await restored.locator('#drawingVolumeSelection option').count(), 2);
   await restored.close();
   await page.getByRole('button', { name: 'Remove selected clipping object' }).click();
+  await page.click('#addDrawingPlane');
+  await page.selectOption('#drawingPlaneAxis', 'vertical');
+  await dragClippingArrow('[data-plane-guide].selected .clipping-guide-arrow');
+  assert(Number(await page.inputValue('#drawingPlaneOffset')) > 0, 'the plane arrow moves along its normal');
+  await page.getByRole('button', { name: 'Remove plane 1' }).click();
 
   await choose('#drawingPaper', 'custom');
   await page.fill('#customPaperName', 'Desk proof');

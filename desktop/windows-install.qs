@@ -7,5 +7,6 @@ Component.prototype.createOperations = function() {
             "@TargetDir@/Drawing Studio/Drawing Studio.exe",
             "@StartMenuDir@/Drawing Studio.lnk",
             "workingDirectory=@TargetDir@/Drawing Studio");
+        component.addOperation("FakeStopProcessForUpdate", "Drawing Studio.exe");
     }
 };

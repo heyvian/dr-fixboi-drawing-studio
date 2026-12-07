@@ -1,0 +1,26 @@
+name: Record private Drawing Studio feedback estimates
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: read
+
+jobs:
+  estimate:
+    if: vars.STUDIO_TRIAGE_PROJECT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Update the repository owner's private project
+        env:
+          STUDIO_TRIAGE_PROJECT_ID: ${{ vars.STUDIO_TRIAGE_PROJECT_ID }}
+          STUDIO_TRIAGE_PROJECT_TOKEN: ${{ secrets.STUDIO_TRIAGE_PROJECT_TOKEN }}
+        run: node .github/scripts/feedback-estimate.cjs

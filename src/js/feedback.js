@@ -73,7 +73,6 @@ const drawingStudioFeedback = (() => {
   function sync() {
     const bug = kind() === 'bug';
     $('feedbackBugFields').hidden = $('feedbackDiagnostics').hidden = !bug;
-    $('feedbackEstimate').textContent = feedbackPolicy.scopes[scope()];
     device.hidden = !challenge;
     fallback.hidden = Boolean(endpoint);
     signIn.hidden = !endpoint || Boolean(challenge) || connected();
@@ -109,7 +108,7 @@ const drawingStudioFeedback = (() => {
     if (report.steps) sections.push('## Steps to reproduce\n\n' + quote(report.steps));
     if (report.expected) sections.push('## Expected result\n\n' + quote(report.expected));
     if (report.diagnostics) sections.push('## Diagnostics\n\n' + diagnosticsRows(report.diagnostics).map(([label, value]) => '- ' + label + ': ' + value).join('\n'));
-    sections.push('## Rough Codex estimate\n\n' + feedbackPolicy.scopes[report.scope]);
+    sections.push('## Estimated scope\n\n' + feedbackPolicy.scopes[report.scope]);
     const link = new URL(issueForm);
     link.search = new URLSearchParams({ title: report.title, body: sections.join('\n\n'), labels: feedbackPolicy.kinds[report.kind] });
     fallback.href = link.href;

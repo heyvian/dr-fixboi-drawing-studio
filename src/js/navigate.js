@@ -2,9 +2,8 @@
 // purpose, so the view you frame here is projected exactly like the drawing sheet. The viewer never
 // touches the drawing settings; the app copies a snapshot() across when you switch to Drawing.
 
-const viewer = (() => {
-  const canvas = $('navCanvas'),
-    TOP = Math.PI / 2 - 1e-4, // highest orbit elevation (looking straight down)
+function createModelViewer(canvas, { meshEdges = true } = {}) {
+  const TOP = Math.PI / 2 - 1e-4, // highest orbit elevation (looking straight down)
     HOME = { az: Math.PI / 2 + (5 * Math.PI) / 4, el: 0.57 }, // the drawing's default south-west axo
     PRESETS = {
       iso: HOME,
@@ -20,6 +19,7 @@ const viewer = (() => {
   const camera = { az: HOME.az, el: HOME.el, target: [0, 0, 0], halfHeight: 10 };
   let center = [0, 0, 0],
     focus = [0, 0, 0], // the orbit centre: orbiting keeps this point still on screen and presets centre on it
+    focusPicked = false,
     picking = false, // true while the next click sets the focus
     onPick = null,
     marker = null,
@@ -122,7 +122,7 @@ const viewer = (() => {
         return end > start ? [data.subarray(start, end)] : [];
       });
     });
-    edges = buildEdges(edgeMeshes, radius * 1e-6);
+    edges = meshEdges ? buildEdges(edgeMeshes, radius * 1e-6) : [];
     edgeKey = '';
     if (resetView) {
       focus = [...center];
@@ -240,6 +240,7 @@ const viewer = (() => {
     camera.target = center.map((v, i) => v + right[i] * shiftX + up[i] * shiftY);
     camera.halfHeight = Math.max((maxY - minY) / 2, (maxX - minX) / 2 / aspect(), 0.01) * 1.08;
     focus = [...center]; // extents also puts the orbit centre back in the middle of the model
+    focusPicked = false;
     draw();
   }
 
@@ -346,6 +347,7 @@ const viewer = (() => {
   // Make the point under a window position the orbit centre.
   function setFocusAt(nx, ny) {
     focus = pointAt(nx, ny);
+    focusPicked = true;
     picking = false;
     canvas.style.cursor = '';
     onPick?.();
@@ -548,13 +550,15 @@ const viewer = (() => {
     },
     pointAt,
     setFocusAt,
-    projectState: () => ({ camera: { ...camera, halfWidth: camera.halfHeight * aspect() }, focus,
+    projectState: () => ({ camera: { ...camera, halfWidth: camera.halfHeight * aspect() }, focus, focusPicked,
       lastAxo, lastPlan, lastElevation, activeAxo, lines: lineOptions }),
     restoreProject(state) {
       if (!validSavedCamera(state?.camera)) return;
       const { target, halfHeight, az, el } = state.camera;
       Object.assign(camera, { target: [...target], halfHeight, az, el: clamp(el, -TOP, TOP) });
       if (validSavedPoint(state.focus)) focus = [...state.focus];
+      focusPicked = typeof state.focusPicked === 'boolean' ? state.focusPicked :
+        validSavedPoint(state.focus) && Math.hypot(...sub(focus, center)) > 1e-7;
       if (Number.isInteger(state.lastAxo) && COMPASS_POINTS[state.lastAxo]) lastAxo = state.lastAxo;
       if (Number.isFinite(state.lastPlan)) lastPlan = mod(state.lastPlan, 360);
       if (Number.isFinite(state.lastElevation)) lastElevation = mod(state.lastElevation, 360);
@@ -572,7 +576,10 @@ const viewer = (() => {
       el: camera.el,
       target: [...camera.target],
       halfWidth: camera.halfHeight * aspect(),
-      halfHeight: camera.halfHeight
+      halfHeight: camera.halfHeight,
+      orbitCenter: focusPicked ? [...focus] : null
     })
   };
-})();
+}
+
+const viewer = createModelViewer($('navCanvas'));

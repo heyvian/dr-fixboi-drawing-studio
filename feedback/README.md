@@ -1,6 +1,6 @@
 # Drawing Studio feedback
 
-The shared **Send feedback** form works in the web workspace and in the Windows and macOS apps. It sends a public GitHub issue with the description, up to four screenshots and a rough token range based on the selected scope. Bug reports show the diagnostics they include before submission. These are the app version, platform, runtime, workspace, model format, viewport, and recent failed operation names.
+The shared **Send feedback** form works in the web workspace and in the Windows and macOS apps. It sends a public GitHub issue with the description, up to four screenshots, and the selected scope. Bug reports show the diagnostics they include before submission. These are the app version, platform, runtime, workspace, model format, viewport, and recent failed operation names.
 
 ## Connect the GitHub repository
 
@@ -13,6 +13,10 @@ The shared **Send feedback** form works in the web workspace and in the Windows 
 ## Approve work in GitHub
 
 Create the `approve-work` label in **Issues → Labels** and add an `OPENAI_API_KEY` Actions secret. In **Settings → Actions → General → Workflow permissions**, allow GitHub Actions to create pull requests. Apply `approve-work` to an open bug or enhancement issue to authorize a Codex run. The workflow checks that the repository owner applied the label, takes a snapshot of the issue, runs Codex and the tests, and opens a draft pull request for review. Remove the label before publication to cancel the proposal. GitHub keeps the run and draft changes linked to the issue. [Workflow source](../.github/workflows/codex-feedback.yml) · [GitHub Actions permissions](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#preventing-github-actions-from-creating-or-approving-pull-requests)
+
+## Private token estimates
+
+The feedback form and public issue show the reported scope. A private GitHub Project owned by the repository owner can show the associated estimate alongside the issue. Set the repository variable `STUDIO_TRIAGE_PROJECT_ID` to the Project v2 node ID and set the Actions secret `STUDIO_TRIAGE_PROJECT_TOKEN` to a token with write access to that private project. The workflow creates the **Codex estimate** text field if required and adds incoming feedback to the project. Keep the project private and grant access only to intended readers.
 
 ## Test with simulated GitHub responses
 

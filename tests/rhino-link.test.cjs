@@ -39,7 +39,7 @@ async function dragLine(page, guide, dx, dy) {
 async function editClippingPlanes(page) {
   if (await page.locator('#modeDraw').isVisible()) await page.click('#modeDraw');
   await page.click('[data-sheet-view="plan"]');
-  await page.click('#clipMenuToggle');
+  await page.locator('#clipMenuToggle').press('Enter');
   await page.click('#addDrawingPlane');
   await page.selectOption('#drawingPlaneAxis', 'vertical');
   await page.fill('#drawingPlaneAngle', '0');
@@ -57,7 +57,6 @@ async function editClippingPlanes(page) {
   await page.locator('#addDrawingPlane').press('Enter');
   assert.equal(await page.inputValue('#drawingPlaneAxis'), 'horizontal', 'Plan view adds a horizontal cut');
   await page.locator('#drawingLoading').waitFor({ state: 'hidden' });
-  await page.click('#clipMenuToggle');
   const planes = page.locator('#drawingPlanes .drawing-plane-row');
   assert.equal(await planes.count(), 2, 'The Cut tab contains both clipping planes');
   const firstPlane = planes.first().locator('button').first();
@@ -107,7 +106,7 @@ async function verify(filePath) {
     await showStatus(page, 'Model updated from Watched.3dm');
     assert.match(await page.locator('#importStatus').textContent(), /2\.5 m tall/);
     assert.equal(await page.inputValue('#drawingPaper'), 'a3');
-    await page.click('#clipMenuToggle');
+    await page.locator('#clipMenuToggle').press('Enter');
     const horizontal = page.getByRole('slider', { name: 'Move horizontal clipping plane 2', exact: true });
     await horizontal.waitFor();
     assert.equal(await horizontal.getAttribute('aria-valuenow'), offset, 'Clipping offsets survive a linked model revision');

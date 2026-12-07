@@ -206,8 +206,7 @@ function issueBody(report, user, origin) {
       '- Recent failed operations: ' + (errors.join(', ') || 'None recorded')
     ].join('\n'));
   }
-  sections.push('## Rough Codex estimate\n\n**' + policy.scopes[report.scope] +
-    '** based on the selected scope. Actual token use varies.');
+  sections.push('## Estimated scope\n\n' + policy.scopes[report.scope]);
   if (report.screenshots.length) sections.push('## Screenshots\n\n' + report.screenshots.map((_, index) =>
     '![Screenshot ' + (index + 1) + '](' + origin + '/feedback/screenshots/' + user.id + '/' + report.id + '/' + (index + 1) + ')').join('\n\n'));
   return sections.join('\n\n');

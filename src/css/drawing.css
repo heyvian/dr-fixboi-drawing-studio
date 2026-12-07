@@ -104,6 +104,11 @@
 .drawing-sheet[data-dragging=true] { cursor: grabbing; }
 .drawing-sheet[data-placing=true] { cursor: crosshair; }
 .drawing-sheet:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.sheet-orbit-viewport { position: absolute; z-index: 2; outline: 2px solid #53326f; }
+.sheet-orbit-viewport canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+.sheet-orbit-viewport canvas:active { cursor: grabbing; }
+#orbitDrawingView[aria-pressed='true'] { background: #53326f; color: white; }
+@media print { .sheet-orbit-viewport { display: none !important; } }
 @media (max-width: 899px) {
   .drawing-workspace { min-height: 75vh; }
   .drawing-paper { min-height: 450px; }
@@ -176,8 +181,18 @@ section.clipping-objects { padding-bottom: 12px; border-bottom: 1px solid var(--
 .clipping-coordinates label { display: grid; gap: 3px; font-size: 11px; }
 .clipping-coordinates input { width: 100%; min-width: 0; box-sizing: border-box; }
 .clipping-coordinates legend { padding-inline: 3px; font-size: 12px; font-weight: 700; }
-#drawingVolumeGuides path { stroke: #53326f; stroke-width: 1.5; stroke-dasharray: 5 3; fill: none; pointer-events: none; }
+#drawingVolumeGuides .clipping-volume-wire { stroke: #53326f; stroke-width: 1.5; stroke-dasharray: 5 3; fill: none; pointer-events: none; }
 #drawingVolumeGuides circle { stroke: #53326f; stroke-width: 1.5; fill: #e6fb57; touch-action: none; }
 #drawingVolumeGuides [data-volume-handle='move'] { cursor: move; }
 #drawingVolumeGuides [data-volume-handle='scale'] { cursor: nwse-resize; }
 #drawingVolumeGuides circle:focus { stroke-width: 3; }
+.clipping-guide-arrow { --guide-arrow: #53326f; cursor: move; outline: none; }
+.clipping-guide-arrow[data-volume-handle='x'] { --guide-arrow: #af2c3b; }
+.clipping-guide-arrow[data-volume-handle='y'] { --guide-arrow: #207445; }
+.clipping-guide-arrow[data-volume-handle='z'] { --guide-arrow: #2457ac; }
+.clipping-guide-arrow polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.clipping-arrow-halo { stroke: white; stroke-width: 5; }
+.clipping-arrow-shape { stroke: var(--guide-arrow); stroke-width: 2.5; }
+.clipping-arrow-hit { fill: transparent; }
+.clipping-guide-arrow:is(:hover, :focus) .clipping-arrow-halo,
+[data-plane-guide]:focus .clipping-arrow-halo { stroke: #e6fb57; stroke-width: 7; }

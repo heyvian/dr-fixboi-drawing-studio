@@ -1,8 +1,11 @@
 """Upgrade an installed test build using a local Qt Installer Framework repository."""
 import argparse
 import json
+import os
 import subprocess
 import sys
+import tempfile
+import time
 from pathlib import Path
 
 from install_test import installed_app
@@ -11,7 +14,47 @@ from updater import available_version
 DESKTOP = Path(__file__).resolve().parent
 
 
+def verify_updater_waits_for_exit():
+    with tempfile.TemporaryDirectory(prefix="Drawing Studio update ") as directory:
+        folder = Path(directory)
+        marker = folder / "launcher result.txt"
+        if sys.platform == "win32":
+            tool = folder / "Test Maintenance.cmd"
+            tool.write_text(
+                '@powershell.exe -NoProfile -NonInteractive -Command '
+                '"$app = Get-Process -Id $env:STUDIO_LAUNCH_TEST_PID -ErrorAction SilentlyContinue; '
+                "if ($app) { Set-Content -LiteralPath $env:STUDIO_LAUNCH_TEST_RESULT 'early' } "
+                "else { Set-Content -LiteralPath $env:STUDIO_LAUNCH_TEST_RESULT '%1' }\"\n",
+                encoding="utf-8",
+            )
+        else:
+            tool = folder / "Test Maintenance"
+            tool.write_text(
+                '#!/bin/sh\nif kill -0 "$STUDIO_LAUNCH_TEST_PID" 2>/dev/null; then set -- early; fi\n'
+                'printf "%s\\n" "$1" > "$STUDIO_LAUNCH_TEST_RESULT"\n',
+                encoding="utf-8",
+            )
+            tool.chmod(0o700)
+        subprocess.run([sys.executable, "-c", "\n".join([
+            "import os, sys, time",
+            "from pathlib import Path",
+            "from PySide6.QtCore import QCoreApplication",
+            "from updater import start_updater_after_exit",
+            "app = QCoreApplication([])",
+            "os.environ['STUDIO_LAUNCH_TEST_PID'] = str(os.getpid())",
+            "if not start_updater_after_exit(Path(sys.argv[1])): sys.exit(1)",
+            "time.sleep(1)",
+        ]), str(tool)], cwd=DESKTOP, env={**os.environ, "STUDIO_LAUNCH_TEST_RESULT": str(marker)},
+            check=True, timeout=15)
+        deadline = time.monotonic() + 15
+        while not marker.exists() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        if not marker.exists() or marker.read_text(encoding="utf-8").strip() != "--updater":
+            raise RuntimeError("The maintenance tool did not start with --updater after Drawing Studio exited.")
+
+
 def run(root, repository, project):
+    verify_updater_waits_for_exit()
     command = "DrawingStudioMaintenance"
     updater = (
         root / f"{command}.app" / "Contents" / "MacOS" / command

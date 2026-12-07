@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const renderer = ['util.js', 'contrast.js', 'drawing-raster.js', 'drawing-core.js', 'drawing-volumes.js', 'drawing-render.js']
+const renderer = ['util.js', 'project-file.js', 'contrast.js', 'drawing-raster.js', 'drawing-core.js', 'drawing-volumes.js', 'drawing-render.js']
   .map((file) => fs.readFileSync(path.join(__dirname, '..', 'src', 'js', file), 'utf8'))
   .join('\n');
 const { drawingPens, drawingDepthBand, renderDrawing, sectionHatch, paperContrast, accessibleInk } = vm.runInNewContext(
@@ -92,6 +92,33 @@ const points = [
 const faces = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]
   .flatMap(([a, b, c, d]) => [[a, b, c], [a, c, d]])
   .map((vertices) => ({ vertices, body: 1, cutGroup: 0, glazing: false }));
+const closedBlock = { points, faces, edges: [], lines: [] };
+const solidCuts = (geometry, planes, cutTreatment = 'crosshatch') => renderDrawing(
+  geometry, { az: Math.PI / 4, el: Math.PI / 6 }, planes, { width: 11, height: 8.5 }, 50, false,
+  { x: 0, y: 0, ground: false, center: true }, 'linework', drawingPens({ widths: [0.5] }),
+  null, null, { cutTreatment, hatchSpacing: 2 }
+);
+const interiorVolumes = prepareClippingVolumes([{ ...box, center: [0, 1.5, 0] }]);
+const innerBlock = clipDrawingVolumes(closedBlock, interiorVolumes, 'inside', true);
+assert.equal(innerBlock.cutSurfaces.length, 12, 'an inclusion box entirely inside a solid has six cut faces');
+const volumeHatch = solidCuts(innerBlock, []);
+assert(volumeHatch.cutFills.length > 0 && volumeHatch.cutHatch.length > 0, 'a box volume produces a vector hatch');
+const closedCavity = clipDrawingVolumes(closedBlock, interiorVolumes, 'outside', true);
+assert.equal(solidCuts(closedCavity, []).cutFills.length, 0, 'the solid conceals an enclosed subtraction cavity');
+const oblique = solidCuts(closedBlock, [{ normal: [1, 0, 0], offset: 0 }]);
+assert(oblique.cutFills.length > 0 && oblique.cutHatch.length > 0, 'an oblique plane has a visible hatched cut face');
+assert.equal(solidCuts(innerBlock, [], 'none').cutFills.length, 0, 'none switches off fills on clipping volumes');
+assert.equal(clipDrawingVolumes(clippingSheet, interiorVolumes, 'inside', true).cutSurfaces.length, 0,
+  'an open surface has no solid cut fill');
+const capture = { az: Math.PI / 2, el: 0, target: [1, 1, 0], halfWidth: 2, halfHeight: 0.75, captureFraming: true };
+const withOutlier = { ...closedBlock, points: [...points, [1000, 0, 0], [1010, 0, 0]],
+  lines: [{ a: points.length, b: points.length + 1, component: 'Outlier' }] };
+const capturedSheet = (fit) => renderDrawing(withOutlier, capture, [], { width: 11, height: 8.5 }, 'auto', false,
+  { x: 0, y: 0, ground: false, center: fit, fit }, 'linework', drawingPens({ widths: [0.5] }), null, capture);
+const framed = capturedSheet(false);
+assert(framed.denominator < 30 && capturedSheet(true).denominator > 3000, 'capture uses viewport zoom and Fit includes the whole model');
+assert(Math.abs(framed.crop.width / framed.crop.height - 2 / 0.75) < 1e-7, 'the paper retains the captured viewport aspect');
+assert.equal(framed.midY, -1, 'the chosen target sits at the centre of the sheet');
 function drawSection(lens, horizontal = false, cutTreatment = 'solid', denominator = 50, origin = {}, pan = [0, 0]) {
   return renderDrawing(
     { points, faces, lines: [{ a: 8, b: 9, component: 'Curve' }], edges: [] },
