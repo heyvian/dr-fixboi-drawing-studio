@@ -162,8 +162,51 @@
   border-color: #45334f;
 }
 .sheet-toolbar .sheet-placement { align-items: center; }
-.sheet-placement label { display: flex; align-items: center; gap: 6px; }
-.sheet-placement #drawingScale { width: 88px; min-height: 32px; }
+.drawing-scale { display: flex; align-items: center; gap: 6px; }
+#drawingScale { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 110px; min-height: 32px; }
+#drawingScale::after {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+#drawingScaleChoices {
+  position: fixed;
+  box-sizing: border-box;
+  inset: auto;
+  margin: 0;
+  padding: 4px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--control-border);
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 3px 4px 0 #412c4d35;
+}
+#drawingScaleChoices button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 27px;
+  padding: 4px 8px;
+  text-align: start;
+  border-color: transparent;
+  background: transparent;
+}
+#drawingScaleChoices button[aria-checked='true'] { background: #e6d9ed; color: #2b1636; font-weight: 700; }
+#drawingScaleChoices button[aria-checked='true']::after {
+  content: '';
+  width: 5px;
+  height: 9px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+#drawingScaleChoices button:is(:hover, :focus-visible) { border-color: currentColor; outline: 0; }
 .drawing-stage .sheet-placement .toolbar-group { align-items: center; padding: 0; border: 0; }
 .drawing-workspace .nav-canvas-frame, .drawing-workspace .drawing-paper { margin: 9px; }
 .drawing-workspace .drawing-paper { --preview-inset: 8px; overflow: clip; }

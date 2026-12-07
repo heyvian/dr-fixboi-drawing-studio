@@ -198,12 +198,12 @@
               <button type="button" data-sheet-view="nav" aria-pressed="false" disabled>Captured</button>
             </div>
             <div class="toolbar-group sheet-placement">
-              <label class="desktop-edit"
-                >Scale
-                <select id="drawingScale">
-                  <option value="auto">Auto fit</option>
-                </select>
-              </label>
+              <div class="drawing-scale desktop-edit">
+                <span id="drawingScaleLabel">Scale</span>
+                <button type="button" id="drawingScale" aria-labelledby="drawingScaleLabel drawingScale"
+                  aria-haspopup="menu" popovertarget="drawingScaleChoices">Auto fit</button>
+                <div id="drawingScaleChoices" popover role="menu" aria-labelledby="drawingScaleLabel"></div>
+              </div>
               <div class="toolbar-group" role="group" aria-label="Sheet placement">
                 <button type="button" id="fitDrawing" title="Center the drawing and fit its scale to the sheet">
                   Fit
