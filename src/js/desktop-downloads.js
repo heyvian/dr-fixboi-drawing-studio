@@ -133,4 +133,23 @@
   $('closeDesktopDownloads').onclick = () => dialog.close();
   launcher.onclick = open;
   launcher.hidden = location.protocol === 'studio:';
+  if (!launcher.hidden) {
+    $('desktopDownloadToolsTitle').parentElement.insertAdjacentHTML('beforeend', `
+      <details class="illustrator-steps">
+        <summary>Install Rhino Live Link</summary>
+        <ol>
+          <li>In Rhino 8.21 or newer, run <code>PlugInManager</code>, choose <strong>Install</strong>, and select the downloaded <code>.rhp</code> file. If Rhino for Windows uses .NET Framework, switch to .NET Core and restart Rhino.</li>
+          <li>Run <code>DrawingStudioLiveLink</code> in Rhino and choose a new local <code>.3dm</code> file for the snapshot.</li>
+          <li>In Drawing Studio, choose <strong>File → Link Rhino file…</strong> and pick the snapshot. To refresh as you edit in Rhino, enable <strong>Update linked Rhino model automatically</strong> in the File menu.</li>
+        </ol>
+      </details>
+      <details class="illustrator-steps">
+        <summary>Use the Illustrator layer script</summary>
+        <ol>
+          <li>Export your drawing as an SVG in Drawing Studio.</li>
+          <li>In Illustrator, choose <strong>File → Scripts → Other Script…</strong> and select the downloaded <code>.jsx</code> file.</li>
+          <li>When prompted, select the exported SVG and choose where to save the layered <code>.ai</code> file.</li>
+        </ol>
+      </details>`);
+  }
 })();
