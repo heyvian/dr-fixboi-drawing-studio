@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const renderer = ['util.js', 'contrast.js', 'drawing-raster.js', 'drawing-core.js', 'drawing-volumes.js', 'drawing-render.js']
+const renderer = ['util.js', 'project-file.js', 'contrast.js', 'drawing-raster.js', 'drawing-core.js', 'drawing-volumes.js', 'drawing-render.js']
   .map((file) => fs.readFileSync(path.join(__dirname, '..', 'src', 'js', file), 'utf8'))
   .join('\n');
 const { drawingPens, drawingDepthBand, renderDrawing, sectionHatch, paperContrast, accessibleInk } = vm.runInNewContext(
@@ -110,6 +110,15 @@ assert(oblique.cutFills.length > 0 && oblique.cutHatch.length > 0, 'an oblique p
 assert.equal(solidCuts(innerBlock, [], 'none').cutFills.length, 0, 'none switches off fills on clipping volumes');
 assert.equal(clipDrawingVolumes(clippingSheet, interiorVolumes, 'inside', true).cutSurfaces.length, 0,
   'an open surface has no solid cut fill');
+const capture = { az: Math.PI / 2, el: 0, target: [1, 1, 0], halfWidth: 2, halfHeight: 0.75, captureFraming: true };
+const withOutlier = { ...closedBlock, points: [...points, [1000, 0, 0], [1010, 0, 0]],
+  lines: [{ a: points.length, b: points.length + 1, component: 'Outlier' }] };
+const capturedSheet = (fit) => renderDrawing(withOutlier, capture, [], { width: 11, height: 8.5 }, 'auto', false,
+  { x: 0, y: 0, ground: false, center: fit, fit }, 'linework', drawingPens({ widths: [0.5] }), null, capture);
+const framed = capturedSheet(false);
+assert(framed.denominator < 30 && capturedSheet(true).denominator > 3000, 'capture uses viewport zoom and Fit includes the whole model');
+assert(Math.abs(framed.crop.width / framed.crop.height - 2 / 0.75) < 1e-7, 'the paper retains the captured viewport aspect');
+assert.equal(framed.midY, -1, 'the chosen target sits at the centre of the sheet');
 function drawSection(lens, horizontal = false, cutTreatment = 'solid', denominator = 50, origin = {}, pan = [0, 0]) {
   return renderDrawing(
     { points, faces, lines: [{ a: 8, b: 9, component: 'Curve' }], edges: [] },

@@ -104,6 +104,11 @@
 .drawing-sheet[data-dragging=true] { cursor: grabbing; }
 .drawing-sheet[data-placing=true] { cursor: crosshair; }
 .drawing-sheet:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.sheet-orbit-viewport { position: absolute; z-index: 2; outline: 2px solid #53326f; }
+.sheet-orbit-viewport canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+.sheet-orbit-viewport canvas:active { cursor: grabbing; }
+#orbitDrawingView[aria-pressed='true'] { background: #53326f; color: white; }
+@media print { .sheet-orbit-viewport { display: none !important; } }
 @media (max-width: 899px) {
   .drawing-workspace { min-height: 75vh; }
   .drawing-paper { min-height: 450px; }

@@ -190,6 +190,45 @@ function sectionCapPolygons(loops, { x, y, z }) {
   return polygons;
 }
 
+function sheetOrbitMesh(geometry, planes, seeThrough, cutColor) {
+  const mesh = { solid: [], glass: [], lines: [], groups: [] };
+  const vertices = (points, normal, color, buffer) => {
+    for (const point of points) buffer.push(...point, ...normal, ...color, 1);
+  };
+  const faces = (polygon, normal, color) => {
+    for (let i = 1; i + 1 < polygon.length; i++)
+      vertices([polygon[0], polygon[i], polygon[i + 1]], normal, color, mesh.solid);
+  };
+  const clips = planes.map(({ normal, flip, offset }) => {
+    const sign = flip ? -1 : 1;
+    return { x: normal[0] * sign, y: normal[1] * sign, z: normal[2] * sign, level: offset * sign };
+  });
+  const contours = cutColor ? clips.map((plane) => ({ plane, groups: new Map() })) : [];
+  for (const face of geometry.faces) {
+    if (face.glazing && seeThrough) continue;
+    const triangle = face.vertices.map((index) => geometry.points[index]);
+    if (face.cutGroup != null) for (const { plane, groups } of contours)
+      collectSectionContour(triangle, plane, groups, face.cutGroup);
+    faces(trimDrawingFace(triangle, clips), face.normal, face.color);
+  }
+  if (cutColor) for (const face of geometry.cutSurfaces ?? []) {
+    if (face.glazing && seeThrough) continue;
+    const triangle = face.vertices.map((index) => geometry.points[index]);
+    for (const { plane, groups } of contours) collectSectionContour(triangle, plane, groups, face.cutGroup);
+    const normal = unit(cross(sub(triangle[1], triangle[0]), sub(triangle[2], triangle[0])));
+    faces(trimDrawingFace(triangle, clips), normal, cutColor);
+  }
+  for (const { plane, groups } of contours) {
+    for (const loops of sectionContours(groups, clips.filter((other) => other !== plane)))
+      for (const polygon of sectionCapPolygons(loops, plane)) faces(polygon, [plane.x, plane.y, plane.z], cutColor);
+  }
+  for (const { a, b } of geometry.lines) {
+    const line = clipDrawingLine(geometry.points[a], geometry.points[b], clips);
+    if (line) vertices(line, [0, 1, 0], [0, 0, 0], mesh.lines);
+  }
+  return mesh;
+}
+
 function sectionHatch(groups, spacing, [originX, originY], rising) {
   const cos = Math.SQRT1_2, sin = rising ? -cos : cos;
   const phase = mod(-sin * originX + cos * originY, spacing);
@@ -265,14 +304,18 @@ function renderDrawing(
   const { width, height, margin, drawingHeight, pixelsPerMillimetre } = viewport;
   const { basis, raw, clips: modelClips, ground, bounds, hasBounds } = drawingProjection(geometry, camera, planes);
   const { right, up, back } = basis;
+  const captured = !placement.fit && frame?.captureFraming === true;
   let midX = (bounds.left + bounds.right) / 2, midY = (bounds.top + bounds.bottom) / 2;
-  // Manual scales can stay centred on a captured camera target until the user centres the drawing.
-  if (frame && scaleChoice !== 'auto' && !placement.center) {
+  if (frame && !placement.center && (captured || scaleChoice !== 'auto' || validSavedPoint(frame.orbitCenter))) {
     midX = dot(frame.target, right);
     midY = -dot(frame.target, up);
   }
   const fittedDenominator = fittedDrawingScale(bounds, viewport);
-  const denominator = scaleChoice === 'auto' ? fittedDenominator : Number(scaleChoice),
+  const captureScale = captured && scaleChoice === 'auto';
+  const denominator = captureScale
+    ? Math.max(1, Math.ceil(1000 * pixelsPerMillimetre * Math.max(
+      2 * frame.halfWidth / (width - 2 * margin), 2 * frame.halfHeight / drawingHeight)))
+    : scaleChoice === 'auto' ? fittedDenominator : Number(scaleChoice),
     scale = (1000 * pixelsPerMillimetre) / denominator,
     originX = width / 2 - midX * scale + placement.x * pixelsPerMillimetre,
     centeredY = margin + drawingHeight / 2 - midY * scale,
@@ -357,11 +400,15 @@ function renderDrawing(
     seen = new Set(),
     tolerance = Math.max(0.035, 0.85 / scale);
   const coordinate = (p) => p[0].toFixed(1) + ' ' + p[1].toFixed(1);
+  const cropWidth = captureScale ? Math.min(width - 2 * margin, 2 * frame.halfWidth * scale) : width - 2 * margin;
+  const cropHeight = captureScale ? Math.min(drawingHeight, 2 * frame.halfHeight * scale) : drawingHeight;
+  const crop = { x: (width - cropWidth) / 2, y: margin + (drawingHeight - cropHeight) / 2,
+    width: cropWidth, height: cropHeight };
   const sheetEdges = [
-    { x: -1, y: 0, z: 0, level: -margin },
-    { x: 1, y: 0, z: 0, level: width - margin },
-    { x: 0, y: -1, z: 0, level: -margin },
-    { x: 0, y: 1, z: 0, level: margin + drawingHeight }
+    { x: -1, y: 0, z: 0, level: -crop.x },
+    { x: 1, y: 0, z: 0, level: crop.x + crop.width },
+    { x: 0, y: -1, z: 0, level: -crop.y },
+    { x: 0, y: 1, z: 0, level: crop.y + crop.height }
   ];
   const volumeCaps = treatment === 'none' ? [] : geometry.cutSurfaces ?? [];
   const firstCap = occlusion.faces.length;
@@ -581,6 +628,8 @@ function renderDrawing(
     denominator,
     margin,
     drawingHeight,
+    crop,
+    captured,
     cropped: hasBounds && (
       originX + bounds.left * scale < margin - 0.1 ||
       originX + bounds.right * scale > width - margin + 0.1 ||

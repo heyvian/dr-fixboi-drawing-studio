@@ -179,6 +179,8 @@
           <div class="stage-header">
             <div class="stage-title"><h2 id="drawingSheetTitle">Drawing sheet</h2><span id="sheetViewContext"></span></div>
             <div class="stage-actions">
+              <button type="button" id="orbitDrawingView" aria-pressed="false" class="desktop-edit" disabled>Orbit view</button>
+              <button type="button" id="cancelDrawingOrbit" hidden>Cancel</button>
               <button type="button" id="expandDrawing" aria-haspopup="dialog" disabled>Expand sheet</button>
               <button type="button" class="primary desktop-edit" id="openSheetExport" aria-haspopup="dialog" disabled>Export…</button>
             </div>
@@ -228,6 +230,9 @@
               aria-label="Orthographic line drawing of the loaded model"
               xmlns="http://www.w3.org/2000/svg"
             ></svg>
+            <div id="drawingOrbitViewport" class="sheet-orbit-viewport" hidden>
+              <canvas id="drawingOrbitCanvas" tabindex="0" aria-label="Orbit the drawing sheet's model"></canvas>
+            </div>
           </div>
           <p class="stage-status" id="drawingStatus" role="status">Open a Rhino file to begin.</p>
           <p class="mobile-view-note">For drawing and exporting, use a larger screen with a mouse and keyboard.</p>

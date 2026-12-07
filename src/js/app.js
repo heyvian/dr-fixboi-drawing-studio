@@ -27,6 +27,7 @@
   // Seed a new sheet from the camera. Later camera changes reach the sheet on explicit capture.
   function setMode(next, capture = false) {
     const snapshot = viewer.ok && next === 'draw' ? viewer.snapshot() : null;
+    if (next === 'nav') openDrawingWorkspace.cancelOrbit();
     mode = next;
     workspace.dataset.mode = next;
     $('navStage').hidden = next !== 'nav';

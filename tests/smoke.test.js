@@ -223,6 +223,9 @@ const { version } = require('../package.json');
   await page.waitForFunction(() => document.querySelectorAll('#drawingSheet path').length > 3, null, { timeout: 30000 });
   assert.strictEqual(await activeProjection(), 'nav', 'drawing uses the 3D view');
   assert(await page.locator('#groundDrawing').isDisabled(), 'plan views have no vertical ground datum');
+  const capturedFrame = await page.evaluate(() => openDrawingWorkspace.projectState().working.base);
+  assert(capturedFrame.captureFraming);
+  assert.deepEqual(capturedFrame.target, focusAfter, 'the picked orbit centre becomes the captured sheet centre');
   await shot('draw-from-nav');
 
   // Changing scale keeps the framing: the sheet centre must not jump back to the model centre.
@@ -314,6 +317,26 @@ const { version } = require('../package.json');
   await page.locator('#openSheetExport:enabled').waitFor();
   assert.notStrictEqual(await page.locator('#drawingLinework').getAttribute('d'), axo);
   assert.deepStrictEqual(await page.evaluate(() => viewer.snapshot()), capturedCamera);
+
+  await page.click('#orbitDrawingView');
+  await page.locator('#orbitDrawingView:enabled').waitFor();
+  const orbitCanvas = page.locator('#drawingOrbitCanvas');
+  const orbitBox = await orbitCanvas.boundingBox();
+  await page.mouse.move(orbitBox.x + orbitBox.width / 2, orbitBox.y + orbitBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(orbitBox.x + orbitBox.width / 2 + 40, orbitBox.y + orbitBox.height / 2 + 20, { steps: 5 });
+  await page.mouse.up();
+  await orbitCanvas.press('+');
+  await page.click('#orbitDrawingView');
+  await page.locator('#openSheetExport:enabled').waitFor();
+  assert.strictEqual(await activeProjection(), 'nav');
+  const sheetCamera = await page.evaluate(() => openDrawingWorkspace.projectState().working.base);
+  assert.notEqual(sheetCamera.el, 0.57, 'orbit changes the sheet-specific camera');
+  assert.deepStrictEqual(await page.evaluate(() => viewer.snapshot()), capturedCamera, 'orbiting a sheet leaves the model-space camera intact');
+  await page.click('#modeNav');
+  await page.click('#navToDrawing');
+  await page.locator('#openSheetExport:enabled').waitFor();
+  await page.locator('[data-sheet-view="axo"]').click();
 
   const projection = (name) => page.locator(`[data-sheet-view="${name}"]`).click();
   const direction = (point) => page.locator(`#drawingCompass [data-compass-point="${point}"]`);

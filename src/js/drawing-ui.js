@@ -85,6 +85,9 @@ const openDrawingWorkspace = (() => {
   const planeGuides = svgElement('g', { id: 'drawingPlaneGuides', display: 'none' });
   const volumeGuides = svgElement('g', { id: 'drawingVolumeGuides', display: 'none' });
   const cutsPanel = $('clipMenu'), planeGuideHelp = $('drawingPlaneGuideHelp');
+  const orbitButton = $('orbitDrawingView'), orbitCancel = $('cancelDrawingOrbit');
+  const orbitViewport = $('drawingOrbitViewport'), orbitCanvas = $('drawingOrbitCanvas');
+  let sheetViewer, sheetOrbit = null;
   let planeDrag = null;
   sheet.append(clip, paperLayer, drawingArea, footer, perspectiveMarker, planeGuides, volumeGuides);
   document.head.append(pageStyle);
@@ -172,7 +175,8 @@ const openDrawingWorkspace = (() => {
         x: Number.isFinite(saved.placement?.x) ? saved.placement.x : 0,
         y: Number.isFinite(saved.placement?.y) ? saved.placement.y : 0,
         ground: saved.placement?.ground === true,
-        center: saved.placement?.center === true
+        center: saved.placement?.center === true,
+        fit: saved.placement?.fit === true
       },
       planSheet: saved.planSheet === 'floors' ? 'floors' : 'single',
       glazing: saved.glazing === true,
@@ -189,7 +193,7 @@ const openDrawingWorkspace = (() => {
   }
   const volumeEditor = createClippingObjectEditor({ sheet, guides: volumeGuides, settings: () => settings,
     model: () => sourceModel, frame: () => rendered,
-    showGuides: () => !cutsPanel.hidden && !allPlans() && !placing && loading.hidden,
+    showGuides: () => !sheetOrbit && !cutsPanel.hidden && !allPlans() && !placing && loading.hidden,
     redraw: () => { syncCutStyle(); queueDrawing(); }, setOutputAvailable: setDrawingOutputAvailable });
 
   const viewList = $('savedViews'), viewName = $('savedViewName'), viewStatus = $('savedViewStatus'),
@@ -279,6 +283,7 @@ const openDrawingWorkspace = (() => {
     for (const camera of [base, settings.sectionCamera]) {
       if (!camera) continue;
       camera.target = camera.target.map((coordinate) => coordinate * ratio);
+      if (validSavedPoint(camera.orbitCenter)) camera.orbitCenter = camera.orbitCenter.map((coordinate) => coordinate * ratio);
       camera.halfWidth *= ratio;
       camera.halfHeight *= ratio;
     }
@@ -429,7 +434,91 @@ const openDrawingWorkspace = (() => {
     }
     sheet.style.setProperty('--drawing-paper-width', width + 'in');
     sheet.style.setProperty('--drawing-paper-height', height + 'in');
+    if (sheetOrbit) positionOrbitViewport(sheetOrbit.crop);
   }
+
+  function positionOrbitViewport(crop) {
+    const matrix = sheet.getScreenCTM(), container = paperFrame.getBoundingClientRect();
+    const start = new DOMPoint(crop.x, crop.y).matrixTransform(matrix);
+    const end = new DOMPoint(crop.x + crop.width, crop.y + crop.height).matrixTransform(matrix);
+    Object.assign(orbitViewport.style, { left: `${start.x - container.left - paperFrame.clientLeft}px`,
+      top: `${start.y - container.top - paperFrame.clientTop}px`, width: `${end.x - start.x}px`, height: `${end.y - start.y}px` });
+  }
+
+  function closeSheetOrbit() {
+    if (!sheetOrbit) return;
+    sheetOrbit = null;
+    orbitViewport.hidden = orbitCancel.hidden = true;
+    sheetViewer.setModel({ assemble: () => ({ solid: [], glass: [], lines: [], groups: [] }) }, false);
+    orbitButton.textContent = 'Orbit view';
+    orbitButton.setAttribute('aria-pressed', 'false');
+    orbitButton.disabled = !rendered?.populated || allPlans();
+    updatePlaneGuides();
+    if (loading.hidden && rendered) setDrawingOutputAvailable(rendered.populated, true);
+    showStatus();
+  }
+
+  async function openSheetOrbit() {
+    if (sheetOrbit || !rendered?.populated || allPlans() || !loading.hidden) return;
+    sheetViewer ??= createModelViewer(orbitCanvas, { meshEdges: false });
+    if (!sheetViewer.ok) {
+      orbitButton.hidden = true;
+      status.textContent = '3D orbit is unavailable in this browser.';
+      return;
+    }
+    stopPlacing();
+    const { crop, scale, originX, originY, basis } = rendered;
+    const camera = viewCamera();
+    const lateral = (crop.x + crop.width / 2 - originX) / scale;
+    const vertical = (originY - crop.y - crop.height / 2) / scale;
+    const depth = dot(base?.target ?? [0, 0, 0], basis.back);
+    const target = basis.back.map((axis, i) => axis * depth + basis.right[i] * lateral + basis.up[i] * vertical);
+    const halfHeight = crop.height / (2 * scale);
+    const focus = validSavedPoint(base?.orbitCenter) ? base.orbitCenter : target;
+    const session = { crop, halfHeight };
+    sheetOrbit = session;
+    positionOrbitViewport(crop);
+    orbitViewport.hidden = orbitCancel.hidden = false;
+    orbitButton.disabled = true;
+    orbitButton.setAttribute('aria-pressed', 'true');
+    orbitButton.textContent = 'Apply view';
+    updatePlaneGuides();
+    setDrawingOutputAvailable(false);
+    status.textContent = 'Opening the sheet in 3D…';
+    await yieldForDrawingOutput();
+    if (sheetOrbit !== session) return;
+    try {
+      const clips = drawingClips(settings.planes);
+      const geometry = geometryFor(camera, clips, settings.glazing, settings.bodies, settings.pens, true);
+      const color = settings.cutTreatment === 'none' ? null : [1, 3, 5].map((i) => parseInt(settings.cutColor.slice(i, i + 2), 16) / 255);
+      const mesh = sheetOrbitMesh(geometry, clips, settings.glazing, color);
+      sheetViewer.setModel({ assemble: () => mesh }, false);
+      sheetViewer.restoreProject({ camera: { ...camera, target, halfHeight, halfWidth: crop.width / (2 * scale) },
+        focus, focusPicked: validSavedPoint(base?.orbitCenter) });
+      orbitButton.disabled = false;
+      orbitCanvas.focus({ preventScroll: true });
+      status.textContent = 'Drag to orbit · Shift-drag to pan · Scroll to zoom · Double-click to set orbit centre';
+    } catch (error) {
+      closeSheetOrbit();
+      status.textContent = 'The 3D sheet view could not open.';
+      console.error(error);
+    }
+  }
+
+  orbitButton.hidden = !viewer.ok;
+  orbitButton.onclick = () => {
+    if (!sheetOrbit) return void openSheetOrbit();
+    const camera = sheetViewer.snapshot();
+    if (Math.abs(camera.halfHeight / sheetOrbit.halfHeight - 1) > 1e-6) settings.scale = 'auto';
+    closeSheetOrbit();
+    setBase(camera, true, false);
+  };
+  orbitCancel.onclick = () => { closeSheetOrbit(); orbitButton.focus(); };
+  orbitCanvas.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    closeSheetOrbit();
+    orbitButton.focus();
+  });
 
   const previewDialog = $('sheetPreviewDialog'), previewViewport = $('sheetPreviewViewport'),
     previewContent = $('sheetPreviewContent'), previewZoomOut = $('sheetPreviewZoomOut'), previewZoomIn = $('sheetPreviewZoomIn');
@@ -572,6 +661,7 @@ const openDrawingWorkspace = (() => {
     sheet.classList.toggle('planset', allPlans());
     $('placeDrawingPlane').disabled = allPlans();
     $('centerDrawing').disabled = allPlans();
+    syncDrawingScale();
     syncSectionControls();
   }
   $('syncViewOrientations').onclick = () => {
@@ -1029,7 +1119,7 @@ const openDrawingWorkspace = (() => {
     return tile;
   }
 
-  function geometryFor(camera, planes, seeThrough, bodies, pens) {
+  function geometryFor(camera, planes, seeThrough, bodies, pens, fullModel = false) {
     const usesPlotWidths = pens.mode === 'rhino';
     const volumeKey = JSON.stringify(settings.volumes);
     if (preparedVolumes?.model !== sourceModel || preparedVolumes.key !== volumeKey) {
@@ -1039,7 +1129,7 @@ const openDrawingWorkspace = (() => {
     }
     const { volumes, excluded, cutterIds } = preparedVolumes;
     let floor = null;
-    if (sourceModel.studioFloorCount && !volumes.length) {
+    if (!fullModel && sourceModel.studioFloorCount && !volumes.length) {
       if (!seeThrough && planes.length === 0 && sourceModel.studioEnclosed()) floor = -1;
       if (Math.abs(camera.el - Math.PI / 2) < 1e-6 && sourceModel.studioSlabsVisible()) {
         const topCuts = planes.filter(plane => !plane.flip && plane.normal[1] === 1);
@@ -1166,7 +1256,8 @@ const openDrawingWorkspace = (() => {
       const camera = viewCamera(),
         clips = drawingClips(settings.planes),
         section = sectionView(camera, clips),
-        framing = settings.view === 'nav' ? base : settings.view === 'aligned' ? null : lockedOrbit();
+        orbit = lockedOrbit(),
+        framing = settings.view === 'nav' ? base : settings.view === 'aligned' || !orbit ? null : { ...orbit, captureFraming: false };
       const groundButton = $('groundDrawing');
       groundButton.disabled = Math.abs(Math.cos(camera.el)) <= 0.01;
       groundButton.title = groundButton.disabled
@@ -1208,10 +1299,8 @@ const openDrawingWorkspace = (() => {
         pageHeight = paper.height * DRAWING_PIXELS_PER_INCH;
       sheet.setAttribute('viewBox', `0 0 ${pageWidth} ${pageHeight}`);
       updatePerspectiveMarker();
-      clipRect.setAttribute('x', margin);
-      clipRect.setAttribute('y', margin);
-      clipRect.setAttribute('width', width - margin * 2);
-      clipRect.setAttribute('height', rendered.drawingHeight);
+      const crop = rendered.crop ?? { x: margin, y: margin, width: width - 2 * margin, height: rendered.drawingHeight };
+      for (const [name, value] of Object.entries(crop)) clipRect.setAttribute(name, value);
       content.removeAttribute('transform');
       paperLayer.replaceChildren(svgElement('rect', { width: pageWidth, height: pageHeight, fill: settings.pens.paper }));
       if (allPlans()) sheetArtwork.replaceChildren();
@@ -1235,6 +1324,7 @@ const openDrawingWorkspace = (() => {
       const mapBasis = Math.abs(camera.el) > 0.01 ? orbitBasis(camera) : null;
       drawScaleIndicator(footerScale, denominator, width - margin, textY, sheetText, mapBasis);
       setDrawingOutputAvailable(rendered.populated, true);
+      orbitButton.disabled = !rendered.populated || allPlans();
       resizePaperPreview();
       setDrawingProgress('');
       updatePlaneGuides();
@@ -1263,7 +1353,9 @@ const openDrawingWorkspace = (() => {
         : 'Click the drawing to place the selected plane.';
       return;
     }
-    status.textContent = rendered?.cropped
+    status.textContent = rendered?.captured && rendered.populated
+      ? 'Using the captured 3D framing. Drag to reposition the drawing.'
+      : rendered?.cropped
       ? allPlans()
         ? 'Some plans extend past their panels. Use Fit to scale the set.'
         : 'Drawing extends past the sheet. Drag to choose the part to export.'
@@ -1281,8 +1373,10 @@ const openDrawingWorkspace = (() => {
     exportPanel.setAvailable(available, ready && settings.view === 'plan' ? floorCount() : 0);
   }
   function queueDrawing() {
+    closeSheetOrbit();
     saveDrawing();
     setDrawingOutputAvailable(false);
+    orbitButton.disabled = true;
     clearTimeout(timer);
     timer = 0;
     const revision = ++renderRevision;
@@ -1382,7 +1476,7 @@ const openDrawingWorkspace = (() => {
 
   function updatePlaneGuides() {
     volumeEditor.paint();
-    const available = rendered && sourceModel && !cutsPanel.hidden && !allPlans() && !rendered.optics && !placing && loading.hidden;
+    const available = rendered && sourceModel && !sheetOrbit && !cutsPanel.hidden && !allPlans() && !rendered.optics && !placing && loading.hidden;
     const guides = new Map([...planeGuides.children].map((guide) => [Number(guide.dataset.planeGuide), guide]));
     let visible = 0;
     if (available) for (const [index, plane] of settings.planes.entries()) {
@@ -1704,7 +1798,7 @@ const openDrawingWorkspace = (() => {
     syncPenControls();
     paperPicker.value = settings.paper;
     $('drawingOrientation').value = settings.orientation;
-    $('drawingScale').value = settings.scale;
+    syncDrawingScale();
     $('drawingGlazing').checked = settings.glazing;
     $('drawingNoPlanes').hidden = Boolean(plane);
     $('drawingPlaneFields').hidden = !plane;
@@ -1884,15 +1978,20 @@ const openDrawingWorkspace = (() => {
     settings.glazing = event.target.checked;
     queueDrawing();
   };
+  function syncDrawingScale() {
+    const scale = $('drawingScale');
+    scale.options[0].textContent = settings.view === 'nav' && base?.captureFraming && !settings.placement.fit ? 'Match 3D view' : 'Auto fit';
+    scale.value = settings.scale;
+  }
   function fitDrawing() {
     settings.scale = 'auto';
-    $('drawingScale').value = settings.scale;
-    settings.placement = { x: 0, y: 0, ground: false, center: true };
+    settings.placement = { x: 0, y: 0, ground: false, center: true, fit: true };
+    syncDrawingScale();
     queueDrawing();
   }
   $('fitDrawing').onclick = fitDrawing;
   $('centerDrawing').onclick = () => {
-    settings.placement = { x: 0, y: 0, ground: false, center: true };
+    settings.placement = { x: 0, y: 0, ground: false, center: true, fit: settings.placement.fit };
     queueDrawing();
   };
   $('groundDrawing').onclick = () => {
@@ -2385,11 +2484,11 @@ const openDrawingWorkspace = (() => {
     queueDrawing();
   }
 
-  // Remember the 3D view as the drawing's base. Selecting it also restores the captured direction
-  // and clears sheet panning. Manual scales then use the captured target as their centre.
-  function setBase(snapshot, select) {
-    if (select || !base) base = snapshot;
+  // Explicit capture keeps the 3D window's dimensions and uses a picked orbit centre as the sheet target.
+  function setBase(snapshot, select, centreOnOrbit = true) {
+    if (!base) base = snapshot;
     if (select) {
+      base = { ...snapshot, target: centreOnOrbit ? snapshot.orbitCenter ?? snapshot.target : snapshot.target, captureFraming: true };
       settings.view = 'nav';
       settings.orbitLocked = true;
       orientationStatus.hidden = true;
@@ -2402,6 +2501,7 @@ const openDrawingWorkspace = (() => {
   $('useNavView').onclick = () => setBase(viewer.snapshot(), true);
 
   load.setBase = setBase;
+  load.cancelOrbit = closeSheetOrbit;
   load.refresh = queueDrawing;
   load.projectState = projectDrawingState;
   return load;
