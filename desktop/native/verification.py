@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import sys
 from tempfile import TemporaryDirectory
 from time import monotonic, perf_counter
@@ -67,6 +68,9 @@ def self_test(report, Window, application):
         outcomes["section_seconds"] = perf_counter() - start
         outcomes["original_surface_sections"] = frame["cadSections"]
         assert frame["cadSections"] == 2 and not frame["warnings"] and len(frame["cuts"]) > 10
+        assert frame["curves"], "detail mode returned curved pen paths"
+        preview = request(window.model, window.scene, project.manifest, {**work, "geometryQuality": "fast"})
+        assert len(preview["cuts"]) and preview["cadSections"] == 0 and not preview["curves"]
         # Compute the physical radius of the sphere's y=1 section after projection.
         sphere_edges = frame["cuts"][frame["cuts"][:, 5] == 0, :4].reshape(-1, 2)
         centre = (sphere_edges.min(axis=0) + sphere_edges.max(axis=0)) / 2
@@ -85,7 +89,9 @@ def self_test(report, Window, application):
         exports.svg(svg_file, sheet)
         exports.pdf(pdf_file, [sheet])
         exports.psd(psd_file, sheet, 72)
-        assert "Section hatch" in svg_file.read_text(encoding="utf-8")
+        svg = svg_file.read_text(encoding="utf-8")
+        assert "Section hatch" in svg
+        assert re.search(r'data-layer="Section edges"[^>]*><path[^>]* C[-0-9]', svg)
         assert b"/Subtype /Image" not in pdf_file.read_bytes() and pdf_file.read_bytes().startswith(b"%PDF-")
         from psd_tools import PSDImage
         assert "Section hatch" in [layer.name for layer in PSDImage.open(psd_file)]

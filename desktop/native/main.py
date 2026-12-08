@@ -352,6 +352,10 @@ class Window(QMainWindow):
         self.render_mode = combo({"linework": "Linework", "color": "Shaded colours", "flat": "Flat colours"})
         self.render_mode.currentIndexChanged.connect(lambda: self.setting("mode", self.render_mode.currentData()))
         form.addRow("Rendering", self.render_mode)
+        self.quality = combo({"fast": "Fast · Mesh", "detail": "Detail · CAD surfaces"})
+        select(self.quality, self.preferences.value("geometryQuality", "detail"))
+        self.quality.currentIndexChanged.connect(self.change_quality)
+        form.addRow("Drawing quality", self.quality)
         self.glazing = QCheckBox("See through glazing")
         self.glazing.toggled.connect(lambda value: self.setting("glazing", value))
         form.addRow(self.glazing)
@@ -782,6 +786,10 @@ class Window(QMainWindow):
             self.project.settings.setdefault("viewHeadings", {})[self.project.settings.get("view", "axo")] = heading
             self.queue_sheet()
 
+    def change_quality(self):
+        self.preferences.setValue("geometryQuality", self.quality.currentData())
+        self.queue_sheet()
+
     def store_camera(self):
         if self.project and not self.sheet_orbit:
             navigation = self.project.manifest.get("navigation") or {}
@@ -873,6 +881,7 @@ class Window(QMainWindow):
         self.rendering = True
         model, engine = self.model, self.scene
         manifest, work = self.project.manifest, deepcopy(self.project.working)
+        work["geometryQuality"] = self.quality.currentData()
         revision = self.revision
         self.status_bar("Preparing drawing…")
 
@@ -978,6 +987,7 @@ class Window(QMainWindow):
         if floors.isEnabled() and floors.isChecked():
             self.status_bar("Preparing floor set…")
             engine, manifest, work = self.scene, self.project.manifest, deepcopy(self.project.working)
+            work["geometryQuality"] = self.quality.currentData()
             work["settings"]["view"] = "plan"
 
             def finish(result):

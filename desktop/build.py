@@ -29,11 +29,13 @@ def run(*command):
 
 
 def compile_native():
+    from cmake import CMAKE_BIN_DIR
+
     native = DESKTOP / "native"
     output = WORK
     run("node", native / "make_sample.cjs", output / "optics.dat")
     run(sys.executable, native / "setup.py", "build_ext", "--build-lib", output, "--build-temp", output / "obj")
-    cmake = Path(sys.executable).parent / ("cmake.exe" if WINDOWS else "cmake")
+    cmake = Path(CMAKE_BIN_DIR) / ("cmake.exe" if WINDOWS else "cmake")
     options = []
     if source := os.getenv("STUDIO_OPENNURBS_SOURCE"):
         options.append(f"-DFETCHCONTENT_SOURCE_DIR_OPENNURBS={source}")

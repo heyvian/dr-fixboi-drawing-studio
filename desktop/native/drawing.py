@@ -117,8 +117,8 @@ def request(model, scene, manifest, working, *, floor_height=None, denominator=N
     hidden = set(working.get("hiddenLayers", ()))
     styles = [0 if obj.layer.key in hidden else 2 if obj.glazing and settings.get("glazing") else 1
               for obj in model.objects]
-    exact, edges, warnings = [], [], []
-    if planes:
+    exact, edges, warnings, curves = [], [], [], {}
+    if planes and working.get("geometryQuality", "detail") == "detail":
         for index, obj in enumerate(model.objects):
             if not obj.cad or not styles[index] or not len(obj.triangles):
                 continue
@@ -130,12 +130,15 @@ def request(model, scene, manifest, working, *, floor_height=None, denominator=N
                 if normal @ np.where(normal < 0, low, high) < plane[3]:
                     continue
                 try:
-                    lines = obj.cad.cut(plane, model.units, model.datum)
+                    lines, cubics = obj.cad.cut(plane, model.units, model.datum)
                 except (ValueError, RuntimeError, ImportError):
                     warnings.append(f"{obj.name} used its mesh for the section.")
                     continue
                 exact.append((plane_index, index))
                 edges.extend((*segment.reshape(-1), plane_index, index) for segment in lines)
+                if len(cubics) and all(np.all(cubics @ np.asarray(side[:3]) <= side[3] + 1e-7)
+                                       for j, side in enumerate(planes) if j != plane_index):
+                    curves[plane_index, index] = cubics
     chosen = settings.get("scale", "auto")
     scale = denominator if denominator is not None else float(chosen) if str(chosen).isdigit() else 0
     pens = settings.get("pens", {})
@@ -146,7 +149,8 @@ def request(model, scene, manifest, working, *, floor_height=None, denominator=N
         bool(placement.get("center")), bool(pens.get("silhouette") or pens.get("componentOutlines")),
         settings.get("mode") in ("flat", "color"), exact, edges
     )
-    result.update({"paper": (width, height), "camera": camera, "cadSections": len(exact), "warnings": warnings})
+    result.update({"paper": (width, height), "camera": camera, "cadSections": len(exact),
+                   "curves": curves, "warnings": warnings})
     return result
 
 
@@ -341,7 +345,20 @@ def sheet_for(model, working, result, floor_label=""):
                 sheet.add("Section hatch", hatch_path(loops, spacing, True), cut_color, min(widths))
                 if treatment == "crosshatch":
                     sheet.add("Section hatch", hatch_path(loops, spacing, False), cut_color, min(widths))
-    sheet.add("Section edges", stroke_path(result["cuts"][:, :4]), cut_color, max(widths))
+    curve_groups = result["curves"]
+    cuts = [line[:4] for line in result["cuts"] if (int(line[4]), int(line[5])) not in curve_groups]
+    edges = stroke_path(cuts)
+    if curve_groups:
+        az, el = result["camera"]["az"], result["camera"]["el"]
+        right = np.asarray([sin(az), 0, -cos(az)])
+        back = [cos(el) * cos(az), sin(el), cos(el) * sin(az)]
+        axes = np.stack((right, -np.cross(back, right)), axis=1)
+        x, y, scale = result["mapping"]
+        for cubics in curve_groups.values():
+            for a, b, c, d in cubics @ axes * scale + [x, y]:
+                edges.moveTo(*a)
+                edges.cubicTo(*b, *c, *d)
+    sheet.add("Section edges", edges, cut_color, max(widths))
     annotate(sheet, settings, title, identification, result["camera"])
     return sheet
 

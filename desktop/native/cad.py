@@ -30,8 +30,12 @@ class CadBody:
         level = equation[3] + normal @ datum - units * (normal @ self.matrix[:3, 3])
         origin = local * (level / (local @ local))
         with self.lock:
-            raw = section(self.get_shape(), local, origin, .0002 / units)
-        return (self.model_coordinates(raw) * units - datum)[..., [0, 2, 1]] * [-1, 1, 1]
+            raw, curves = section(self.get_shape(), local, origin, .0002 / units, curved=True)
+
+        def to_drawing(points):
+            return (self.model_coordinates(points) * units - datum)[..., [0, 2, 1]] * [-1, 1, 1]
+
+        return to_drawing(raw), to_drawing(curves)
 
 
 def knot_vectors(knots, values_type, counts_type):
@@ -165,7 +169,38 @@ def tessellate(shape, deflection):
     return np.concatenate(triangles)
 
 
-def section(shape, world_normal, world_origin, deflection):
+def cubic_spans(curve, tolerance):
+    from OCP.gp import gp_Pnt, gp_Vec
+
+    def tangent(parameter):
+        point, derivative = gp_Pnt(), gp_Vec()
+        curve.D1(parameter, point, derivative)
+        return np.asarray(point.Coord()), np.asarray(derivative.Coord())
+
+    result = []
+    start, end = curve.FirstParameter(), curve.LastParameter()
+    pending = [(start, end, 0)]
+    while pending:
+        a, b, level = pending.pop()
+        p0, d0 = tangent(a)
+        p3, d3 = tangent(b)
+        p1, p2 = p0 + d0 * (b - a) / 3, p3 - d3 * (b - a) / 3
+        for t in (.25, .5, .75):
+            s = 1 - t
+            bezier = s ** 3 * p0 + 3 * s ** 2 * t * p1 + 3 * s * t ** 2 * p2 + t ** 3 * p3
+            exact = np.asarray(curve.Value(a + (b - a) * t).Coord())
+            if np.linalg.norm(exact - bezier) > tolerance:
+                if level >= 14:
+                    raise ValueError("The curve could not be approximated to the drawing tolerance.")
+                midpoint = (a + b) / 2
+                pending.extend([(midpoint, b, level + 1), (a, midpoint, level + 1)])
+                break
+        else:
+            result.append((p0, p1, p2, p3))
+    return result
+
+
+def section(shape, world_normal, world_origin, deflection, curved=False):
     from OCP.BRepAdaptor import BRepAdaptor_Curve
     from OCP.BRepAlgoAPI import BRepAlgoAPI_Section
     from OCP.GCPnts import GCPnts_QuasiUniformDeflection
@@ -180,7 +215,8 @@ def section(shape, world_normal, world_origin, deflection):
     if not operation.IsDone():
         raise ValueError("The CAD kernel could not intersect the B-rep with this plane.")
     explorer = TopExp_Explorer(operation.Shape(), TopAbs_EDGE)
-    lines = []
+    lines, curves = [], []
+    all_curves = curved
     while explorer.More():
         edge = TopoDS.Edge_s(explorer.Current())
         curve = BRepAdaptor_Curve(edge)
@@ -188,5 +224,13 @@ def section(shape, world_normal, world_origin, deflection):
         if sample.IsDone() and sample.NbPoints() >= 2:
             points = np.asarray([sample.Value(i).Coord() for i in range(1, sample.NbPoints() + 1)])
             lines.append(np.stack((points[:-1], points[1:]), axis=1))
+            if all_curves:
+                try:
+                    curves.extend(cubic_spans(curve, deflection / 4))
+                except (RuntimeError, ValueError):
+                    all_curves = False
         explorer.Next()
-    return np.concatenate(lines) if lines else np.empty((0, 2, 3))
+    segments = np.concatenate(lines) if lines else np.empty((0, 2, 3))
+    if not curved:
+        return segments
+    return segments, np.asarray(curves if all_curves else []).reshape(-1, 4, 3)

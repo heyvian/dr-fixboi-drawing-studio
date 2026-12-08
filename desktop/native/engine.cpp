@@ -275,6 +275,7 @@ public:
         std::vector<Line> ink;
         std::vector<std::array<double, 6>> cuts;
         std::vector<std::array<double, 8>> fill;
+        std::array<double, 3> mapping{};
         double denominator = requested_scale, near = -std::numeric_limits<double>::infinity();
         double far = -near;
         {
@@ -327,6 +328,7 @@ public:
                 const Page page{width, height, scale,
                                 width / 2 - aim.x * scale + shift_x,
                                 ground ? height - 3 * margin - ymax * scale : (height - margin) / 2 - aim.y * scale + shift_y};
+                mapping = {page.origin_x, page.origin_y, page.scale};
                 Depth depth(width, height);
                 for (const auto& face : faces) {
                     if (!styles[face.object]) continue;
@@ -401,6 +403,7 @@ public:
         result["denominator"] = denominator;
         result["near"] = near;
         result["far"] = far;
+        result["mapping"] = mapping;
         return result;
     }
 };
