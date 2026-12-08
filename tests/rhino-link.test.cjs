@@ -83,6 +83,14 @@ async function verify(filePath) {
   const { r, bytes } = await makeFixture();
   const revised = makeRhinoRevision(r, bytes);
   const { browser, page } = await openWorkspace();
+  await page.evaluate(() => {
+    window.studioRhinoTrace = [];
+    for (const event of ['resize', 'keydown', 'pointerdown', 'click', 'focusin']) document.addEventListener(event, (event) => {
+      window.studioRhinoTrace.push([event.type, event.key, event.target.id, event.target.getAttribute?.('class'), innerWidth,
+        document.querySelector('#drawingsPhase').dataset.mode, document.querySelector('#clipMenu').hidden]);
+      if (window.studioRhinoTrace.length > 50) window.studioRhinoTrace.shift();
+    }, true);
+  });
   const write = filePath
     ? (model) => desktopSnapshot(filePath, model)
     : (model) => browserSnapshot(page, model, Date.now());
@@ -123,6 +131,20 @@ async function verify(filePath) {
     assert.match(await page.locator('#importStatus').textContent(), /3\.0 m tall/);
     assert(await page.locator('#rhinoLinkStatus').isHidden());
     console.log('Rhino save alerts, automatic refresh, and clipping-plane dragging passed.');
+  } catch (error) {
+    console.error(JSON.stringify(await page.evaluate(() => ({
+      viewport: [innerWidth, innerHeight, devicePixelRatio],
+      active: document.activeElement.outerHTML.slice(0, 200),
+      trace: window.studioRhinoTrace,
+      selectors: ['#drawingsPhase', '#drawingControls', '#sheetInspector', '#clipMenu', '#drawingPlanes',
+        '#drawingPlanes .drawing-plane-row', '#drawingPlanes .drawing-plane-row button', '#addDrawingPlane', '#drawingStage']
+        .map((selector) => {
+          const element = document.querySelector(selector), style = getComputedStyle(element);
+          const { x, y, width, height } = element.getBoundingClientRect();
+          return [selector, element.hidden, element.inert, style.display, style.visibility, x, y, width, height];
+        })
+    })), null, 2));
+    throw error;
   } finally {
     await browser.close();
   }

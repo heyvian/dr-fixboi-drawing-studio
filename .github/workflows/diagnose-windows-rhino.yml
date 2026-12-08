@@ -1,0 +1,33 @@
+name: Diagnose the Windows Rhino link test
+on:
+  push:
+    branches: [diagnostics/windows-rhino-workflow]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installer-candidate
+          run-id: 47951249206
+          github-token: ${{ github.token }}
+      - run: npm ci --no-audit --no-fund
+      - name: Run the installed Windows Rhino fixture
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'studio-test'
+          python -c 'import subprocess,sys; subprocess.run(["DrawingStudio-Setup-Windows-x64.exe", "--root", sys.argv[1], "--accept-licenses", "--confirm-command", "install"], check=True)' $root
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python desktop/test_run.py --app (Join-Path $root 'Drawing Studio/Drawing Studio.exe') --rhino-link
