@@ -17,18 +17,18 @@ function createDrawingRaster(width, height, { paint = false, outline = false, oc
     }
   }
   let offset = start;
-  function plane(Type, size = pixels) {
-    if (!memory) return new Type(size);
-    const result = new Type(memory.buffer, offset, size).fill(0);
+  function plane(Type, size = pixels, initial = 0) {
+    const result = memory ? new Type(memory.buffer, offset, size) : new Type(size);
+    if (memory || initial !== 0) result.fill(initial);
     offset += result.byteLength;
     return result;
   }
   return {
     kernel: memory ? kernel : null,
-    depth: plane(Float32Array).fill(-Infinity),
+    depth: plane(Float32Array, pixels, -Infinity),
     pixels: paint ? plane(Uint8ClampedArray, pixels * 4) : null,
     occlusion: occlusion ? { owners: plane(Uint32Array), faces: [null] } : null,
-    outline: outline ? { depth: plane(Float32Array).fill(-Infinity), owner: plane(Uint16Array) } : null
+    outline: outline ? { depth: plane(Float32Array, pixels, -Infinity), owner: plane(Uint16Array) } : null
   };
 }
 

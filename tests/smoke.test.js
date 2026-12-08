@@ -19,6 +19,7 @@ const { version } = require('../package.json');
   const appUrl = process.env.APP_URL || pathToFileURL(path.join(__dirname, '..', 'index.html')).href;
   await page.goto(appUrl);
   assert.strictEqual(await page.locator('.app-identity #appVersion').textContent(), `V${version}`);
+  assert.strictEqual(await page.evaluate(() => typeof opentype), 'undefined', 'export-only font tools do not load at startup');
 
   for (const [width, height] of [[1400, 900], [390, 844], [360, 640], [320, 480], [667, 375], [320, 360]]) {
     await page.setViewportSize({ width, height });
@@ -235,6 +236,7 @@ const { version } = require('../package.json');
 
   // Changing scale keeps the framing: the sheet centre must not jump back to the model centre.
   const sheetBefore = await page.locator('#drawingSheet').innerHTML();
+  const capturedLinework = await page.locator('#drawingLinework').getAttribute('d');
   const scalePicker = page.locator('#drawingScale');
   const scaleChoices = page.getByRole('menu', { name: 'Scale' });
   await scalePicker.press('ArrowDown');
@@ -250,6 +252,12 @@ const { version } = require('../package.json');
   await page.waitForTimeout(600);
   await shot('draw-rescaled');
   assert.notStrictEqual(await page.locator('#drawingSheet').innerHTML(), sheetBefore);
+  await chooseScale(page, 'auto');
+  await page.locator('#openSheetExport:enabled').waitFor();
+  assert.strictEqual(await page.locator('#drawingLinework').getAttribute('d'), capturedLinework,
+    'Match 3D view restores the captured scale and placement');
+  await chooseScale(page, '1000');
+  await page.locator('#openSheetExport:enabled').waitFor();
 
   const capturedPlan = await page.locator('#drawingLinework').getAttribute('d');
   // Camera changes only reach the sheet through the explicit capture action.
@@ -304,6 +312,22 @@ const { version } = require('../package.json');
     };
   });
   assert(framing.relativeHeight > 0.8 && framing.relativeHeight < 1 && framing.centred);
+  await page.click('#paperTab');
+  const previousTitle = await page.inputValue('#drawingTitle');
+  const metadataEdit = await page.evaluate(() => {
+    const line = document.querySelector('#drawingLinework');
+    const field = document.querySelector('#drawingTitle');
+    field.value = 'Performance review sheet';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    return {
+      title: document.querySelector('#drawingSheet [data-layer="Title and scale"] text').textContent,
+      outputAvailable: !document.querySelector('#openSheetExport').disabled,
+      preserved: line === document.querySelector('#drawingLinework')
+    };
+  });
+  assert.match(metadataEdit.title, /^Performance review sheet/);
+  assert(metadataEdit.outputAvailable && metadataEdit.preserved, 'editing a title updates the sheet without rerendering its geometry');
+  await page.fill('#drawingTitle', previousTitle);
   const capturedCamera = await page.evaluate(() => viewer.snapshot());
   await page.locator('[data-sheet-view="plan"]').click();
   await page.locator('#openSheetExport:enabled').waitFor();
@@ -468,6 +492,7 @@ const { version } = require('../package.json');
   assert.strictEqual(await page.isChecked('#exportAnnotations'), false);
   assert.strictEqual(await page.inputValue('#exportPaths'), 'individual');
   const download = await downloadSvg();
+  assert.strictEqual(await page.evaluate(() => typeof opentype), 'undefined', 'unannotated SVG export skips the font tools');
   const svg = await fs.promises.readFile(await download.path(), 'utf8');
   assert.match(download.suggestedFilename(), /-a3-1-\d+\.svg$/);
   const exported = await page.evaluate((source) => {
@@ -504,11 +529,24 @@ const { version } = require('../package.json');
   await page.click('#clipMenuToggle');
   await page.getByRole('button', { name: 'Remove plane 1' }).click();
   await page.click('#viewTab');
+  await page.evaluate(() => {
+    window.uploadedLayerChanges = 0;
+    window.originalViewerSetModel = viewer.setModel;
+    viewer.setModel = (...args) => {
+      window.uploadedLayerChanges++;
+      window.originalViewerSetModel(...args);
+    };
+  });
   await firstLayer.check();
   await firstLayer.uncheck();
   await page.waitForTimeout(500);
   await firstLayer.check();
   await page.waitForFunction(() => document.querySelectorAll('#drawingSheet path').length > 3, null, { timeout: 30000 });
+  assert.strictEqual(await page.evaluate(() => window.uploadedLayerChanges), 0, 'while editing a sheet, layer changes do not rebuild the hidden viewer');
+  await page.click('#modeNav');
+  assert.strictEqual(await page.evaluate(() => window.uploadedLayerChanges), 1, 'returning to 3D uploads all pending layer changes once');
+  await page.evaluate(() => { viewer.setModel = window.originalViewerSetModel; });
+  await page.click('#modeDraw');
 
   const obj = 'o Box\nv 0 0 0\nv 10 0 0\nv 10 8 0\nv 0 8 0\nv 0 0 6\nv 10 0 6\nv 10 8 6\nv 0 8 6\n' +
     'f 1 2 3 4\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\n';
@@ -698,6 +736,7 @@ const { version } = require('../package.json');
     await openOutput(page, 'svg');
     await page.check('#exportAnnotations');
     const rhinoDownload = await downloadSvg();
+    assert.strictEqual(await page.evaluate(() => typeof opentype), 'object', 'annotated SVG export loads the font tools');
     const rhinoSvg = await fs.promises.readFile(await rhinoDownload.path(), 'utf8');
     assert.match(rhinoSvg, /fill="#c83c3c"/, 'The authored Rhino layer colour survives into vector fills');
     assert.match(rhinoSvg, /data-layer="Title and scale"/);

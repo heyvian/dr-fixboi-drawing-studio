@@ -37,6 +37,12 @@ MODELS = "3D models (*.3dm *.obj *.ifc *.gltf *.glb *.bin)"
 PROJECTS = "Drawing Studio projects (*.fixboi)"
 ALL_FILES = "Models and projects (*.3dm *.obj *.ifc *.gltf *.glb *.bin *.fixboi)"
 RHINO_FILES = "Rhino models (*.3dm)"
+SAVE_FILTERS = {
+    ".fixboi": PROJECTS,
+    ".svg": "Scalable vector graphics (*.svg)",
+    ".pdf": "PDF documents (*.pdf)",
+    ".psd": "Photoshop documents (*.psd)",
+}
 
 
 def file_revision(stat):
@@ -156,6 +162,12 @@ class PrintBridge(QObject):
 
 
 class WindowBridge(QObject):
+    @Slot(bool, bool)
+    def setCommandAvailability(self, can_save, can_print):
+        window = self.parent()
+        window.save_action.setEnabled(can_save)
+        window.print_action.setEnabled(can_print)
+
     @Slot()
     def checkForUpdates(self):
         self.parent().updates.check(True)
@@ -193,12 +205,17 @@ class FileBridge(QObject):
         filters = {"all": ALL_FILES, "model": MODELS, "project": PROJECTS, "replace": RHINO_FILES, "rhino": RHINO_FILES}
         if mode not in filters:
             return []
+        settings = self.parent().settings
+        directory = settings.value("openDirectory", str(Path.home()))
         if mode in {"project", "replace", "rhino"}:
-            title = "Link Rhino file" if mode == "rhino" else "Open in Drawing Studio"
-            name, _ = QFileDialog.getOpenFileName(self.parent(), title, filter=filters[mode])
+            title = {"project": "Open Drawing Studio project", "replace": "Replace Rhino model", "rhino": "Link Rhino file"}[mode]
+            name, _ = QFileDialog.getOpenFileName(self.parent(), title, directory, filters[mode])
             names = [name] if name else []
         else:
-            names, _ = QFileDialog.getOpenFileNames(self.parent(), "Open in Drawing Studio", filter=filters[mode])
+            title = "Open model or project" if mode == "all" else "Open model"
+            names, _ = QFileDialog.getOpenFileNames(self.parent(), title, directory, filters[mode])
+        if names:
+            settings.setValue("openDirectory", str(Path(names[0]).parent))
         return self.describe_files(names, watch_only=mode == "rhino")
 
     @Slot(str, result="QVariantMap")
@@ -272,9 +289,11 @@ class StudioWindow(QMainWindow):
         return action
 
     def setup_commands(self):
-        open_model = self.command("Open Model or Project…", QKeySequence.StandardKey.Open, partial(self.choose_open, ALL_FILES))
-        save_project = self.command("Save Project…", QKeySequence.StandardKey.Save, partial(self.activate, "saveProject"))
-        print_sheet = self.command("Export and Print…", QKeySequence.StandardKey.Print, partial(self.activate, "openSheetExport"))
+        open_model = self.command("Open Model or Project…", QKeySequence.StandardKey.Open, partial(self.activate, "openFileZone"))
+        self.save_action = self.command("Save Project…", QKeySequence.StandardKey.Save, partial(self.activate, "saveProject"))
+        self.print_action = self.command("Print…", QKeySequence.StandardKey.Print, self.open_print)
+        self.save_action.setEnabled(False)
+        self.print_action.setEnabled(False)
         quit_app = self.command("Quit Drawing Studio", QKeySequence.StandardKey.Quit, self.close)
         if sys.platform != "darwin":
             return
@@ -284,11 +303,11 @@ class StudioWindow(QMainWindow):
         bar.setNativeMenuBar(True)
         file_menu = bar.addMenu("&File")
         file_menu.addAction(open_model)
-        file_menu.addAction("Open Project…", partial(self.choose_open, PROJECTS))
-        file_menu.addAction(save_project)
+        file_menu.addAction("Open Project…", partial(self.activate, "openProject"))
+        file_menu.addAction(self.save_action)
         file_menu.addAction("Link Rhino File…", partial(self.activate, "linkRhinoModel"))
         file_menu.addSeparator()
-        file_menu.addAction(print_sheet)
+        file_menu.addAction(self.print_action)
         file_menu.addAction("Load Sample", partial(self.activate, "loadSample"))
         file_menu.addSeparator()
         quit_app.setMenuRole(QAction.MenuRole.QuitRole)
@@ -304,6 +323,9 @@ class StudioWindow(QMainWindow):
     def activate(self, button):
         self.page.runJavaScript(f"document.getElementById({json.dumps(button)})?.click()")
 
+    def open_print(self):
+        self.page.runJavaScript("window.openStudioPrint?.()")
+
     def loaded_workspace(self, ready):
         self.loaded = ready
         if not ready:
@@ -312,10 +334,6 @@ class StudioWindow(QMainWindow):
         if self.startup_files:
             self.open_files(self.startup_files)
             self.startup_files = []
-
-    def choose_open(self, filters):
-        paths, _ = QFileDialog.getOpenFileNames(self, "Open in Drawing Studio", filter=filters)
-        self.open_files(paths)
 
     def open_files(self, paths):
         if not self.loaded:
@@ -331,11 +349,15 @@ class StudioWindow(QMainWindow):
             target = Path(self.download_directory) / name
         else:
             location = Path(self.settings.value("downloadDirectory", str(Path.home()))) / name
-            filename, _ = QFileDialog.getSaveFileName(self, "Save " + name, str(location))
-            if not filename:
+            suffix = location.suffix.lower()
+            dialog = QFileDialog(self, "Save " + name, str(location.parent), SAVE_FILTERS.get(suffix, "All files (*)"))
+            dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
+            dialog.setDefaultSuffix(suffix.lstrip("."))
+            dialog.selectFile(location.name)
+            if dialog.exec() != QDialog.DialogCode.Accepted:
                 item.cancel()
                 return
-            target = Path(filename)
+            target = Path(dialog.selectedFiles()[0])
         self.settings.setValue("downloadDirectory", str(target.parent))
         item.setDownloadDirectory(str(target.parent))
         item.setDownloadFileName(target.name)
@@ -362,6 +384,15 @@ class StudioWindow(QMainWindow):
             window.studioPrintSheet = (width, height) => objects.studioPrint.printSheet(width, height);
             window.studioFileAccess = objects.studioFiles;
             window.studioWindow = objects.studioWindow;
+            const save = document.getElementById('saveProject');
+            const output = document.getElementById('openSheetExport');
+            const stage = document.getElementById('drawingStage');
+            const syncCommands = () => objects.studioWindow.setCommandAvailability(!save.disabled, !stage.hidden && !output.disabled);
+            const observer = new MutationObserver(syncCommands);
+            observer.observe(save, {attributeFilter: ['disabled']});
+            observer.observe(output, {attributeFilter: ['disabled']});
+            observer.observe(stage, {attributeFilter: ['hidden']});
+            syncCommands();
             window.dispatchEvent(new Event('studio-file-access-ready'));
           });
         """)

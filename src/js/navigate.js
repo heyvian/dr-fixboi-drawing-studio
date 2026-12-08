@@ -154,25 +154,32 @@ function createModelViewer(canvas, { meshEdges = true } = {}) {
       points = [],
       found = new Map(),
       vertexId = (data, at) => {
-        const key = [0, 1, 2].map((k) => Math.round(data[at + k] / tolerance)).join(',');
-        if (!ids.has(key)) ids.set(key, points.push([data[at], data[at + 1], data[at + 2]]) - 1);
-        return ids.get(key);
+        const x = data[at], y = data[at + 1], z = data[at + 2];
+        const key = `${Math.round(x / tolerance)},${Math.round(y / tolerance)},${Math.round(z / tolerance)}`;
+        const existing = ids.get(key);
+        if (existing !== undefined) return existing;
+        const id = points.push([x, y, z]) - 1;
+        ids.set(key, id);
+        return id;
       };
     for (const data of datas)
       for (let i = 0; i + 29 < data.length; i += 30) {
         const corner = [vertexId(data, i), vertexId(data, i + 10), vertexId(data, i + 20)];
-        if (new Set(corner).size < 3) continue;
-        const [p, q, r] = corner.map((id) => points[id]),
+        const [first, second, third] = corner;
+        if (first === second || second === third || first === third) continue;
+        const p = points[first], q = points[second], r = points[third],
           normal = cross(q.map((v, k) => v - p[k]), r.map((v, k) => v - p[k])),
           length = Math.hypot(...normal);
         if (length < 1e-12) continue;
-        const face = { n: normal.map((v) => v / length), colour: [6, 7, 8].map((k) => Math.round(data[i + k] * 50)).join() };
+        const colour = `${Math.round(data[i + 6] * 50)},${Math.round(data[i + 7] * 50)},${Math.round(data[i + 8] * 50)}`;
+        const face = { n: normal.map((v) => v / length), colour };
         for (let k = 0; k < 3; k++) {
           const a = corner[k],
             b = corner[(k + 1) % 3],
             key = Math.min(a, b) * 4194304 + Math.max(a, b);
-          if (!found.has(key)) found.set(key, { a: points[a], b: points[b], faces: [] });
-          found.get(key).faces.push(face);
+          const edge = found.get(key);
+          if (edge) edge.faces.push(face);
+          else found.set(key, { a: points[a], b: points[b], faces: [face] });
         }
       }
     return [...found.values()];

@@ -8,7 +8,7 @@ The Optics Building uses the supplied `val.obj` shell as a starting point, with 
 
 Run `npm ci && npm run serve` and visit http://127.0.0.1:8080. The command builds the static site, including the compiled visibility pass and model readers. Opening `index.html` directly also works in browsers that allow local files. The Windows and macOS apps use this same drawing workspace. [Desktop build and signing instructions](desktop/README.md)
 
-Choose **Download the desktop app** on the web splash page or **File → Desktop downloads…** to find published Windows and macOS installers. Use **File → Send feedback…** for bug reports and feature requests with screenshots. [Feedback service and approval setup](feedback/README.md)
+Use **Downloads** in the web header to find the Windows and macOS installers. To send a bug report or feature request with screenshots, choose **Help → Send feedback…** on desktop or **File → Send feedback…** on the web. [Feedback service and approval setup](feedback/README.md)
 
 1. Choose **Open model…** or **Load sample** in the **File** menu. You can also drag a `.3dm`, `.obj`, `.ifc`, `.gltf`, or `.glb` file onto the workspace.
 2. The model opens in **3D navigate**: drag to orbit, right-drag or Shift-drag to pan, wheel to zoom to the cursor, **Zoom extents** (or Home) to fit everything, and the Axo, Elevation and Plan buttons with their direction compass for standard views. Double-click a point (or use **Set orbit centre** and click) to make it the orbit centre, marked by a red crosshair: orbiting turns around it and the standard-view buttons centre on it, keeping your zoom. **Zoom extents** resets the centre to the middle of the model. The 3D view is orthographic, so it matches the drawing projection.
@@ -20,7 +20,7 @@ Choose **Download the desktop app** on the web splash page or **File → Desktop
 
 Choose **Expand sheet** to inspect the current sheet in a full-window viewer. Zoom and scroll independently of the sheet’s print scale and placement. With the preview area focused, use **+** and **−** to zoom, **0** to fit, and **Escape** to close.
 
-Choose **Orbit view** to navigate the model within a single sheet. Drag to orbit, Shift-drag to pan, scroll to zoom, or double-click a point to set the orbit centre. **Apply view** redraws the sheet with that framing. **Cancel** or **Escape** returns to the previous sheet.
+Double-click a drawing sheet or choose **Orbit view** to navigate the model within that sheet. Drag to orbit, Shift-drag to pan, scroll to zoom, or double-click a point in the orbit view to set the orbit centre. **Apply view** redraws the sheet with that framing. **Cancel** or **Escape** returns to the previous sheet.
 
 In the drawing sheet properties, **View → See through glazing** lets model geometry show through glass. The option appears when visible layers contain glazing. Drawing Studio reads transparency from Rhino object and layer materials, IFC styles, and glTF blended materials. It can also recognise clearly named glazing layers in models without material information.
 
@@ -113,7 +113,7 @@ npm ci
 npm test
 ```
 
-The default browser smoke test uses Microsoft Edge. With Chromium and the development server running, use `APP_URL=http://127.0.0.1:8080 BROWSER_EXECUTABLE=/usr/bin/chromium npm test` to also exercise browser-based Rhino import.
+The default browser smoke test uses Microsoft Edge. With Chromium and the development server running, use `APP_URL=http://127.0.0.1:8080 BROWSER_EXECUTABLE=/usr/bin/chromium npm test` to also exercise browser-based Rhino import. [UI and performance review](docs/ui-performance-review.md)
 
 ## Open-source credits
 

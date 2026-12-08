@@ -105,8 +105,13 @@ async function verifyOutputs(page) {
   const floorPdf = (await exportFile(page, 'pdf', { floors: true })).toString('latin1');
   assert.equal((floorPdf.match(/\/Type\s+\/Page\b/g) || []).length, 3);
   assert.doesNotMatch(floorPdf, /\/Subtype\s*\/Image/);
-  await page.click('#openSheetExport');
-  await page.locator('#exportFormats [data-format="print"]').click();
+  if (downloads) {
+    await page.evaluate(() => window.openStudioPrint());
+    await page.locator('#sheetExport[open] #exportPrintTab[aria-selected="true"]').waitFor();
+  } else {
+    await page.click('#openSheetExport');
+    await page.locator('#exportFormats [data-format="print"]').click();
+  }
   await page.getByRole('radio', { name: 'One sheet per floor (3 pages)' }).check();
   if (downloads) {
     const print = path.join(downloads, 'floor-set-print.pdf');
@@ -166,6 +171,24 @@ async function main() {
     } else {
       await verifyImports(page);
       await createProject(page);
+    }
+    if (downloads) {
+      const viewport = await page.context().newCDPSession(page);
+      try {
+        await viewport.send('Emulation.setDeviceMetricsOverride', { width: 640, height: 700, deviceScaleFactor: 1, mobile: false });
+        await page.waitForFunction(() => innerWidth <= 700);
+        await page.locator('#openSheetExport').waitFor();
+        assert(await page.evaluate(() => document.querySelector('#drawingStatus').getBoundingClientRect().bottom <=
+          document.querySelector('#drawingControls').getBoundingClientRect().top + 1), 'the compact inspector starts below the sheet');
+        await page.locator('#clipMenuToggle').scrollIntoViewIfNeeded();
+        assert(await page.locator('#clipMenuToggle').isVisible());
+        await page.click('#fileMenuToggle');
+        assert(await page.locator('#saveProject').isVisible());
+        await page.locator('#fileMenuToggle').press('Escape');
+      } finally {
+        await viewport.send('Emulation.clearDeviceMetricsOverride');
+        await viewport.detach();
+      }
     }
     const saved = await saveProject(page);
     if (input) {

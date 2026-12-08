@@ -2,7 +2,7 @@
 
 Qt supplies the desktop window, menus, file dialogs, and print dialog. The drawing workspace shares the web version's layout, styles, artwork, tools, and export code. Both desktop builds bundle the Rhino, IFC, and glTF readers. Model and project files stay on the device.
 
-The desktop window uses the Drawing Studio header for File and view controls. Choose **File → Check for updates…** to check manually. The operating system's Open, Save, Print, and Quit shortcuts still work. macOS also provides menus in its system menu bar.
+The desktop window uses the Drawing Studio header for File, Help, and view controls. Choose **Help → Check for updates…** to check manually. Open remembers the last folder. Save displays the project's or export's file type in the system dialog. The operating system's Print shortcut opens the Print tab for a ready sheet. macOS also provides menus in its system menu bar.
 
 ## Build and verify
 
@@ -22,7 +22,7 @@ App changes on `main` trigger releases. Shared workspace changes deploy to the w
 
 The website publishes the installers under **Downloads** and hosts the desktop update repositories. The preview installers set up the update channel automatically. Installed previews check for new releases and offer to open the native updater.
 
-Set `STUDIO_BENCH_MODEL` to a large `.3dm` path, then run `python desktop/test_run.py --app /path/to/app-executable --bench-out benchmark.json`. The default fixture is a 16-floor, 63,552-triangle Rhino model. The test compares median times with V2.8.0 and verifies that the compiled renderer and current JavaScript fallback produce the same vector strokes. It measures hidden-line removal, a section cut, and four floor drawings. Your checkout must include commit `ab42797` for the timing baseline.
+Set `STUDIO_BENCH_MODEL` to a large `.3dm` path, then run `python desktop/test_run.py --app /path/to/app-executable --bench-out benchmark.json`. The default fixture is a 16-floor, 63,552-triangle Rhino model. It measures hidden-line removal, a section cut, and four floor drawings, and checks vector output against the JavaScript fallback. The default timing baseline is V2.8.0 at commit `ab42797`. Set `STUDIO_BENCH_REFERENCE` to a revision with the compiled renderer to compare that revision's timing and exact vector output in the same run.
 
 ## Sign installers for public distribution
 

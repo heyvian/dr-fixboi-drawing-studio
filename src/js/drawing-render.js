@@ -9,36 +9,56 @@ function drawingViewport(paper, region) {
   return { width, height, margin, drawingHeight, pixelsPerMillimetre };
 }
 
-function drawingProjection(geometry, camera, planes) {
+const drawingVertexProjections = new WeakMap();
+
+// Changing paper, clipping offsets, or floor height does not turn the projection axes.
+function projectDrawingVertices(geometry, camera) {
+  const cached = drawingVertexProjections.get(geometry);
+  if (cached && cached.az === camera.az && cached.el === camera.el) return cached;
   const basis = orbitBasis(camera), { right, up, back } = basis;
-  const raw = geometry.points.map((p) => [dot(p, right), -dot(p, up), dot(p, back)]);
+  let ground = 0;
+  const usesGround = Math.abs(camera.el) > 0.01;
+  const raw = geometry.points.map((point) => {
+    const y = -dot(point, up);
+    // Ground alignment uses the original model datum, including on a clipped drawing.
+    if (usesGround && Math.abs(point[1]) <= 0.25) ground = Math.max(ground, y);
+    return [dot(point, right), y, dot(point, back)];
+  });
+  const projection = { az: camera.az, el: camera.el, basis, raw, ground };
+  drawingVertexProjections.set(geometry, projection);
+  return projection;
+}
+
+function drawingProjection(geometry, camera, planes) {
+  const { basis, raw, ground } = projectDrawingVertices(geometry, camera);
+  const { right, up, back } = basis;
   const clips = planes.map(({ normal, offset, flip }) => {
     const sign = flip ? -1 : 1;
     return { x: sign * dot(normal, right), y: -sign * dot(normal, up),
       z: sign * dot(normal, back), level: sign * offset };
   });
   const bounds = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
-  let ground = 0;
   function include([x, y]) {
     bounds.left = Math.min(bounds.left, x);
     bounds.right = Math.max(bounds.right, x);
     bounds.top = Math.min(bounds.top, y);
     bounds.bottom = Math.max(bounds.bottom, y);
   }
-  const inside = new Uint8Array(raw.length);
-  for (const [i, point] of raw.entries()) {
-    // Ground alignment uses the original model datum, even on a clipped drawing.
-    if (Math.abs(camera.el) > 0.01 && Math.abs(geometry.points[i][1]) <= 0.25)
-      ground = Math.max(ground, point[1]);
-    inside[i] = clips.every(plane => drawingDistance(point, plane) <= 1e-7);
-    if (inside[i]) include(point);
-  }
-  if (clips.length) {
+  if (!clips.length) raw.forEach(include);
+  else {
+    const inside = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) {
+      const point = raw[i];
+      if (clips.every(plane => drawingDistance(point, plane) <= 1e-7)) {
+        inside[i] = 1;
+        include(point);
+      }
+    }
     // A clipping plane can introduce new extrema along an edge or across a face.
     for (const { vertices: [a, b, c] } of geometry.faces) {
       if (inside[a] && inside[b] && inside[c]) continue;
       const triangle = [raw[a], raw[b], raw[c]];
-      if (clips.some(plane => triangle.every(point => drawingDistance(point, plane) > 1e-7))) continue;
+      if (clips.length > 1 && clips.some(plane => triangle.every(point => drawingDistance(point, plane) > 1e-7))) continue;
       const polygon = trimDrawingFace(triangle, clips);
       if (polygon.length >= 3) polygon.forEach(include);
     }
@@ -358,8 +378,8 @@ function renderDrawing(
   }
   for (const face of geometry.faces) {
     const triangle = face.vertices.map((index) => projected[index]);
-    collectCapContours(face, triangle);
     const polygon = trimDrawingFace(triangle, clips);
+    if (polygon !== triangle) collectCapContours(face, triangle);
     if (polygon.length < 3) continue;
     if (!face.glazing || !seeThrough) {
       const color = pixels && drawingFaceColor(face, sun, rendering === 'flat');
@@ -377,6 +397,7 @@ function renderDrawing(
         kernel
       );
     }
+    if (polygon === triangle) continue;
     for (const plane of clips) {
       if (
         !triangle.some((p) => drawingDistance(p, plane) > 1e-7) ||

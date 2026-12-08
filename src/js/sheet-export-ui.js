@@ -93,20 +93,23 @@ function createSheetExportPanel({ storageKey, getSheet, artwork, filename, prepa
     sync(true);
   });
 
-  launcher.onclick = () => {
+  function open(preferredFormat) {
+    if (launcher.disabled || dialog.open) return;
     const sheet = getSheet();
     $('exportSheetTitle').textContent = sheet.title;
     $('exportSheetContext').textContent = `${sheet.view} · ${sheet.paperLabel}`;
     printFloors.checked = !sheetReady;
     printCurrent.checked = sheetReady;
-    if (!sheetReady && floorCount) {
-      selected = tabs.find((tab) => tab.dataset.format === 'pdf');
+    const format = preferredFormat ?? (!sheetReady && floorCount ? 'pdf' : null);
+    if (format) {
+      selected = tabs.find((tab) => tab.dataset.format === format);
       selectInspectorTab(selected);
     }
     dialog.showModal();
     sync(true);
     selected.focus();
-  };
+  }
+  launcher.onclick = () => open();
   dialog.addEventListener('cancel', () => job?.abort());
   close.onclick = () => {
     job?.abort();
@@ -128,6 +131,10 @@ function createSheetExportPanel({ storageKey, getSheet, artwork, filename, prepa
     try {
       await yieldForDrawingOutput();
       signal.throwIfAborted();
+      if (isPageOutput(format) || (format === 'svg' ? annotations.checked : psdAnnotations.checked)) {
+        await prepareDrawingLabelFont();
+        signal.throwIfAborted();
+      }
       if (isPageOutput(format)) {
         const pages = floorPages ? await prepareFloors(signal, report) : [artwork()];
         const pdf = format === 'pdf' ? await createBluebeamPdf(pages, dimensions, title, signal, report) : null;
@@ -168,6 +175,7 @@ function createSheetExportPanel({ storageKey, getSheet, artwork, filename, prepa
   };
 
   return {
+    open,
     preferences,
     restore(saved) {
       applyPreferences(saved);

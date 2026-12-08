@@ -197,6 +197,7 @@ const openDrawingWorkspace = (() => {
     preparedVolumes = null,
     clippedGeometry = null,
     rendered = null,
+    renderedViewLabel = '',
     timer = 0,
     renderRevision = 0,
     placing = null,
@@ -1351,6 +1352,7 @@ const openDrawingWorkspace = (() => {
               ? `${currentPlane()?.axis === 'horizontal' ? 'Plan' : 'Section'} perspective · ${section.lens} mm`
               : currentPlane()?.axis === 'vertical' ? 'Section' : 'Plan section'
             : projectionNames[settings.view];
+      renderedViewLabel = viewLabel;
       $('sheetViewContext').textContent = `${viewLabel} · 1:${denominator}`;
       sheet.setAttribute('aria-label', `${viewLabel} drawing sheet, scale 1 to ${denominator}`);
       // Keep SVG coordinates tied to the exact physical paper size. Only raster buffers round to pixels.
@@ -1374,11 +1376,9 @@ const openDrawingWorkspace = (() => {
       footerRule.setAttribute('y2', ruleY);
       footerTitle.setAttribute('x', margin);
       footerTitle.setAttribute('y', textY);
-      footerTitle.textContent = sheetTitle() + ' \u00b7 ' + viewLabel;
       footerIdentification.setAttribute('x', margin);
       footerIdentification.setAttribute('y', textY + 13);
-      const [number, sheetRevision] = titleFields.slice(1).map((field) => field.value.trim());
-      footerIdentification.textContent = [number, sheetRevision && `REV ${sheetRevision}`].filter(Boolean).join(' · ');
+      updateSheetIdentification();
       // Elevations and upright sections have an edge-on plan. Their footer only needs the scale.
       const mapBasis = Math.abs(camera.el) > 0.01 ? orbitBasis(camera) : null;
       drawScaleIndicator(footerScale, denominator, width - margin, textY, sheetText, mapBasis);
@@ -1404,6 +1404,12 @@ const openDrawingWorkspace = (() => {
     }
   }
   const sheetTitle = () => $('drawingTitle').value.trim() || sourceModel.name;
+  function updateSheetIdentification() {
+    if (!rendered || !sourceModel) return;
+    footerTitle.textContent = `${sheetTitle()} · ${renderedViewLabel}`;
+    const number = titleFields[1].value.trim(), revision = titleFields[2].value.trim();
+    footerIdentification.textContent = [number, revision && `REV ${revision}`].filter(Boolean).join(' · ');
+  }
   function showStatus() {
     if (!loading.hidden) return;
     if (placing) {
@@ -1936,7 +1942,10 @@ const openDrawingWorkspace = (() => {
     geometry = null;
     queueDrawing();
   };
-  for (const field of titleFields) field.oninput = queueDrawing;
+  for (const field of titleFields) field.oninput = () => {
+    saveDrawing();
+    updateSheetIdentification();
+  };
   $('drawingPlanSheet').onchange = (event) => {
     settings.planSheet = event.target.value;
     stopPlacing();
@@ -2012,7 +2021,7 @@ const openDrawingWorkspace = (() => {
     queueDrawing();
   };
   function changeDrawingScale(choice) {
-    if (choice === 'auto') fitDrawing();
+    if (choice === 'auto') setAutoScale(!canMatchCapturedView());
     else {
       keepCenterAtScale(choice);
       if (settings.scale === 'auto') settings.placement.center = true;
@@ -2038,21 +2047,22 @@ const openDrawingWorkspace = (() => {
     settings.glazing = event.target.checked;
     queueDrawing();
   };
+  const canMatchCapturedView = () => settings.view === 'nav' && base?.captureFraming && !settings.placement.fit;
   function syncDrawingScale() {
-    scaleOptions[0].textContent = settings.view === 'nav' && base?.captureFraming && !settings.placement.fit ? 'Match 3D view' : 'Auto fit';
+    scaleOptions[0].textContent = canMatchCapturedView() ? 'Match 3D view' : 'Auto fit';
     for (const option of scaleOptions) {
       const selected = option.value === settings.scale;
       option.setAttribute('aria-checked', String(selected));
       if (selected) scaleButton.textContent = option.textContent;
     }
   }
-  function fitDrawing() {
+  function setAutoScale(fit) {
     settings.scale = 'auto';
-    settings.placement = { x: 0, y: 0, ground: false, center: true, fit: true };
+    settings.placement = { x: 0, y: 0, ground: false, center: fit, fit };
     syncDrawingScale();
     queueDrawing();
   }
-  $('fitDrawing').onclick = fitDrawing;
+  $('fitDrawing').onclick = () => setAutoScale(true);
   $('centerDrawing').onclick = () => {
     settings.placement = { x: 0, y: 0, ground: false, center: true, fit: settings.placement.fit };
     queueDrawing();
@@ -2567,6 +2577,7 @@ const openDrawingWorkspace = (() => {
   load.setBase = setBase;
   load.cancelOrbit = closeSheetOrbit;
   load.refresh = queueDrawing;
+  load.openPrint = () => exportPanel.open('print');
   load.projectState = projectDrawingState;
   return load;
 })();
