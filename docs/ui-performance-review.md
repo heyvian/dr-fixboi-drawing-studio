@@ -6,7 +6,7 @@ Windows and macOS use Qt for the window, operating-system shortcuts, file picker
 
 | Workflow | Review and changes |
 | --- | --- |
-| Launch, File, and Help | The desktop and web use the same landing artwork and File commands. Desktop Help contains updates and feedback, with the startup update check handled by the native app. Web Downloads and feedback remain available from the site's header. |
+| Launch, File, and Help | The desktop and web use the same landing artwork and File commands. Desktop Help contains updates and feedback, with the startup update check handled by the native app. The web header contains Downloads and a feedback command in File. |
 | Open, replace, link, and save | Desktop toolbar and OS Open commands use the same Qt picker and remember the last Open directory. Model, project, Rhino, and screenshot pickers use task-specific filters. Export and project Save dialogs identify the file type and supply its extension. Drag-and-drop and OS file associations use the same import path. |
 | 3D Model and Drawing Sheet | Orbit, pan, zoom, layer visibility, capture, and per-sheet orbit use the shared controls. **Match 3D view** restores the captured framing after using a fixed scale. **Fit** frames the model on the sheet. |
 | Projects, layers, and properties | Saved views carry layer overrides, cameras and sheet settings. Paper, Pens, and Cuts group controls by the task they affect. A narrow desktop window stacks the inspector and project browser below the canvas and keeps the editing, export, and save commands available. The web phone layout provides model and sheet viewing. |
@@ -36,6 +36,10 @@ Five paired repetitions in Chromium on Linux x64 compared V2.11.5 with this rele
 | 63,552 triangles | Four floor drawings | 1,050 ms | 967 ms | 8% |
 
 To reproduce the comparison, run `npm run benchmark` with `STUDIO_BENCH_REFERENCE=a1bd29e` and `STUDIO_BENCH_REPETITIONS=5`. Set `STUDIO_BENCH_MODEL` to a Rhino file to use different geometry. These timings depend on the model and machine. [Benchmark](../tests/benchmark.cjs)
+
+### Embedded Qt renderer
+
+The same 766,920-triangle fixture took 5.29 → 4.31 seconds for the section cut and 25.32 → 18.30 seconds for four floors in the offscreen Linux Qt workspace. The paired hidden-line test varied widely and measured 5.39 → 6.24 seconds. Retesting one revision per process gave 4.19 → 3.92 seconds with V2.11.5 first and 3.47 → 3.27 seconds with V2.11.6 first. Each isolated retest measured five runs after warm-up. The paired Qt test also confirmed matching vector output. These measurements describe the test machine and model.
 
 ## Regression coverage
 
