@@ -10,6 +10,28 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def close_app(app, env):
+    if app.poll() is not None:
+        return
+    try:
+        subprocess.run(["node", "-e", """
+const { openWorkspace, runWorkspaceTest } = require('./tests/workspace-backend.cjs');
+runWorkspaceTest((async () => {
+  const { page } = await openWorkspace();
+  await page.evaluate(() => window.studioWindow.quit());
+})());
+"""], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=10)
+        app.wait(timeout=10)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        if app.poll() is None:
+            app.terminate()
+            try:
+                app.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                app.kill()
+                app.wait()
+
+
 def run(args):
     with tempfile.TemporaryDirectory(prefix="drawing-studio-desktop-test-") as directory:
         profile = Path(directory)
@@ -60,13 +82,7 @@ def run(args):
                 print(log.read()[-10000:], file=sys.stderr)
                 raise
             finally:
-                if app.poll() is None:
-                    app.terminate()
-                    try:
-                        app.wait(timeout=10)
-                    except subprocess.TimeoutExpired:
-                        app.kill()
-                        app.wait()
+                close_app(app, env)
 
 
 if __name__ == "__main__":
