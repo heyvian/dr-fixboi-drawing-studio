@@ -14,9 +14,9 @@ from PySide6.QtCore import QEvent, QSettings, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QPainter, QPalette, QPen, QPixmap, QSurfaceFormat
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
-    QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
-    QListWidget, QMainWindow, QMessageBox, QPushButton, QScrollArea, QSlider, QSpinBox, QSplitter,
-    QStackedWidget, QTabWidget, QToolButton, QVBoxLayout, QWidget,
+    QFileDialog, QFormLayout, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+    QListWidget, QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider, QSpinBox, QSplitter,
+    QStackedWidget, QTabBar, QTabWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
 if not getattr(sys, "frozen", False):
@@ -33,6 +33,7 @@ from project import MODEL_EXTENSIONS
 from progress import DrawingProgress
 from updater import Updates
 from viewport import SheetViewport, Viewport, basis
+from workspace_style import ColourSwatch, PenSample, WORKSPACE_STYLE, action_style, icon, theme
 
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
 NATIVE_BUILD = ROOT if getattr(sys, "frozen", False) else ROOT / "desktop/build/native"
@@ -45,33 +46,11 @@ PAPER_LABELS = {"letter": "Letter · 8.5 × 11 in", "tabloid": "Tabloid · 11 ×
                 "a4": "A4 · 210 × 297 mm", "a3": "A3 · 297 × 420 mm", "a2": "A2 · 420 × 594 mm"}
 
 
-def theme(app):
-    app.setStyle("Fusion")
-    palette = app.palette()
-    for role, color in {
-        QPalette.ColorRole.Window: "#f2eee8", QPalette.ColorRole.Base: "#fcfaf6",
-        QPalette.ColorRole.WindowText: "#211b2a", QPalette.ColorRole.Text: "#211b2a",
-        QPalette.ColorRole.Button: "#e9e2ec", QPalette.ColorRole.ButtonText: "#211b2a",
-        QPalette.ColorRole.Highlight: "#54336c", QPalette.ColorRole.HighlightedText: "#ffffff"
-    }.items():
-        palette.setColor(role, QColor(color))
-    app.setPalette(palette)
-
-
-def primary(button):
-    palette = button.palette()
-    palette.setColor(QPalette.ColorRole.Button, QColor("#dbfc57"))
-    palette.setColor(QPalette.ColorRole.ButtonText, QColor("#211b2a"))
-    button.setPalette(palette)
-    return button
-
-
-def swatch(widget, color):
-    palette = widget.palette()
-    palette.setColor(QPalette.ColorRole.Button, QColor(color))
-    palette.setColor(QPalette.ColorRole.ButtonText,
-                     QColor("#ffffff" if QColor(color).lightnessF() < .45 else "#211b2a"))
-    widget.setPalette(palette)
+def command_button(text, glyph=None, primary=False):
+    button = QPushButton(text)
+    if glyph:
+        button.setIcon(icon(glyph))
+    return action_style(button) if primary else button
 
 
 def combo(labels):
@@ -100,11 +79,30 @@ def pane():
     widget = QWidget()
     content = QFormLayout(widget)
     content.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+    content.setContentsMargins(9, 9, 9, 9)
+    content.setVerticalSpacing(8)
     area = QScrollArea()
     area.setWidgetResizable(True)
     area.setFrameShape(QFrame.Shape.NoFrame)
+    area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     area.setWidget(widget)
     return area, content
+
+
+def property_group(parent, title):
+    card = QFrame()
+    card.setProperty("panelCard", True)
+    form = QFormLayout(card)
+    form.setContentsMargins(10, 9, 10, 10)
+    form.setHorizontalSpacing(10)
+    form.setVerticalSpacing(6)
+    form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+    form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+    caption = QLabel(title)
+    caption.setProperty("panelHeading", True)
+    form.addRow(caption)
+    parent.addRow(card)
+    return form
 
 
 def text_label(text, bold=False):
@@ -155,7 +153,6 @@ class Window(QMainWindow):
         self.source_path = None
         self.current_sheet = None
         self.current_frame = None
-        self.guide_kind = "volume"
         self.importing = self.rendering = self.syncing = self.closing = False
         self.revision = 0
         self.view_mode = "nav"
@@ -191,6 +188,7 @@ class Window(QMainWindow):
 
     def build_interface(self):
         central = QWidget()
+        central.setStyleSheet(WORKSPACE_STYLE)
         outer = QVBoxLayout(central)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
@@ -200,23 +198,20 @@ class Window(QMainWindow):
         top.setContentsMargins(16, 13, 16, 13)
         self.file_button, self.help_button = QToolButton(), QToolButton()
         for button, caption in ((self.file_button, "File"), (self.help_button, "Help")):
-            from PySide6.QtWidgets import QMenu
             button.setText(caption)
+            button.setProperty("menuRole", True)
             button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
             button.setMenu(QMenu(button))
             top.addWidget(button)
-        primary(self.file_button)
+        action_style(self.file_button)
+        action_style(self.help_button, "workspace")
         self.filename = text_label("")
-        self.filename.setAutoFillBackground(True)
-        self.filename.setMargin(5)
-        name_palette = self.filename.palette()
-        name_palette.setColor(QPalette.ColorRole.Window, QColor("#e8dfd0"))
-        self.filename.setPalette(name_palette)
+        self.filename.setProperty("documentName", True)
         self.filename.hide()
         top.addWidget(self.filename)
         self.mode_buttons = {}
         for mode, text in (("nav", "3D Model"), ("draw", "Drawing Sheet")):
-            button = QPushButton(text, checkable=True)
+            button = action_style(QPushButton(text, checkable=True), "workspace")
             button.clicked.connect(lambda _checked, m=mode: self.show_mode(m))
             button.setEnabled(False)
             self.mode_buttons[mode] = button
@@ -250,7 +245,7 @@ class Window(QMainWindow):
         subtitle.setWordWrap(True)
         intro.addWidget(subtitle)
         buttons = QHBoxLayout()
-        open_button = primary(QPushButton("Open model or project"))
+        open_button = command_button("Open model or project", "open", primary=True)
         open_button.clicked.connect(lambda: self.pick_file("open"))
         sample_button = QPushButton("Load sample")
         sample_button.clicked.connect(lambda: self.open_path(None))
@@ -267,28 +262,49 @@ class Window(QMainWindow):
         split.setChildrenCollapsible(False)
         self.modes.addWidget(split)
         self.left = QWidget()
-        self.left.setMinimumWidth(170)
+        self.left.setMinimumWidth(185)
         left = QVBoxLayout(self.left)
         left.setContentsMargins(0, 0, 0, 0)
         left.addWidget(self.section("PROJECT BROWSER"))
-        left.addWidget(text_label("Saved views", True))
+        side = QVBoxLayout()
+        side.setContentsMargins(8, 3, 8, 8)
+        side.setSpacing(7)
+        left.addLayout(side, 1)
+        side.addWidget(text_label("Saved views", True))
         self.saved = QListWidget()
         self.saved.setAccessibleName("Saved views")
         self.saved.setMaximumHeight(180)
         self.saved.itemDoubleClicked.connect(lambda _item: self.edit_view("open"))
-        left.addWidget(self.saved)
-        view_buttons = QGridLayout()
-        for i, (command, label) in enumerate((("open", "Open view"), ("new", "Save as…"), ("update", "Update"),
-                                            ("rename", "Rename"), ("delete", "Delete"))):
-            button = QPushButton(label)
-            button.clicked.connect(lambda _, c=command: self.edit_view(c))
-            view_buttons.addWidget(button, i // 2, i % 2)
-        left.addLayout(view_buttons)
-        left.addWidget(text_label("Model layers", True))
+        side.addWidget(self.saved)
+        self.saved_empty = QLabel("No saved views")
+        self.saved_empty.setProperty("panelHint", True)
+        side.addWidget(self.saved_empty)
+        self.saved.hide()
+        view_buttons = QHBoxLayout()
+        save_view = command_button("Save view…", "add")
+        save_view.clicked.connect(lambda: self.edit_view("new"))
+        view_buttons.addWidget(save_view, 1)
+        more = QToolButton()
+        more.setText("⋯")
+        more.setAccessibleName("Saved view actions")
+        more.setToolTip("Open, update, rename, or delete the selected view")
+        more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QMenu(more)
+        for command, label in (("open", "Open view"), ("update", "Update view"),
+                               ("rename", "Rename…"), ("delete", "Delete…")):
+            menu.addAction(label).triggered.connect(lambda _checked, c=command: self.edit_view(c))
+        more.setMenu(menu)
+        more.setEnabled(False)
+        self.saved.currentRowChanged.connect(lambda index: more.setEnabled(index >= 0))
+        view_buttons.addWidget(more)
+        side.addLayout(view_buttons)
+        side.addSpacing(7)
+        side.addWidget(text_label("Model layers", True))
         self.layer_scroll = QScrollArea()
         self.layer_scroll.setWidgetResizable(True)
         self.layer_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        left.addWidget(self.layer_scroll, 1)
+        self.layer_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        side.addWidget(self.layer_scroll, 1)
         split.addWidget(self.left)
         center = QWidget()
         content = QVBoxLayout(center)
@@ -297,11 +313,11 @@ class Window(QMainWindow):
         self.workspace_title = text_label("Model space", True)
         tools.addWidget(self.workspace_title)
         tools.addStretch()
-        self.capture = primary(QPushButton("Capture to sheet"))
+        self.capture = command_button("Capture to sheet", "capture", primary=True)
         self.capture.clicked.connect(self.capture_view)
-        self.orbit = QPushButton("Orbit view")
+        self.orbit = command_button("Orbit view", "orbit")
         self.orbit.clicked.connect(self.toggle_sheet_orbit)
-        self.export = primary(QPushButton("Export…"))
+        self.export = command_button("Export…", "export", primary=True)
         self.export.clicked.connect(self.export_dialog)
         for item in (self.capture, self.orbit, self.export):
             tools.addWidget(item)
@@ -311,7 +327,7 @@ class Window(QMainWindow):
         toolbar.setContentsMargins(0, 0, 0, 0)
         self.projections = {}
         for key, name in VIEWS.items():
-            button = QPushButton(name, checkable=True)
+            button = action_style(QPushButton(name, checkable=True), "projection")
             button.clicked.connect(lambda _checked, k=key: self.projection(k))
             toolbar.addWidget(button)
             self.projections[key] = button
@@ -319,7 +335,7 @@ class Window(QMainWindow):
         self.scale = combo({key: "Auto fit / match view" if key == "auto" else "1:" + key for key in SCALES})
         self.scale.currentIndexChanged.connect(lambda: self.setting("scale", self.scale.currentData()))
         toolbar.addWidget(self.scale)
-        self.fit = QPushButton("Fit")
+        self.fit = command_button("Fit", "fit")
         self.fit.clicked.connect(self.fit_view)
         toolbar.addWidget(self.fit)
         self.pick_center = QPushButton("Set orbit centre")
@@ -339,7 +355,7 @@ class Window(QMainWindow):
         content.addWidget(self.drawings, 1)
         split.addWidget(center)
         right = QWidget()
-        right.setMinimumWidth(245)
+        right.setMinimumWidth(302)
         inspector = QVBoxLayout(right)
         inspector.setContentsMargins(0, 0, 0, 0)
         inspector.addWidget(self.section("PROPERTIES"))
@@ -347,7 +363,7 @@ class Window(QMainWindow):
         self.tabs.currentChanged.connect(lambda: self.sync_guide())
         inspector.addWidget(self.tabs, 1)
         split.addWidget(right)
-        split.setSizes([205, 910, 262])
+        split.setSizes([224, 849, 343])
         split.setStretchFactor(1, 1)
         self.make_inspector()
         self.banner = QWidget()
@@ -389,15 +405,20 @@ class Window(QMainWindow):
             for label, original in (("File", file), ("Help", help_menu)):
                 native = menu.addMenu(label)
                 native.addActions(original.actions())
+            if menu.isNativeMenuBar():
+                self.file_button.hide()
+                self.help_button.hide()
         for action in (self.replace_action, self.save_action, self.print_action, self.details_action):
             action.setEnabled(False)
 
     def make_inspector(self):
         view, form = pane()
         self.tabs.addTab(view, "View")
+        camera = property_group(form, "Orientation")
         self.heading = combo({i * 45: name for i, name in enumerate(("N", "NE", "E", "SE", "S", "SW", "W", "NW"))})
         self.heading.currentIndexChanged.connect(self.change_heading)
-        form.addRow("Orientation", self.heading)
+        camera.addRow("Direction", self.heading)
+        form = property_group(form, "Drawing appearance")
         self.render_mode = combo({"linework": "Linework", "color": "Shaded colours", "flat": "Flat colours"})
         self.render_mode.currentIndexChanged.connect(lambda: self.setting("mode", self.render_mode.currentData()))
         form.addRow("Rendering", self.render_mode)
@@ -411,19 +432,20 @@ class Window(QMainWindow):
 
         paper, form = pane()
         self.tabs.addTab(paper, "Paper")
+        page_setup = property_group(form, "Page setup")
         self.paper_size = combo(PAPER_LABELS)
         self.paper_size.currentIndexChanged.connect(lambda: self.setting("paper", self.paper_size.currentData()))
-        form.addRow("Paper size", self.paper_size)
-        custom = QPushButton("Custom paper size…")
+        page_setup.addRow("Paper size", self.paper_size)
+        custom = command_button("Custom paper size…", "add")
         custom.clicked.connect(self.custom_paper)
-        form.addRow(custom)
+        page_setup.addRow(custom)
         self.orientation = combo({"landscape": "Landscape", "portrait": "Portrait"})
         self.orientation.currentIndexChanged.connect(lambda: self.setting("orientation", self.orientation.currentData()))
-        form.addRow("Orientation", self.orientation)
-        self.paper_ink = QPushButton("Choose…")
+        page_setup.addRow("Orientation", self.orientation)
+        self.paper_ink = ColourSwatch("Paper colour")
         self.paper_ink.clicked.connect(lambda: self.set_color("paper", pen=True))
-        form.addRow("Paper colour", self.paper_ink)
-        form.addRow(text_label("Title block", True))
+        page_setup.addRow("Paper colour", self.paper_ink)
+        form = property_group(form, "Title block")
         self.titles = [QLineEdit() for _ in range(4)]
         for index, label in enumerate(("Sheet title", "Sheet no.", "Revision", "View title")):
             field = self.titles[index]
@@ -438,32 +460,40 @@ class Window(QMainWindow):
 
         pens, form = pane()
         self.tabs.addTab(pens, "Pens")
+        weights = property_group(form, "Line weights")
         self.pen_mode = combo({"distance": "Camera distance", "component": "Layers", "profile": "Outlines and detail",
                                "rhino": "Rhino print widths by layer"})
         self.pen_mode.currentIndexChanged.connect(lambda: self.pen_setting("mode", self.pen_mode.currentData()))
-        form.addRow("Weight assignment", self.pen_mode)
+        weights.addRow("Assignment", self.pen_mode)
         self.pen_count = QSpinBox()
         self.pen_count.setRange(1, 5)
         self.pen_count.valueChanged.connect(self.change_pen_count)
-        form.addRow("Number of pens", self.pen_count)
+        weights.addRow("Number of pens", self.pen_count)
         self.pen_widths = []
         self.pen_colors = []
+        self.pen_samples = []
         self.pen_rows = []
         for i in range(5):
             row = QWidget()
             layout = QHBoxLayout(row)
             layout.setContentsMargins(0, 0, 0, 0)
             line = numeric(.01, 5, .01, 2)
+            line.setAccessibleName(f"Pen {i + 1} width in millimetres")
+            line.setSuffix(" mm")
             line.valueChanged.connect(lambda value, index=i: self.change_pen(index, "widths", value))
-            color = QPushButton("Colour")
+            color = ColourSwatch(f"Pen {i + 1} colour", compact=True)
             color.clicked.connect(lambda _, index=i: self.set_pen_color(index))
-            layout.addWidget(line)
+            sample = PenSample()
+            layout.addWidget(sample)
+            layout.addWidget(line, 1)
             layout.addWidget(color)
-            caption = QLabel(f"Pen {i + 1} (mm)")
-            form.addRow(caption, row)
+            caption = QLabel(f"Pen {i + 1}")
+            weights.addRow(caption, row)
             self.pen_widths.append(line)
             self.pen_colors.append(color)
+            self.pen_samples.append(sample)
             self.pen_rows.append((caption, row))
+        form = property_group(form, "Edge emphasis")
         self.outlines = QCheckBox("Key outlines")
         self.outlines.toggled.connect(lambda value: self.pen_setting("componentOutlines", value))
         form.addRow(self.outlines)
@@ -471,27 +501,37 @@ class Window(QMainWindow):
         self.silhouette.toggled.connect(lambda value: self.pen_setting("silhouette", value))
         form.addRow(self.silhouette)
 
-        cuts, form = pane()
-        self.tabs.addTab(cuts, "Cuts")
+        self.cut_tabs = QTabWidget()
+        self.tabs.addTab(self.cut_tabs, "Cuts")
+        self.volume_panel, volumes = pane()
+        self.plane_panel, planes = pane()
+        appearance, fill = pane()
+        self.cut_tabs.addTab(self.volume_panel, "Objects")
+        self.cut_tabs.addTab(self.plane_panel, "Planes")
+        self.cut_tabs.addTab(appearance, "Fill and hatch")
+        self.cut_tabs.currentChanged.connect(lambda: self.sync_guide())
+
+        form = property_group(fill, "Exposed cut faces")
         self.cut_treatment = combo({"none": "Outline only", "solid": "Solid fill", "diagonal": "Diagonal hatch",
                                      "crosshatch": "Crosshatch"})
         self.cut_treatment.currentIndexChanged.connect(lambda: self.setting("cutTreatment", self.cut_treatment.currentData()))
         form.addRow("Treatment", self.cut_treatment)
-        self.cut_ink = QPushButton("Choose…")
+        self.cut_ink = ColourSwatch("Cut colour")
         self.cut_ink.clicked.connect(lambda: self.set_color("cutColor"))
         form.addRow("Cut colour", self.cut_ink)
         self.hatch_spacing = numeric(.5, 20, .5, 1)
         self.hatch_spacing.valueChanged.connect(lambda value: self.setting("hatchSpacing", value))
         form.addRow("Hatch spacing (mm)", self.hatch_spacing)
-        form.addRow(text_label("Clipping planes", True))
+        self.fill_form = form
+        form = property_group(planes, "Clipping planes")
         buttons = QWidget()
         row = QHBoxLayout(buttons)
         row.setContentsMargins(0, 0, 0, 0)
-        add, delete = QPushButton("Add plane"), QPushButton("Remove")
+        add, self.remove_plane_button = command_button("Add plane", "add"), QPushButton("Remove")
         add.clicked.connect(self.add_plane)
-        delete.clicked.connect(self.remove_plane)
+        self.remove_plane_button.clicked.connect(self.remove_plane)
         row.addWidget(add)
-        row.addWidget(delete)
+        row.addWidget(self.remove_plane_button)
         form.addRow(buttons)
         self.plane_choice = QComboBox()
         self.plane_choice.currentIndexChanged.connect(self.select_plane)
@@ -512,20 +552,22 @@ class Window(QMainWindow):
         self.cut_slider.setAccessibleName("Clipping plane offset")
         self.cut_slider.setTracking(False)
         self.cut_slider.valueChanged.connect(lambda value: self.plane_setting("offset", value / 1000))
-        centered = QPushButton("Zero")
-        centered.clicked.connect(lambda: self.set_plane_offset(0))
+        self.zero_plane = QPushButton("Zero")
+        self.zero_plane.clicked.connect(lambda: self.set_plane_offset(0))
         offset_row.addWidget(self.cut_slider, 1)
-        offset_row.addWidget(centered)
+        offset_row.addWidget(self.zero_plane)
         form.addRow(offset_controls)
         self.flip = QCheckBox("Flip kept side")
         self.flip.toggled.connect(lambda value: self.plane_setting("flip", value))
         form.addRow(self.flip)
-        align = QPushButton("Align view to plane")
-        align.clicked.connect(lambda: self.projection("aligned"))
-        form.addRow(align)
+        self.align_plane = command_button("Align view to plane", "fit")
+        self.align_plane.clicked.connect(lambda: self.projection("aligned"))
+        form.addRow(self.align_plane)
+        form = property_group(planes, "Section view")
         self.section_projection = combo({"orthographic": "Orthographic", "perspective": "Section perspective"})
         self.section_projection.currentIndexChanged.connect(lambda:
             self.setting("sectionProjection", self.section_projection.currentData()))
+        self.section_projection.currentIndexChanged.connect(self.update_cut_fields)
         form.addRow("Section projection", self.section_projection)
         self.section_lens = numeric(8, 200, 1, 0)
         self.section_lens.valueChanged.connect(lambda value: self.setting("sectionLens", value))
@@ -533,53 +575,85 @@ class Window(QMainWindow):
         self.section_origin = combo({"sheet": "Point on sheet", "camera": "Captured 3D camera"})
         self.section_origin.currentIndexChanged.connect(lambda:
             self.setting("sectionOrigin", self.section_origin.currentData()))
+        self.section_origin.currentIndexChanged.connect(self.update_cut_fields)
         form.addRow("Perspective origin", self.section_origin)
-        camera_button = QPushButton("Use current 3D camera")
-        camera_button.clicked.connect(self.capture_section_camera)
-        form.addRow(camera_button)
+        self.section_camera_button = command_button("Use current 3D camera", "capture")
+        self.section_camera_button.clicked.connect(self.capture_section_camera)
+        form.addRow(self.section_camera_button)
         self.section_origin_x = numeric(0, 100, 5, 0)
         self.section_origin_x.valueChanged.connect(lambda value: self.change_section_origin(0, value))
         form.addRow("Perspective origin X (%)", self.section_origin_x)
         self.section_origin_y = numeric(0, 100, 5, 0)
         self.section_origin_y.valueChanged.connect(lambda value: self.change_section_origin(1, value))
         form.addRow("Perspective origin Y (%)", self.section_origin_y)
+        self.section_form = form
+        form = property_group(planes, "Floor plans")
         self.storey = numeric(1, 20, .1)
         self.storey.valueChanged.connect(lambda value: self.setting("storey", value))
         form.addRow("Storey height (m)", self.storey)
-        form.addRow(text_label("Clipping objects", True))
+        form = property_group(volumes, "Clipping objects")
         self.volume_kind = combo({"box": "Rectangular prism", "spheroid": "Spheroid", "model": "Model object"})
-        self.volume_kind.currentIndexChanged.connect(lambda: self.volume_source.setVisible(self.volume_kind.currentData() == "model"))
         form.addRow("Shape", self.volume_kind)
         self.volume_source = QComboBox()
         self.volume_source.setAccessibleName("Source clipping object")
-        self.volume_source.hide()
-        form.addRow(self.volume_source)
+        self.volume_source.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.volume_source.setMinimumContentsLength(16)
+        form.addRow("Source object", self.volume_source)
+        form.setRowVisible(self.volume_source, False)
+        self.volume_kind.currentIndexChanged.connect(lambda _index, layout=form:
+            layout.setRowVisible(self.volume_source, self.volume_kind.currentData() == "model"))
         volume_actions = QWidget()
         actions = QHBoxLayout(volume_actions)
         actions.setContentsMargins(0, 0, 0, 0)
-        add_object, remove_object = QPushButton("Add object"), QPushButton("Remove")
+        add_object, self.remove_volume_button = command_button("Add object", "add"), QPushButton("Remove")
         add_object.clicked.connect(self.add_volume)
-        remove_object.clicked.connect(self.remove_volume)
+        self.remove_volume_button.clicked.connect(self.remove_volume)
         actions.addWidget(add_object)
-        actions.addWidget(remove_object)
+        actions.addWidget(self.remove_volume_button)
         form.addRow(volume_actions)
         self.volumes = QComboBox()
         self.volumes.currentIndexChanged.connect(self.select_volume)
-        form.addRow("Clipping object", self.volumes)
-        self.volume_mode = combo({"inside": "Keep inside objects", "outside": "Keep outside objects"})
+        form.addRow("Selected object", self.volumes)
+        self.volume_mode = combo({"inside": "Inside all objects combined", "outside": "Outside all objects combined"})
         self.volume_mode.currentIndexChanged.connect(lambda: self.setting("volumeMode", self.volume_mode.currentData()))
-        form.addRow("Keep geometry", self.volume_mode)
+        form.addRow("Keep", self.volume_mode)
+        form = property_group(volumes, "Selected object transform")
         self.volume_values = []
-        for i, label in enumerate(("X position (m)", "Y position (m)", "Z position (m)",
-                                   "Width (m)", "Depth (m)", "Height (m)")):
-            field = numeric(-1e6 if i < 3 else .001, 1e6)
-            field.valueChanged.connect(lambda value, index=i: self.volume_value(index, value))
-            self.volume_values.append(field)
-            form.addRow(label, field)
-        self.guide_choice = combo({"plane": "Move selected plane", "volume": "Move selected object"})
-        select(self.guide_choice, "volume")
-        self.guide_choice.currentIndexChanged.connect(self.select_guide)
-        form.addRow("Drawing handle", self.guide_choice)
+        for group, labels in (("Position (m)", ("X", "Y", "Z")), ("Dimensions (m)", ("Width", "Depth", "Height"))):
+            fields = QWidget()
+            columns = QHBoxLayout(fields)
+            columns.setContentsMargins(0, 0, 0, 0)
+            columns.setSpacing(4)
+            for label in labels:
+                column = QVBoxLayout()
+                column.setSpacing(3)
+                index = len(self.volume_values)
+                field = numeric(-1e6 if index < 3 else .001, 1e6)
+                field.setAccessibleName(f"{label} {'position' if index < 3 else 'size'} in metres")
+                field.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+                field.valueChanged.connect(lambda value, i=index: self.volume_value(i, value))
+                self.volume_values.append(field)
+                column.addWidget(QLabel(label))
+                column.addWidget(field)
+                columns.addLayout(column, 1)
+            form.addRow(QLabel(group))
+            form.addRow(fields)
+        hint = QLabel("Drag an axis handle on the sheet to move the selected object.")
+        hint.setProperty("panelHint", True)
+        hint.setWordWrap(True)
+        form.addRow(hint)
+        self.cut_treatment.currentIndexChanged.connect(self.update_cut_fields)
+
+    def update_cut_fields(self):
+        treatment = self.cut_treatment.currentData()
+        self.fill_form.setRowVisible(self.hatch_spacing, treatment in ("diagonal", "crosshatch"))
+        perspective = self.section_projection.currentData() == "perspective"
+        from_camera = self.section_origin.currentData() == "camera"
+        for field, visible in ((self.section_lens, perspective), (self.section_origin, perspective),
+                               (self.section_camera_button, perspective and from_camera),
+                               (self.section_origin_x, perspective and not from_camera),
+                               (self.section_origin_y, perspective and not from_camera)):
+            self.section_form.setRowVisible(field, visible)
 
     def status_bar(self, text):
         self.statusBar().showMessage(text)
@@ -640,7 +714,8 @@ class Window(QMainWindow):
                 return
             self.source_path = path
             self.current_sheet = self.current_frame = self.sheet_view.sheet = None
-            self.filename.setText(self.project.name)
+            self.filename.setText(self.filename.fontMetrics().elidedText(self.project.name, Qt.TextElideMode.ElideRight, 210))
+            self.filename.setToolTip(self.project.name)
             self.filename.show()
             self.modes.setCurrentIndex(1)
             for button in self.mode_buttons.values():
@@ -669,6 +744,8 @@ class Window(QMainWindow):
     def refresh_views(self):
         self.saved.clear()
         self.saved.addItems([view["name"] for view in self.project.views])
+        self.saved.setVisible(bool(self.project.views))
+        self.saved_empty.setVisible(not self.project.views)
 
     def refresh_layers(self):
         content = QWidget()
@@ -678,16 +755,22 @@ class Window(QMainWindow):
         colors = self.project.working.get("layerColours", {})
         for layer in self.model.layers:
             row = QHBoxLayout()
-            visible = QCheckBox(layer.label)
+            row.setSpacing(5)
+            visible = QCheckBox()
+            visible.setAccessibleName(f"Show {layer.label}")
+            visible.setToolTip(f"Show {layer.label}")
             visible.setChecked(layer.key not in hidden)
             visible.toggled.connect(lambda value, key=layer.key: self.layer_changed(key, value))
-            choose = QPushButton()
-            choose.setFixedWidth(24)
-            choose.setAccessibleName(f"{layer.label} colour")
+            name = QLabel(layer.label)
+            name.setWordWrap(True)
+            name.setToolTip(layer.label)
+            name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+            choose = ColourSwatch(f"{layer.label} colour", compact=True)
             color = colors.get(layer.key, QColor(*layer.color).name())
-            swatch(choose, color)
+            choose.set_colour(color)
             choose.clicked.connect(lambda _, key=layer.key, current=color: self.layer_color(key, current))
-            row.addWidget(visible, 1)
+            row.addWidget(visible)
+            row.addWidget(name, 1)
             row.addWidget(choose)
             layout.addLayout(row)
         layout.addStretch()
@@ -802,9 +885,10 @@ class Window(QMainWindow):
                 row.setVisible(i < len(widths))
                 if i < len(widths):
                     self.pen_widths[i].setValue(widths[i])
-                    swatch(self.pen_colors[i], colors[i])
-            swatch(self.paper_ink, pen.get("paper", "#ffffff"))
-            swatch(self.cut_ink, settings.get("cutColor", "#000000"))
+                    self.pen_colors[i].set_colour(colors[i])
+                    self.pen_samples[i].set_pen(widths[i], colors[i])
+            self.paper_ink.set_colour(pen.get("paper", "#ffffff"))
+            self.cut_ink.set_colour(settings.get("cutColor", "#000000"))
             self.plane_choice.clear()
             plane = cut_plane(settings)
             for i, row in enumerate(settings["planes"]):
@@ -819,8 +903,10 @@ class Window(QMainWindow):
                 self.cut_slider.setRange(-extent * 1000, extent * 1000)
                 self.cut_slider.setValue(round(plane["offset"] * 1000))
                 self.flip.setChecked(bool(plane.get("flip")))
-            for field in (self.plane_choice, self.axis, self.angle, self.offset, self.cut_slider, self.flip):
+            for field in (self.plane_choice, self.axis, self.offset, self.cut_slider, self.flip,
+                          self.zero_plane, self.remove_plane_button, self.align_plane, self.section_projection):
                 field.setEnabled(bool(plane))
+            self.angle.setEnabled(bool(plane) and plane["axis"] == "vertical")
             select(self.cut_treatment, settings.get("cutTreatment", "solid"))
             self.hatch_spacing.setValue(settings.get("hatchSpacing", 2))
             self.storey.setValue(settings.get("storey", self.model.storey))
@@ -837,6 +923,8 @@ class Window(QMainWindow):
                 self.volumes.addItem(f"{index + 1}. {tags.get(volume['kind'], 'Object')}", volume["id"])
             volume = self.selected_volume()
             self.volumes.setEnabled(volume is not None)
+            self.remove_volume_button.setEnabled(volume is not None)
+            self.volume_mode.setEnabled(volume is not None)
             if volume:
                 select(self.volumes, volume["id"])
                 x, z, y = volume["center"]
@@ -847,6 +935,7 @@ class Window(QMainWindow):
                 field.setEnabled(volume is not None)
         finally:
             self.syncing = False
+        self.update_cut_fields()
         self.sync_guide()
 
     def display_mode_actions(self, drawing):
@@ -856,7 +945,9 @@ class Window(QMainWindow):
         self.orbit.setVisible(drawing)
         self.orbit.setText("Back to sheet" if self.sheet_orbit else "Orbit view")
         self.export.setVisible(drawing and not self.sheet_orbit)
-        self.export.setEnabled(self.current_sheet is not None and not self.rendering)
+        ready = drawing and not self.sheet_orbit and self.current_sheet is not None and not self.rendering
+        self.export.setEnabled(ready)
+        self.print_action.setEnabled(ready)
         self.pick_center.setVisible(not drawing or self.sheet_orbit)
         for mode, button in self.mode_buttons.items():
             button.setChecked(mode == self.view_mode)
@@ -887,10 +978,15 @@ class Window(QMainWindow):
 
     def change_pen(self, index, key, value):
         if not self.syncing and self.project:
-            array = self.project.settings.setdefault("pens", {}).setdefault(key, list(DEFAULT_WIDTHS) if key == "widths"
-                                                                           else ["#000000"] * 3)
+            pens = self.project.settings.setdefault("pens", {})
+            array = pens.setdefault(key, list(DEFAULT_WIDTHS) if key == "widths" else ["#000000"] * 3)
             if index < len(array):
                 array[index] = value
+                if key == "colors":
+                    self.pen_colors[index].set_colour(value)
+                widths = pens.get("widths", DEFAULT_WIDTHS)
+                colors = pens.get("colors", ["#000000"] * len(widths))
+                self.pen_samples[index].set_pen(widths[index], colors[index])
                 self.queue_sheet()
 
     def set_pen_color(self, index):
@@ -1072,7 +1168,7 @@ class Window(QMainWindow):
         number = max([p["id"] for p in planes] + [0]) + 1
         planes.append(dict(id=number, axis="vertical", angle=0, offset=0, floor=None, flip=False))
         self.project.settings["selected"] = number
-        select(self.guide_choice, "plane")
+        self.cut_tabs.setCurrentWidget(self.plane_panel)
         self.sync_controls()
         self.queue_sheet()
 
@@ -1146,7 +1242,7 @@ class Window(QMainWindow):
             item.update(objectId=chosen.id, center=((low + high) / 2).tolist(), size=(high - low).tolist())
         volumes.append(item)
         settings["selectedVolume"] = number
-        select(self.guide_choice, "volume")
+        self.cut_tabs.setCurrentWidget(self.volume_panel)
         self.sync_controls()
         self.queue_sheet()
 
@@ -1172,24 +1268,21 @@ class Window(QMainWindow):
             item["size"][(0, 2, 1)[index - 3]] = value
         self.queue_sheet()
 
-    def select_guide(self):
-        self.guide_kind = self.guide_choice.currentData()
-        self.sync_guide()
-
     def sync_guide(self):
-        if not hasattr(self, "sheet_view") or not hasattr(self, "tabs"):
+        if not hasattr(self, "cut_tabs"):
             return
         self.sheet_view.guide = None
-        if self.current_frame and self.project and self.tabs.currentIndex() == 3:
+        if self.current_frame and self.project and self.tabs.currentWidget() is self.cut_tabs:
             camera = self.current_frame["camera"]
             right, up, _ = basis(camera)
             x, y, scale = self.current_frame["mapping"]
             projection = scale * np.stack((right, -up), axis=1)
-            if self.guide_kind == "volume" and (item := self.selected_volume()):
+            tool = self.cut_tabs.currentWidget()
+            if tool is self.volume_panel and (item := self.selected_volume()):
                 center = np.asarray(item["center"]) @ projection + [x, y]
                 self.sheet_view.guide = (center, [(("volume", i), vector, color)
                     for i, (vector, color) in enumerate(zip(projection, ("#aa3431", "#27864e", "#285a96")))])
-            elif self.guide_kind == "plane" and (plane := cut_plane(self.project.settings)):
+            elif tool is self.plane_panel and (plane := cut_plane(self.project.settings)):
                 equation = plane_equation(plane, self.project.settings.get("storey", self.model.storey))
                 normal = np.asarray(equation[:3])
                 center = (self.model.low + self.model.high) / 2
@@ -1209,6 +1302,7 @@ class Window(QMainWindow):
         self.revision += 1
         if self.view_mode == "draw":
             self.export.setEnabled(False)
+            self.print_action.setEnabled(False)
             self.render_timer.start()
 
     def render(self):
@@ -1221,6 +1315,10 @@ class Window(QMainWindow):
         revision = self.revision
         progress = self.progress.begin("Generating drawing…", model, work["geometryQuality"], work)
 
+        def draw():
+            frame = request(model, engine, manifest, work)
+            return frame, sheet_for(model, work, frame) if revision == self.revision else None
+
         def done(result):
             self.rendering = False
             if progress:
@@ -1230,20 +1328,19 @@ class Window(QMainWindow):
                     self.render_timer.start()
                 return
             try:
-                frame = result.result()
-                self.current_sheet = sheet_for(model, self.project.working, frame)
+                frame, self.current_sheet = result.result()
                 self.current_frame = frame
             except (ValueError, TypeError, RuntimeError) as error:
                 self.status_bar(f"Could not draw the sheet. {error}")
                 return
             self.sheet_view.sheet = self.current_sheet
-            self.sheet_view.update()
-            self.export.setEnabled(True)
+            self.refresh_annotations()
+            self.display_mode_actions(True)
             self.sync_guide()
             warning = f" · {frame['warnings'][0]}" if frame["warnings"] else ""
             self.status_bar(f"{title_for(model, self.project.working)[2]} · 1:{self.current_sheet.denominator}{warning}")
 
-        self.dispatch(lambda: request(model, engine, manifest, work), done)
+        self.dispatch(draw, done)
 
     def file_details(self):
         if self.model:
@@ -1274,32 +1371,51 @@ class Window(QMainWindow):
             return
         dialog = QDialog(self)
         dialog.setWindowTitle("Export drawing")
+        dialog.setStyleSheet(WORKSPACE_STYLE)
+        dialog.setMinimumWidth(360)
         fields = QFormLayout(dialog)
-        format = combo({"svg": "SVG vector drawing", "pdf": "Vector PDF", "psd": "Layered Photoshop file",
-                        "print": "Print to printer"})
-        if initial:
-            select(format, initial)
-        fields.addRow("Format", format)
+        formats = QTabBar()
+        formats.setAccessibleName("Output format")
+        formats.setExpanding(True)
+        for kind, label in (("svg", "SVG"), ("pdf", "PDF"), ("psd", "PSD"), ("print", "Print")):
+            formats.setTabData(formats.addTab(label), kind)
+        fields.addRow(formats)
+        options = property_group(fields, "Output options")
         paper = QCheckBox("Include paper background")
         paper.setChecked(True)
-        fields.addRow(paper)
+        options.addRow(paper)
         annotations = QCheckBox("Include titles and scale")
         annotations.setChecked(True)
-        fields.addRow(annotations)
+        options.addRow(annotations)
         floors = QCheckBox("One sheet per floor")
-        floors.setEnabled(format.currentData() in ("pdf", "print"))
-        format.currentIndexChanged.connect(lambda: floors.setEnabled(format.currentData() in ("pdf", "print")))
-        fields.addRow(floors)
+        options.addRow(floors)
         resolution = combo({72: "72 ppi", 150: "150 ppi", 300: "300 ppi", 600: "600 ppi"})
         select(resolution, 300)
-        fields.addRow("PSD resolution", resolution)
+        options.addRow("Resolution", resolution)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        save = action_style(buttons.button(QDialogButtonBox.StandardButton.Ok))
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
         fields.addRow(buttons)
+
+        def show_output(index):
+            kind = formats.tabData(index)
+            for field in (paper, annotations):
+                options.setRowVisible(field, kind != "print")
+            options.setRowVisible(floors, kind in ("pdf", "print"))
+            options.setRowVisible(resolution, kind == "psd")
+            save.setText("Choose printer…" if kind == "print" else f"Save {kind.upper()}…")
+
+        formats.currentChanged.connect(show_output)
+        if initial:
+            for index in range(formats.count()):
+                if formats.tabData(index) == initial:
+                    formats.setCurrentIndex(index)
+                    break
+        show_output(formats.currentIndex())
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        kind, model = format.currentData(), self.model
+        kind, model = formats.tabData(formats.currentIndex()), self.model
         path = None
         if kind != "print":
             name = f"{self.project.name}-{self.project.settings.get('view', 'axo')}-1-{self.current_sheet.denominator}.{kind}"
@@ -1324,7 +1440,7 @@ class Window(QMainWindow):
             except (OSError, ValueError, RuntimeError) as error:
                 QMessageBox.warning(self, "Output failed", str(error))
 
-        if floors.isEnabled() and floors.isChecked():
+        if kind in ("pdf", "print") and floors.isChecked():
             engine, manifest, work = self.scene, self.project.manifest, deepcopy(self.project.working)
             work["geometryQuality"] = self.quality.currentData()
             work["settings"]["view"] = "plan"

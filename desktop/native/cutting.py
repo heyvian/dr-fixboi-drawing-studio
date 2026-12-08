@@ -5,6 +5,7 @@ import json
 
 import numpy as np
 
+from _drawing_engine import MeshClip
 from cad import PlacedCadBody, closed_solid, tessellate, transform_shape
 
 
@@ -15,6 +16,22 @@ def bounds(points):
 
 def overlaps(a, b):
     return np.all(a[0] <= b[1] + 1e-8) and np.all(a[1] >= b[0] - 1e-8)
+
+
+def volume_overlap(limits, kind, box):
+    if not overlaps(limits, box):
+        return False, False
+    low, high = box
+    if kind == "box":
+        return True, bool(np.all(limits[0] >= low) and np.all(limits[1] <= high))
+    if kind != "spheroid":
+        return True, False
+    centre, radii = (low + high) / 2, (high - low) / 2
+    a, b = (limits[0] - centre) / radii, (limits[1] - centre) / radii
+    closest = np.maximum(np.maximum(a, -b), 0)
+    furthest = np.maximum(np.abs(a), np.abs(b))
+    # Stay clear of the area between the true ellipsoid and its drawing mesh.
+    return closest @ closest <= 1.000001, furthest @ furthest < .9
 
 
 def mesh_shape(triangles):
@@ -157,38 +174,48 @@ def clip_model(model, volumes, mode, quality):
     if cutter is None:
         return model, warning
     clipped = []
+    mesh_clip = None
     boolean = BRepAlgoAPI_Common if keep_inside else BRepAlgoAPI_Cut
     for obj in model.objects:
         if obj.id in omit:
             continue
         arrays = [a.reshape(-1, 3) for a in (obj.triangles, obj.lines) if len(a)]
         limits = bounds(np.concatenate(arrays))
-        if not any(overlaps(limits, box) for _, box in extents):
+        relations = [volume_overlap(limits, kind, box) for kind, box in extents]
+        if not any(intersects for intersects, _ in relations):
             if not keep_inside:
                 clipped.append(obj)
             continue
-        if any(kind == "box" and np.all(limits[0] >= lo) and np.all(limits[1] <= hi)
-               for kind, (lo, hi) in extents):
+        if any(contained for _, contained in relations):
             if keep_inside:
                 clipped.append(obj)
             continue
         try:
+            if not obj.cad or quality != "detail":
+                if mesh_clip is None:
+                    span = min(np.min(high - low) for _, (low, high) in extents)
+                    resolution = {"fast": .004, "medium": .002, "detail": .001}[quality]
+                    mesh_clip = MeshClip(tessellate(cutter, max(1e-5, span * resolution)))
+                triangles, lines, caps = mesh_clip.apply(obj.triangles, obj.lines, keep_inside)
+                if len(triangles) or len(lines):
+                    clipped.append(replace(obj, triangles=triangles.reshape(-1, 3, 3), lines=lines.reshape(-1, 2, 3),
+                                           cad=None, cut_faces=caps.reshape(-1, 3, 3)))
+                continue
             lines = curve_pieces(obj.lines, cutter, keep_inside) if len(obj.lines) else obj.lines
             source = None
             caps = None
             triangles = np.empty((0, 3, 3))
             if len(obj.triangles):
-                original = closed_solid(obj.cad.placed(model.units, model.datum)) if obj.cad and quality == "detail" else mesh_shape(obj.triangles)
+                original = closed_solid(obj.cad.placed(model.units, model.datum))
                 result = boolean(original, cutter)
                 if not result.IsDone():
                     raise ValueError("The Boolean operation could not be completed.")
                 shape = result.Shape()
                 if not shape.IsNull() and TopExp_Explorer(shape, TopAbs_FACE).More():
-                    tolerance = .004 if quality == "fast" else .0008 if quality == "medium" else .00025
+                    tolerance = .00025
                     triangles = tessellate(shape, tolerance)
                     caps = cap_triangles(result, cutter, shape, tolerance)
-                    if quality == "detail":
-                        source = PlacedCadBody(shape)
+                    source = PlacedCadBody(shape)
             if len(triangles) or len(lines):
                 clipped.append(replace(obj, triangles=triangles, lines=lines, cad=source, cut_faces=caps))
         except (ValueError, RuntimeError) as error:

@@ -320,6 +320,41 @@ def hatch_path(loops, spacing, ascending):
     return path
 
 
+def hatch_surfaces(triangles, spacing, ascending):
+    """Intersect the visible triangles with hatch lines and join overlapping intervals."""
+    slope = 1 if ascending else -1
+    step = max(.5, spacing) * 2 ** .5
+    across = triangles[:, :, 1] - slope * triangles[:, :, 0]
+    first, last = np.ceil(across.min(axis=1) / step), np.floor(across.max(axis=1) / step)
+    path = QPainterPath()
+    for index in range(int(first.min()), int(last.max()) + 1):
+        level = index * step
+        active = (first <= index) & (last >= index)
+        if not active.any():
+            continue
+        x, depth = triangles[active, :, 0], across[active]
+        next_x, next_depth = np.roll(x, -1, axis=1), np.roll(depth, -1, axis=1)
+        intersects = (depth <= level) != (next_depth <= level)
+        at = np.zeros_like(depth)
+        np.divide(level - depth, next_depth - depth, out=at, where=intersects)
+        crossings = x + (next_x - x) * at
+        low = np.where(intersects, crossings, np.inf).min(axis=1)
+        high = np.where(intersects, crossings, -np.inf).max(axis=1)
+        spans = sorted(zip(low[high > low], high[high > low]))
+        if not spans:
+            continue
+        begin, end = spans[0]
+        for start, stop in spans[1:]:
+            if start > end + 1e-5:
+                path.moveTo(begin, begin * slope + level)
+                path.lineTo(end, end * slope + level)
+                begin = start
+            end = max(end, stop)
+        path.moveTo(begin, begin * slope + level)
+        path.lineTo(end, end * slope + level)
+    return path
+
+
 def label_path(text, x, y, size=2.5, right=False):
     # Generate outlines at 10x so small labels keep fractional millimetre dimensions.
     font = QFont("Sans Serif")
@@ -396,23 +431,20 @@ def sheet_for(model, working, result, floor_label=""):
         sheet.add("Colour fills", path, last)
 
     if treatment != "none" and len(result["cutSurfaces"]):
-        cut_path = QPainterPath()
-        cut_path.setFillRule(Qt.FillRule.WindingFill)
-        for triangle in result["cutSurfaces"].reshape(-1, 3, 2):
-            a, b, c = triangle
-            if (b[0] - a[0]) * (c[1] - a[1]) < (b[1] - a[1]) * (c[0] - a[0]):
-                b, c = c, b
-            cut_path.addPath(polygon_path((a, b, c)))
-        surface = cut_path.simplified()
+        triangles = result["cutSurfaces"].reshape(-1, 3, 2)
         if treatment == "solid":
-            sheet.add("Clipping object fill", surface, cut_color)
+            cut_path = QPainterPath()
+            cut_path.setFillRule(Qt.FillRule.WindingFill)
+            for a, b, c in triangles:
+                if (b[0] - a[0]) * (c[1] - a[1]) < (b[1] - a[1]) * (c[0] - a[0]):
+                    b, c = c, b
+                cut_path.addPath(polygon_path((a, b, c)))
+            sheet.add("Clipping object fill", cut_path, cut_color)
         else:
-            loops = [[(point.x(), point.y()) for point in polygon] for polygon in surface.toSubpathPolygons()]
-            if loops:
-                spacing = settings.get("hatchSpacing", 2)
-                sheet.add("Clipping object hatch", hatch_path(loops, spacing, True), cut_color, min(widths))
-                if treatment == "crosshatch":
-                    sheet.add("Clipping object hatch", hatch_path(loops, spacing, False), cut_color, min(widths))
+            spacing = settings.get("hatchSpacing", 2)
+            sheet.add("Clipping object hatch", hatch_surfaces(triangles, spacing, True), cut_color, min(widths))
+            if treatment == "crosshatch":
+                sheet.add("Clipping object hatch", hatch_surfaces(triangles, spacing, False), cut_color, min(widths))
 
     ink = result["ink"]
     if len(ink):
