@@ -358,7 +358,6 @@
 .depth-boundary label { grid-column: 1 / -1; font-size: 12px; }
 .depth-boundary .depth-percent { display: flex; align-items: center; gap: 3px; }
 .inspector-pane .depth-percent input { width: 62px; }
-.inspector-pane #drawingPlanes:empty { display: none; }
 .cut-projection { border-block-start: 1px solid #b9aebd; padding-block-start: 9px; }
 #placePerspectiveOrigin[aria-pressed='true'] { background: #e6d9ed; border-color: var(--accent); }
 

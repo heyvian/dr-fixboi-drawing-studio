@@ -4,7 +4,7 @@ const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { makeFixture } = require('./fixture');
 const { ifc, gltf, geometry, glb } = require('./exchange-fixture.cjs');
-const { openWorkspace } = require('./workspace-backend.cjs');
+const { openWorkspace, closeWorkspace, runWorkspaceTest } = require('./workspace-backend.cjs');
 const { readPsd } = require('../src/vendor/ag-psd.min.js');
 const { version } = require('../package.json');
 
@@ -201,8 +201,8 @@ async function main() {
     await verifyOutputs(page);
     console.log('Drawing Studio imports, project portability, and drawing exports passed.');
   } finally {
-    await browser.close();
+    await closeWorkspace(browser);
   }
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1; });
+runWorkspaceTest(main());

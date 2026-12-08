@@ -1868,7 +1868,8 @@ const openDrawingWorkspace = (() => {
     $('drawingGlazingControl').hidden = !sourceModel?.layers.some((layer) => layer.visible && layer.glazingTriangles > 0);
     $('drawingNoPlanes').hidden = Boolean(plane);
     $('drawingPlaneFields').hidden = !plane;
-    $('drawingPlanes').replaceChildren(
+    const planeList = $('drawingPlanes');
+    planeList.replaceChildren(
       ...settings.planes.map((item, index) => {
         const row = document.createElement('div'),
           choose = document.createElement('button'),
@@ -1897,6 +1898,7 @@ const openDrawingWorkspace = (() => {
         return row;
       })
     );
+    planeList.hidden = settings.planes.length === 0;
     if (!plane) return;
     $('drawingPlaneAxis').value = plane.axis;
     $('drawingAngleField').hidden = plane.axis !== 'vertical';

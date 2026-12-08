@@ -1,6 +1,6 @@
 {
   "name": "dr-fixboi-drawing-studio",
-  "version": "2.11.6",
+  "version": "2.11.7",
   "private": true,
   "description": "Architectural drawing studio for 3D models",
   "scripts": {
