@@ -1,0 +1,70 @@
+name: Recheck the Drawing Studio native audit
+on:
+  push:
+    branches: [diagnostics/windows-plane-list-fix]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installer-candidate
+          run-id: 47951249206
+          github-token: ${{ github.token }}
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build:web
+      - name: Test plane controls in the installed Windows shell
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'studio-test'
+          python -c 'import subprocess,sys; subprocess.run(["DrawingStudio-Setup-Windows-x64.exe", "--root", sys.argv[1], "--accept-licenses", "--confirm-command", "install"], check=True)' $root
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $app = Join-Path $root 'Drawing Studio/Drawing Studio.exe'
+          $site = Join-Path $root 'Drawing Studio/_internal/_site'
+          Copy-Item -Path '_site/*' -Destination $site -Recurse -Force
+          python desktop/test_run.py --app $app --rhino-link
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-installer-candidate
+          run-id: 47951249206
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-project
+          run-id: 47951249206
+          github-token: ${{ github.token }}
+      - run: npm ci --no-audit --no-fund
+      - name: Verify the Mac suite can exit and reconnect for benchmarking
+        env:
+          STUDIO_BENCH_REPETITIONS: '1'
+        run: |
+          mkdir -p desktop/dist
+          ditto -x -k DrawingStudio-Setup-macOS-arm64.zip desktop/dist
+          npm pkg set version=2.11.6
+          python desktop/install_test.py --root "$RUNNER_TEMP/studio-test" --skip-rhino-link -- --project-in web.fixboi --bench-out mac-benchmark.json
