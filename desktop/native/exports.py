@@ -9,6 +9,8 @@ from PySide6.QtGui import QImage, QPageLayout, QPageSize, QPainter, QPainterPath
 from PySide6.QtPrintSupport import QPrintDialog, QPrinter
 from PySide6.QtWidgets import QDialog
 
+PSD_MAX_PIXELS = 48_000_000
+
 
 def draw_pages(device, sheets, *, paper=True, annotations=True):
     size = sheets[0]
@@ -112,6 +114,11 @@ def svg(path, sheet, *, paper=True, annotations=True):
     ET.ElementTree(root).write(path, encoding="utf-8", xml_declaration=True)
 
 
+def psd_size(sheet, ppi):
+    scale = ppi / 25.4
+    return round(sheet.width * scale), round(sheet.height * scale)
+
+
 def psd(path, sheet, ppi=300, *, paper=True, annotations=True):
     from PIL import Image, ImageCms
     from psd_tools import PSDImage
@@ -120,8 +127,8 @@ def psd(path, sheet, ppi=300, *, paper=True, annotations=True):
     from psd_tools.psd.image_resources import ImageResource, ResoulutionInfo
 
     scale = ppi / 25.4
-    size = round(sheet.width * scale), round(sheet.height * scale)
-    if size[0] * size[1] > 48_000_000:
+    size = psd_size(sheet, ppi)
+    if size[0] * size[1] > PSD_MAX_PIXELS:
         raise ValueError("Choose a lower PSD resolution for this paper size.")
     document = PSDImage.new("RGBA", size, color=0)
     document.image_resources[Resource.RESOLUTION_INFO] = ImageResource(

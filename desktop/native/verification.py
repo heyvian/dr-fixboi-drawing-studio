@@ -72,10 +72,11 @@ def optics_clipping(window):
     for kind, values in (("box", (-9, 0, 46, 12, 16, 32)),
                          ("spheroid", (0, 0, 48.175, 30.316, 16.978, 57.810))):
         window.volume_kind.setCurrentIndex(window.volume_kind.findData(kind))
-        window.add_volume()
+        window.add_cut_object()
         for field, value in zip(window.volume_values, values):
             field.setValue(value)
-    assert window.volumes.currentIndex() == 1 and window.cut_tabs.currentWidget() is window.volume_panel
+    assert window.cut_objects.currentData() == "volume:2" and window.volume_mode.currentData() == "outside"
+    window.volume_mode.setCurrentIndex(window.volume_mode.findData("inside"))
     window.cut_treatment.setCurrentIndex(window.cut_treatment.findData("crosshatch"))
     window.change_pen(0, "colors", "#503070")
     assert "#503070" in window.pen_colors[0].accessibleName() and not window.pen_colors[0].icon().isNull()
@@ -94,7 +95,19 @@ def optics_clipping(window):
     assert window.current_frame is not None and not window.current_frame["warnings"]
     assert len(window.current_frame["cutSurfaces"]) and window.current_sheet.layers["Clipping object hatch"]
     assert window.sheet_view.guide is not None and window.export.isEnabled() and window.print_action.isEnabled()
-    return round(monotonic() - start, 3)
+    elapsed = round(monotonic() - start, 3)
+    assert len(window.sheet_view.cut_outline[0]) == 3 and not window.viewport.cut_outline[1]
+
+    window.volume_kind.setCurrentIndex(window.volume_kind.findData("plane"))
+    window.add_cut_object()
+    assert window.cut_objects.count() == 3 and window.cut_objects.currentData() == "plane:1"
+    assert window.plane_group.isVisible() and window.sheet_view.cut_outline[1]
+    window.cut_objects.setCurrentIndex(window.cut_objects.findData("volume:2"))
+    assert window.volume_group.isVisible() and not window.plane_group.isVisible()
+    assert not window.sheet_view.cut_outline[1]
+    window.tabs.setCurrentIndex(0)
+    assert window.sheet_view.cut_outline is None and window.viewport.cut_outline is None
+    return elapsed
 
 
 def self_test(report, Window, application, project_in=None, project_out=None):
@@ -221,6 +234,14 @@ def self_test(report, Window, application, project_in=None, project_out=None):
         from psd_tools import PSDImage
         psd = PSDImage.open(psd_file)
         assert "Section hatch" in [layer.name for layer in psd.descendants()]
+
+        for size, width, height in (("a1", 841, 594), ("a0", 1189, 841)):
+            window.paper_size.setCurrentIndex(window.paper_size.findData(size))
+            wait_for(lambda: window.current_sheet.width == width and window.current_sheet.height == height)
+            exports.pdf(pdf_file, [window.current_sheet])
+            media = re.search(rb"/MediaBox\s*\[\s*0\s+0\s+([0-9.]+)\s+([0-9.]+)\s*\]", pdf_file.read_bytes())
+            assert media and np.allclose(np.array(media.groups(), dtype=float) * 25.4 / 72, [width, height], atol=.6)
+        outcomes["large_paper_presets"] = ["A1", "A0"]
 
         saved = temp / "round-trip.fixboi"
         project.save(saved)

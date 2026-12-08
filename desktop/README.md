@@ -4,7 +4,7 @@ The Windows x64 and Apple Silicon apps use Qt Widgets for the interface, OpenGL 
 
 The desktop window uses the Drawing Studio header for File, Help, and view controls. Choose **Help → Check for updates…** to check manually. Open remembers the last folder. Save displays the project's or export's file type in the system dialog. The operating system's Print shortcut opens the Print tab for a ready sheet. macOS also provides menus in its system menu bar.
 
-Use **Cuts → Objects** to add and position clipping volumes, **Cuts → Planes** for section planes, and **Cuts → Fill and hatch** for the treatment of exposed cut faces. The selected cut tool shows its movement handle on the drawing sheet. Use **Pens** to preview plotted widths and colours, or click a swatch in the Layers panel, Pens, Paper, or Cuts to edit that colour. The output dialog has tabs for SVG, PDF, PSD, and Print.
+Use **Cuts → Objects** to add planes, prisms, spheroids, or model objects to the same list. New volumes keep the geometry outside by default. The selected cutter shows its shape in the viewport while **Cuts** is open, with movement handles on the drawing sheet. **Cuts → Fill and hatch** controls the treatment of exposed cut faces. **Paper** includes A1 and A0 presets. Use **Pens** to preview plotted widths and colours, or click a swatch in the Layers panel, Pens, Paper, or Cuts to edit that colour. The output dialog has tabs for SVG, PDF, PSD, and Print.
 
 ## Build and verify
 

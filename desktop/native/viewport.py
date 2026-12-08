@@ -2,7 +2,8 @@
 from math import cos, pi, sin
 
 import numpy as np
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QWidget
 
@@ -53,6 +54,22 @@ def basis(camera):
     return right, np.cross(back, right), back
 
 
+def paint_cut_outline(painter, paths, is_plane):
+    outline = QPainterPath()
+    for path in paths:
+        outline.moveTo(*path[0])
+        for point in path[1:]:
+            outline.lineTo(*point)
+    if is_plane:
+        painter.fillPath(outline, QColor(117, 63, 154, 29))
+    halo = QPen(QColor(255, 255, 255, 195), 3)
+    halo.setCosmetic(True)
+    stroke = QPen(QColor("#754398"), 1.4, Qt.PenStyle.DashLine)
+    stroke.setCosmetic(True)
+    painter.strokePath(outline, halo)
+    painter.strokePath(outline, stroke)
+
+
 class Viewport(QOpenGLWidget):
     camera_changed = Signal()
     failed = Signal(str)
@@ -74,6 +91,7 @@ class Viewport(QOpenGLWidget):
         self.planes = []
         self.scene = None
         self.placing_focus = False
+        self.cut_outline = None
 
     def change_model(self, model, working):
         self.model = model
@@ -186,20 +204,24 @@ class Viewport(QOpenGLWidget):
         GL.glDepthFunc(GL.GL_LEQUAL)
         GL.glDrawArrays(GL.GL_LINES, triangles, lines)
         GL.glDepthFunc(GL.GL_LESS)
-        if self.focus is not None and self.isVisible():
-            from PySide6.QtCore import QPointF
-            from PySide6.QtGui import QColor, QPainter, QPen
-
+        if (self.focus is not None or self.cut_outline is not None) and self.isVisible():
             GL.glBindVertexArray(0)
             GL.glUseProgram(0)
-            relative = np.asarray(self.focus) - self.camera["target"]
-            x = (1 + np.dot(relative, basis_vectors[0]) / camera["halfWidth"]) * self.width() / 2
-            y = (1 - np.dot(relative, basis_vectors[1]) / camera["halfHeight"]) * self.height() / 2
+            right, up, _ = basis_vectors
+            project = np.stack((right / camera["halfWidth"], -up / camera["halfHeight"]), axis=1)
+            half_view = np.array([self.width() / 2, self.height() / 2])
             with QPainter(self) as painter:
-                painter.setPen(QPen(QColor("#bc423e"), 1.4))
-                painter.drawEllipse(QPointF(x, y), 7, 7)
-                painter.drawLine(QPointF(x - 10, y), QPointF(x + 10, y))
-                painter.drawLine(QPointF(x, y - 10), QPointF(x, y + 10))
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+                if self.cut_outline is not None:
+                    paths, is_plane = self.cut_outline
+                    paint_cut_outline(painter, [((path - camera["target"]) @ project + 1) * half_view
+                                                for path in paths], is_plane)
+                if self.focus is not None:
+                    x, y = ((np.asarray(self.focus) - camera["target"]) @ project + 1) * half_view
+                    painter.setPen(QPen(QColor("#bc423e"), 1.4))
+                    painter.drawEllipse(QPointF(x, y), 7, 7)
+                    painter.drawLine(QPointF(x - 10, y), QPointF(x + 10, y))
+                    painter.drawLine(QPointF(x, y - 10), QPointF(x, y + 10))
 
     def mousePressEvent(self, event):
         if self.placing_focus and event.button() == Qt.MouseButton.LeftButton:
@@ -282,13 +304,12 @@ class SheetViewport(QWidget):
         self.factor = 1
         self.offset = (0, 0)
         self.guide = None
+        self.cut_outline = None
         self.handle_hits = []
         self.drag_handle = None
         self.setMinimumSize(270, 190)
 
     def paintEvent(self, _event):
-        from PySide6.QtCore import QRectF
-        from PySide6.QtGui import QColor, QPainter, QPen
         with QPainter(self) as painter:
             painter.fillRect(self.rect(), QColor("#ded7e2"))
             if not self.sheet:
@@ -304,10 +325,13 @@ class SheetViewport(QWidget):
             painter.scale(self.factor, self.factor)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             sheet.paint(painter)
+            if self.cut_outline is not None:
+                painter.save()
+                painter.setClipRect(QRectF(0, 0, sheet.width, sheet.height - 16))
+                paint_cut_outline(painter, *self.cut_outline)
+                painter.restore()
             self.handle_hits = []
             if self.guide:
-                from PySide6.QtCore import QPointF
-
                 painter.resetTransform()
                 center, axes = self.guide
                 origin = QPointF(left + center[0] * self.factor, top + center[1] * self.factor)

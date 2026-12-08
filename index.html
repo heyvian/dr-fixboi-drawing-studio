@@ -86,7 +86,7 @@
         <span class="registration-mark" aria-hidden="true"></span>
         <div>
           <h1 aria-label="Dr. FixBoi®’s Drawing Studio">Dr. FixBoi<sup>®</sup>’s</h1>
-          <p class="sub">Drawing studio <span class="app-version" id="appVersion">V3.0.1</span></p>
+          <p class="sub">Drawing studio <span class="app-version" id="appVersion">V3.1.0</span></p>
         </div>
       </div>
     </header>
@@ -335,6 +335,8 @@
                   <option value="a4">A4 · 210 × 297 mm</option>
                   <option value="a3">A3 · 297 × 420 mm</option>
                   <option value="a2">A2 · 420 × 594 mm</option>
+                  <option value="a1">A1 · 594 × 841 mm</option>
+                  <option value="a0">A0 · 841 × 1189 mm</option>
                   <optgroup id="customPaperChoices" label="Saved custom sizes" hidden></optgroup>
                   <option value="custom">Custom size…</option>
                 </select>
@@ -484,8 +486,8 @@
                 <div id="drawingVolumeFields" class="clipping-objects" hidden>
                   <label class="drawing-view-field">Keep geometry
                     <select id="drawingVolumeMode">
-                      <option value="inside">Inside the clipping objects</option>
-                      <option value="outside">Outside the clipping objects</option>
+                      <option value="outside">Outside every volume</option>
+                      <option value="inside">Inside any volume</option>
                     </select>
                   </label>
                   <div class="drawing-plane-actions">

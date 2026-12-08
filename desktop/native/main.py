@@ -23,6 +23,7 @@ if not getattr(sys, "frozen", False):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import exports
+from cut_guides import plane_wire, sheet_projector, volume_wire
 from drawing import (
     DEFAULT_WIDTHS, PAPER, SCALES, VIEWS, annotate, camera_for, cut_plane, floor_requests,
     make_scene, perspective_for, plane_equation, request, sheet_for, title_for,
@@ -32,7 +33,7 @@ from model import open_model, read_model
 from project import MODEL_EXTENSIONS
 from progress import DrawingProgress
 from updater import Updates
-from viewport import SheetViewport, Viewport, basis
+from viewport import SheetViewport, Viewport
 from workspace_style import ColourSwatch, PenSample, WORKSPACE_STYLE, action_style, icon, theme
 
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
@@ -43,7 +44,8 @@ APP_NAME = "Dr. FixBoi’s Drawing Studio"
 MODEL_FILTER = "3D models (*.3dm *.obj *.ifc *.gltf *.glb)"
 PROJECT_FILTER = "Drawing Studio projects (*.fixboi)"
 PAPER_LABELS = {"letter": "Letter · 8.5 × 11 in", "tabloid": "Tabloid · 11 × 17 in",
-                "a4": "A4 · 210 × 297 mm", "a3": "A3 · 297 × 420 mm", "a2": "A2 · 420 × 594 mm"}
+                **{key: f"{key.upper()} · {width} × {height} mm"
+                   for key, (width, height) in PAPER.items() if key.startswith("a")}}
 
 
 def command_button(text, glyph=None, primary=False):
@@ -153,6 +155,8 @@ class Window(QMainWindow):
         self.source_path = None
         self.current_sheet = None
         self.current_frame = None
+        self.active_cut = None
+        self.cut_wires = {}
         self.importing = self.rendering = self.syncing = self.closing = False
         self.revision = 0
         self.view_mode = "nav"
@@ -503,13 +507,37 @@ class Window(QMainWindow):
 
         self.cut_tabs = QTabWidget()
         self.tabs.addTab(self.cut_tabs, "Cuts")
-        self.volume_panel, volumes = pane()
-        self.plane_panel, planes = pane()
+        objects, cuts = pane()
         appearance, fill = pane()
-        self.cut_tabs.addTab(self.volume_panel, "Objects")
-        self.cut_tabs.addTab(self.plane_panel, "Planes")
+        self.cut_tabs.addTab(objects, "Objects")
         self.cut_tabs.addTab(appearance, "Fill and hatch")
-        self.cut_tabs.currentChanged.connect(lambda: self.sync_guide())
+
+        form = property_group(cuts, "Clipping objects")
+        self.volume_kind = combo({"box": "Rectangular prism", "spheroid": "Spheroid",
+                                  "plane": "Plane", "model": "Model object"})
+        form.addRow("Shape", self.volume_kind)
+        self.volume_source = QComboBox()
+        self.volume_source.setAccessibleName("Source clipping object")
+        self.volume_source.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.volume_source.setMinimumContentsLength(16)
+        form.addRow("Source object", self.volume_source)
+        form.setRowVisible(self.volume_source, False)
+        self.volume_kind.currentIndexChanged.connect(lambda _index, layout=form:
+            layout.setRowVisible(self.volume_source, self.volume_kind.currentData() == "model"))
+        add_object = command_button("Add object", "add")
+        add_object.clicked.connect(self.add_cut_object)
+        form.addRow(add_object)
+        selected = QWidget()
+        row = QHBoxLayout(selected)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.cut_objects = QComboBox()
+        self.cut_objects.setAccessibleName("Selected clipping object")
+        self.cut_objects.currentIndexChanged.connect(self.select_cut_object)
+        row.addWidget(self.cut_objects, 1)
+        self.remove_cut = QPushButton("Remove")
+        self.remove_cut.clicked.connect(self.remove_cut_object)
+        row.addWidget(self.remove_cut)
+        form.addRow(selected)
 
         form = property_group(fill, "Exposed cut faces")
         self.cut_treatment = combo({"none": "Outline only", "solid": "Solid fill", "diagonal": "Diagonal hatch",
@@ -523,19 +551,8 @@ class Window(QMainWindow):
         self.hatch_spacing.valueChanged.connect(lambda value: self.setting("hatchSpacing", value))
         form.addRow("Hatch spacing (mm)", self.hatch_spacing)
         self.fill_form = form
-        form = property_group(planes, "Clipping planes")
-        buttons = QWidget()
-        row = QHBoxLayout(buttons)
-        row.setContentsMargins(0, 0, 0, 0)
-        add, self.remove_plane_button = command_button("Add plane", "add"), QPushButton("Remove")
-        add.clicked.connect(self.add_plane)
-        self.remove_plane_button.clicked.connect(self.remove_plane)
-        row.addWidget(add)
-        row.addWidget(self.remove_plane_button)
-        form.addRow(buttons)
-        self.plane_choice = QComboBox()
-        self.plane_choice.currentIndexChanged.connect(self.select_plane)
-        form.addRow("Plane", self.plane_choice)
+        form = property_group(cuts, "Plane position")
+        self.plane_group = form.parentWidget()
         self.axis = combo({"vertical": "Vertical", "horizontal": "Horizontal"})
         self.axis.currentIndexChanged.connect(lambda: self.plane_setting("axis", self.axis.currentData()))
         form.addRow("Orientation", self.axis)
@@ -563,7 +580,7 @@ class Window(QMainWindow):
         self.align_plane = command_button("Align view to plane", "fit")
         self.align_plane.clicked.connect(lambda: self.projection("aligned"))
         form.addRow(self.align_plane)
-        form = property_group(planes, "Section view")
+        form = property_group(cuts, "Section view")
         self.section_projection = combo({"orthographic": "Orthographic", "perspective": "Section perspective"})
         self.section_projection.currentIndexChanged.connect(lambda:
             self.setting("sectionProjection", self.section_projection.currentData()))
@@ -587,37 +604,11 @@ class Window(QMainWindow):
         self.section_origin_y.valueChanged.connect(lambda value: self.change_section_origin(1, value))
         form.addRow("Perspective origin Y (%)", self.section_origin_y)
         self.section_form = form
-        form = property_group(planes, "Floor plans")
-        self.storey = numeric(1, 20, .1)
-        self.storey.valueChanged.connect(lambda value: self.setting("storey", value))
-        form.addRow("Storey height (m)", self.storey)
-        form = property_group(volumes, "Clipping objects")
-        self.volume_kind = combo({"box": "Rectangular prism", "spheroid": "Spheroid", "model": "Model object"})
-        form.addRow("Shape", self.volume_kind)
-        self.volume_source = QComboBox()
-        self.volume_source.setAccessibleName("Source clipping object")
-        self.volume_source.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.volume_source.setMinimumContentsLength(16)
-        form.addRow("Source object", self.volume_source)
-        form.setRowVisible(self.volume_source, False)
-        self.volume_kind.currentIndexChanged.connect(lambda _index, layout=form:
-            layout.setRowVisible(self.volume_source, self.volume_kind.currentData() == "model"))
-        volume_actions = QWidget()
-        actions = QHBoxLayout(volume_actions)
-        actions.setContentsMargins(0, 0, 0, 0)
-        add_object, self.remove_volume_button = command_button("Add object", "add"), QPushButton("Remove")
-        add_object.clicked.connect(self.add_volume)
-        self.remove_volume_button.clicked.connect(self.remove_volume)
-        actions.addWidget(add_object)
-        actions.addWidget(self.remove_volume_button)
-        form.addRow(volume_actions)
-        self.volumes = QComboBox()
-        self.volumes.currentIndexChanged.connect(self.select_volume)
-        form.addRow("Selected object", self.volumes)
-        self.volume_mode = combo({"inside": "Inside all objects combined", "outside": "Outside all objects combined"})
+        form = property_group(cuts, "Volume position and size")
+        self.volume_group = form.parentWidget()
+        self.volume_mode = combo({"outside": "Outside every volume", "inside": "Inside any volume"})
         self.volume_mode.currentIndexChanged.connect(lambda: self.setting("volumeMode", self.volume_mode.currentData()))
         form.addRow("Keep", self.volume_mode)
-        form = property_group(volumes, "Selected object transform")
         self.volume_values = []
         for group, labels in (("Position (m)", ("X", "Y", "Z")), ("Dimensions (m)", ("Width", "Depth", "Height"))):
             fields = QWidget()
@@ -642,6 +633,10 @@ class Window(QMainWindow):
         hint.setProperty("panelHint", True)
         hint.setWordWrap(True)
         form.addRow(hint)
+        form = property_group(cuts, "Floor plans")
+        self.storey = numeric(1, 20, .1)
+        self.storey.valueChanged.connect(lambda value: self.setting("storey", value))
+        form.addRow("Storey height (m)", self.storey)
         self.cut_treatment.currentIndexChanged.connect(self.update_cut_fields)
 
     def update_cut_fields(self):
@@ -714,6 +709,8 @@ class Window(QMainWindow):
                 return
             self.source_path = path
             self.current_sheet = self.current_frame = self.sheet_view.sheet = None
+            self.active_cut = None
+            self.cut_wires.clear()
             self.filename.setText(self.filename.fontMetrics().elidedText(self.project.name, Qt.TextElideMode.ElideRight, 210))
             self.filename.setToolTip(self.project.name)
             self.filename.show()
@@ -799,6 +796,7 @@ class Window(QMainWindow):
             snapshot = deepcopy(self.project.views[index])
             snapshot.pop("name", None)
             self.project.manifest["drawings"]["working"] = snapshot
+            self.active_cut = None
             self.viewport.change_model(self.model, snapshot)
             self.refresh_layers()
             self.show_mode("draw")
@@ -889,12 +887,10 @@ class Window(QMainWindow):
                     self.pen_samples[i].set_pen(widths[i], colors[i])
             self.paper_ink.set_colour(pen.get("paper", "#ffffff"))
             self.cut_ink.set_colour(settings.get("cutColor", "#000000"))
-            self.plane_choice.clear()
             plane = cut_plane(settings)
-            for i, row in enumerate(settings["planes"]):
-                self.plane_choice.addItem(f"Plane {i + 1} · {row['axis'].title()}", row["id"])
+            volume = self.selected_volume()
+            self.sync_cut_objects(plane, volume)
             if plane:
-                select(self.plane_choice, plane["id"])
                 select(self.axis, plane["axis"])
                 self.angle.setValue(plane["angle"])
                 self.offset.setValue(plane["offset"])
@@ -903,9 +899,6 @@ class Window(QMainWindow):
                 self.cut_slider.setRange(-extent * 1000, extent * 1000)
                 self.cut_slider.setValue(round(plane["offset"] * 1000))
                 self.flip.setChecked(bool(plane.get("flip")))
-            for field in (self.plane_choice, self.axis, self.offset, self.cut_slider, self.flip,
-                          self.zero_plane, self.remove_plane_button, self.align_plane, self.section_projection):
-                field.setEnabled(bool(plane))
             self.angle.setEnabled(bool(plane) and plane["axis"] == "vertical")
             select(self.cut_treatment, settings.get("cutTreatment", "solid"))
             self.hatch_spacing.setValue(settings.get("hatchSpacing", 2))
@@ -916,23 +909,12 @@ class Window(QMainWindow):
             point = settings.get("sectionPoint", [.5, .5])
             self.section_origin_x.setValue(point[0] * 100)
             self.section_origin_y.setValue(point[1] * 100)
-            select(self.volume_mode, settings.get("volumeMode", "inside"))
-            self.volumes.clear()
-            tags = {"box": "Prism", "spheroid": "Spheroid", "model": "Model object"}
-            for index, volume in enumerate(settings.get("volumes", [])):
-                self.volumes.addItem(f"{index + 1}. {tags.get(volume['kind'], 'Object')}", volume["id"])
-            volume = self.selected_volume()
-            self.volumes.setEnabled(volume is not None)
-            self.remove_volume_button.setEnabled(volume is not None)
-            self.volume_mode.setEnabled(volume is not None)
+            select(self.volume_mode, settings.get("volumeMode", "inside" if volume else "outside"))
             if volume:
-                select(self.volumes, volume["id"])
                 x, z, y = volume["center"]
                 width, height, depth = volume["size"]
                 for field, value in zip(self.volume_values, (-x, y, z, width, depth, height)):
                     field.setValue(value)
-            for field in self.volume_values:
-                field.setEnabled(volume is not None)
         finally:
             self.syncing = False
         self.update_cut_fields()
@@ -1163,12 +1145,48 @@ class Window(QMainWindow):
             placement.update(x=placement.get("x", 0) + dx, y=placement.get("y", 0) + dy)
             self.queue_sheet()
 
+    def sync_cut_objects(self, plane, volume):
+        settings = self.project.settings
+        self.cut_objects.clear()
+        choices = []
+        for index, item in enumerate(settings["planes"], 1):
+            choices.append((f"Plane {index} · {item['axis'].title()}", f"plane:{item['id']}"))
+        names = {"box": "Prism", "spheroid": "Spheroid", "model": "Model object"}
+        for index, item in enumerate(settings.get("volumes", []), 1):
+            choices.append((f"{names.get(item['kind'], 'Volume')} {index}", f"volume:{item['id']}"))
+        for label, key in choices:
+            self.cut_objects.addItem(label, key)
+        if self.cut_objects.findData(self.active_cut) < 0:
+            if plane and (settings.get("view") == "aligned" or not volume):
+                self.active_cut = f"plane:{plane['id']}"
+            else:
+                self.active_cut = f"volume:{volume['id']}" if volume else None
+        select(self.cut_objects, self.active_cut)
+        self.cut_objects.setEnabled(bool(choices))
+        self.remove_cut.setEnabled(bool(choices))
+        plane_active = bool(self.active_cut and self.active_cut.startswith("plane:"))
+        self.plane_group.setVisible(plane_active)
+        self.section_form.parentWidget().setVisible(plane_active)
+        self.volume_group.setVisible(bool(self.active_cut) and not plane_active)
+
+    def add_cut_object(self):
+        if self.volume_kind.currentData() == "plane":
+            self.add_plane()
+        else:
+            self.add_volume()
+
+    def remove_cut_object(self):
+        if self.active_cut and self.active_cut.startswith("plane:"):
+            self.remove_plane()
+        elif self.active_cut:
+            self.remove_volume()
+
     def add_plane(self):
         planes = self.project.settings["planes"]
         number = max([p["id"] for p in planes] + [0]) + 1
         planes.append(dict(id=number, axis="vertical", angle=0, offset=0, floor=None, flip=False))
         self.project.settings["selected"] = number
-        self.cut_tabs.setCurrentWidget(self.plane_panel)
+        self.active_cut = f"plane:{number}"
         self.sync_controls()
         self.queue_sheet()
 
@@ -1182,10 +1200,17 @@ class Window(QMainWindow):
             self.sync_controls()
             self.queue_sheet()
 
-    def select_plane(self):
-        if not self.syncing and self.project and self.plane_choice.currentData() is not None:
-            self.project.settings["selected"] = self.plane_choice.currentData()
-            self.sync_controls()
+    def select_cut_object(self):
+        key = self.cut_objects.currentData()
+        if self.syncing or not self.project or key is None:
+            return
+        kind, number = key.split(":")
+        settings = self.project.settings
+        redraw = kind == "plane" and settings.get("view") == "aligned" and cut_plane(settings)["id"] != int(number)
+        settings["selected" if kind == "plane" else "selectedVolume"] = int(number)
+        self.active_cut = key
+        self.sync_controls()
+        if redraw:
             self.queue_sheet()
 
     def plane_setting(self, key, value):
@@ -1193,6 +1218,8 @@ class Window(QMainWindow):
             plane[key] = value
             if key in ("axis", "offset"):
                 self.sync_controls()
+            else:
+                self.sync_guide()
             self.queue_sheet()
 
     def change_section_origin(self, axis, value):
@@ -1240,9 +1267,10 @@ class Window(QMainWindow):
                 self.status_bar("Choose a closed three-dimensional clipping object.")
                 return
             item.update(objectId=chosen.id, center=((low + high) / 2).tolist(), size=(high - low).tolist())
+        settings.setdefault("volumeMode", "inside" if volumes else "outside")
         volumes.append(item)
         settings["selectedVolume"] = number
-        self.cut_tabs.setCurrentWidget(self.volume_panel)
+        self.active_cut = f"volume:{number}"
         self.sync_controls()
         self.queue_sheet()
 
@@ -1253,12 +1281,6 @@ class Window(QMainWindow):
             self.sync_controls()
             self.queue_sheet()
 
-    def select_volume(self):
-        if not self.syncing and self.project:
-            self.project.settings["selectedVolume"] = self.volumes.currentData()
-            self.sync_controls()
-            self.queue_sheet()
-
     def volume_value(self, index, value):
         if self.syncing or not (item := self.selected_volume()):
             return
@@ -1266,34 +1288,56 @@ class Window(QMainWindow):
             item["center"][(0, 2, 1)[index]] = -value if index == 0 else value
         else:
             item["size"][(0, 2, 1)[index - 3]] = value
+        self.sync_guide()
         self.queue_sheet()
 
     def sync_guide(self):
         if not hasattr(self, "cut_tabs"):
             return
         self.sheet_view.guide = None
-        if self.current_frame and self.project and self.tabs.currentWidget() is self.cut_tabs:
-            camera = self.current_frame["camera"]
-            right, up, _ = basis(camera)
-            x, y, scale = self.current_frame["mapping"]
-            projection = scale * np.stack((right, -up), axis=1)
-            tool = self.cut_tabs.currentWidget()
-            if tool is self.volume_panel and (item := self.selected_volume()):
-                center = np.asarray(item["center"]) @ projection + [x, y]
-                self.sheet_view.guide = (center, [(("volume", i), vector, color)
-                    for i, (vector, color) in enumerate(zip(projection, ("#aa3431", "#27864e", "#285a96")))])
-            elif tool is self.plane_panel and (plane := cut_plane(self.project.settings)):
+        self.sheet_view.cut_outline = self.viewport.cut_outline = None
+        if self.active_cut and self.project and self.tabs.currentWidget() is self.cut_tabs:
+            is_plane = self.active_cut.startswith("plane:")
+            if is_plane:
+                plane = cut_plane(self.project.settings)
                 equation = plane_equation(plane, self.project.settings.get("storey", self.model.storey))
                 normal = np.asarray(equation[:3])
-                center = (self.model.low + self.model.high) / 2
-                center += normal * (equation[3] - normal @ center)
-                self.sheet_view.guide = (center @ projection + [x, y], [(("plane", 0), normal @ projection, "#593572")])
+                center, paths = plane_wire(normal, equation[3], self.model)
+                axes = [(normal, "#593572")]
+            else:
+                volume = self.selected_volume()
+                center = np.asarray(volume["center"])
+                wire = self.source_cut_wire(volume["objectId"]) if volume["kind"] == "model" else None
+                paths = volume_wire(volume, wire)
+                axes = list(zip(np.eye(3), ("#aa3431", "#27864e", "#285a96")))
+            self.viewport.cut_outline = paths, is_plane
+            if self.current_frame:
+                project = sheet_projector(self.current_frame, self.model)
+                self.sheet_view.cut_outline = [project(path) for path in paths], is_plane
+                origin = project(center)
+                self.sheet_view.guide = (origin, [((self.active_cut, i), (project(center + .01 * direction) - origin) * 100, color)
+                    for i, (direction, color) in enumerate(axes)])
         self.sheet_view.update()
+        self.viewport.update()
+
+    def source_cut_wire(self, object_id):
+        if object_id not in self.cut_wires:
+            wire = None
+            for index, item in enumerate(self.model.objects):
+                if item.id == object_id and len(item.triangles):
+                    low, high = item.triangles.min(axis=(0, 1)), item.triangles.max(axis=(0, 1))
+                    if np.min(high - low) > 0:
+                        wire = (self.scene.object_wire(index).reshape(-1, 2, 3) - (low + high) / 2) / (high - low)
+                    break
+            self.cut_wires[object_id] = wire
+        return self.cut_wires[object_id]
 
     def move_handle(self, command, amount):
-        if command[0] == "volume" and (volume := self.selected_volume()):
+        if command[0] != self.active_cut:
+            return
+        if self.active_cut.startswith("volume:") and (volume := self.selected_volume()):
             volume["center"][command[1]] += amount
-        elif command[0] == "plane" and (plane := cut_plane(self.project.settings)):
+        elif (plane := cut_plane(self.project.settings)):
             plane["offset"] += -amount if plane.get("flip") else amount
         self.sync_controls()
         self.queue_sheet()
@@ -1389,8 +1433,10 @@ class Window(QMainWindow):
         options.addRow(annotations)
         floors = QCheckBox("One sheet per floor")
         options.addRow(floors)
-        resolution = combo({72: "72 ppi", 150: "150 ppi", 300: "300 ppi", 600: "600 ppi"})
-        select(resolution, 300)
+        supported = {ppi: f"{ppi} ppi" for ppi in (72, 150, 300, 600)
+                     if math.prod(exports.psd_size(self.current_sheet, ppi)) <= exports.PSD_MAX_PIXELS}
+        resolution = combo(supported)
+        select(resolution, max(ppi for ppi in supported if ppi <= 300))
         options.addRow("Resolution", resolution)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         save = action_style(buttons.button(QDialogButtonBox.StandardButton.Ok))

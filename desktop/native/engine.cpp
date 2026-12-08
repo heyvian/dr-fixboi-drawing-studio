@@ -560,6 +560,31 @@ public:
         }
     }
 
+    py::array_t<double> object_wire(int object) const {
+        std::vector<const Edge*> wire, features;
+        std::vector<Line> preview;
+        {
+            py::gil_scoped_release release;
+            for (const auto& edge : edges) {
+                const auto& first = faces[edge.first];
+                const auto* second = edge.second >= 0 ? &faces[edge.second] : nullptr;
+                if (first.object != object && (!second || second->object != object)) continue;
+                wire.push_back(&edge);
+                if (!second || first.object != second->object || std::abs(first.normal.dot(second->normal)) < .9986)
+                    features.push_back(&edge);
+            }
+            const auto& paths = features.empty() ? wire : features;
+            const size_t count = std::min<size_t>(paths.size(), 2000);
+            preview.reserve(count);
+            for (size_t i = 0; i < count; ++i) {
+                const auto& edge = *paths[i * paths.size() / count];
+                const auto a = points[edge.a], b = points[edge.b];
+                preview.push_back({a.x, a.y, a.z, b.x, b.y, b.z});
+            }
+        }
+        return rows(preview);
+    }
+
     py::object pick(std::array<double, 3> point, std::array<double, 3> direction,
                     const std::vector<int>& styles, const std::vector<std::array<double, 4>>& planes) const {
         if (styles.size() != object_count) throw std::invalid_argument("Missing object visibility for picking.");
@@ -623,6 +648,7 @@ public:
         std::vector<std::array<double, 8>> depth_curves;
         std::vector<std::array<double, 6>> cut_surfaces;
         std::array<double, 3> mapping{};
+        std::array<double, 4> perspective_mapping{};
         double denominator = requested_scale, near = -std::numeric_limits<double>::infinity();
         double far = -near;
         {
@@ -680,6 +706,7 @@ public:
                 const double pivot_y = captured_eye ? perspective[5] : (height * perspective[3] - origin_y) / scale;
                 const Page page{width, height, scale, origin_x, origin_y, focal_distance, perspective[1], pivot_x, pivot_y};
                 mapping = {page.origin_x, page.origin_y, page.scale};
+                perspective_mapping = {page.focal_distance, page.cut_depth, page.pivot_x, page.pivot_y};
                 Depth depth(width, height, detail_depth);
                 auto mesh_depth = spatial_curves.empty() ? nullptr : std::make_unique<Depth>(width, height, detail_depth);
                 for (const auto& face : faces) {
@@ -827,6 +854,7 @@ public:
         result["near"] = near;
         result["far"] = far;
         result["mapping"] = mapping;
+        result["perspectiveMapping"] = perspective_mapping;
         result["depthCurves"] = rows(depth_curves);
         result["cutSurfaces"] = rows(cut_surfaces);
         return result;
@@ -843,5 +871,6 @@ PYBIND11_MODULE(_drawing_engine, module) {
         .def(py::init<const CoordinateArray&, const IndexArray&, const CoordinateArray&, const IndexArray&,
                      const CoordinateArray&, const IndexArray&, size_t>())
         .def("render", &Scene::render)
+        .def("object_wire", &Scene::object_wire)
         .def("pick", &Scene::pick);
 }
