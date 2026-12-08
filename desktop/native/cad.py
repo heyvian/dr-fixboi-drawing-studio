@@ -78,6 +78,10 @@ def shape_from_rhino(brep):
     faces = _brep_archive.surfaces(base64.b64decode(encoded["data"]), encoded["archive3dm"], encoded["opennurbs"] & 0xffffffff)
     if not faces:
         raise ValueError("Rhino returned no surfaces for this B-rep.")
+    if len(faces) == 1 and "sphere" in faces[0]:
+        from OCP.BRepPrimAPI import BRepPrimAPI_MakeSphere
+        x, y, z, radius = faces[0]["sphere"]
+        return BRepPrimAPI_MakeSphere(gp_Pnt(x, y, z), radius).Shape()
 
     def knots(values):
         return knot_vectors(values, TColStd_Array1OfReal, TColStd_Array1OfInteger)
@@ -331,7 +335,7 @@ def apply_halfspaces(shape, planes):
     return shape
 
 
-def visible_curves(shapes, right, back, planes):
+def visible_curves(shapes, right, back, planes, spatial=False):
     """Return projected visible hard edges and silhouettes of the original CAD surfaces."""
     from OCP.BRepAdaptor import BRepAdaptor_Curve
     from OCP.HLRAlgo import HLRAlgo_Projector
@@ -361,7 +365,7 @@ def visible_curves(shapes, right, back, planes):
     for index, shape in valid_shapes:
         result = []
         for kind in (HLRBRep_TypeOfResultingEdge.HLRBRep_Sharp, HLRBRep_TypeOfResultingEdge.HLRBRep_OutLine):
-            edges = projected.CompoundOfEdges(shape, kind, True, False)
+            edges = projected.CompoundOfEdges(shape, kind, True, spatial)
             if edges.IsNull():
                 continue
             explorer = TopExp_Explorer(edges, TopAbs_EDGE)
@@ -369,5 +373,6 @@ def visible_curves(shapes, right, back, planes):
                 curve = BRepAdaptor_Curve(TopoDS.Edge_s(explorer.Current()))
                 result.extend(cubic_spans(curve, .00005))
                 explorer.Next()
-        curves[index] = np.asarray(result).reshape(-1, 4, 3)[..., :2]
+        paths = np.asarray(result).reshape(-1, 4, 3)
+        curves[index] = paths if spatial else paths[..., :2]
     return curves

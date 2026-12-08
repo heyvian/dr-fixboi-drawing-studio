@@ -41,6 +41,26 @@ def rhino_fixture(path):
     assert file.Write(str(path), 8)
 
 
+def mixed_visibility(path):
+    document = rhino.File3dm()
+    document.Settings.ModelUnitSystem = rhino.UnitSystem.Meters
+    sphere = rhino.Sphere(rhino.Point3d(0, 0, 2), 2)
+    document.Objects.AddBrep(rhino.Brep.CreateFromSphere(sphere))
+    screen = rhino.Mesh()
+    for x, y in ((0, -3), (3, -3), (3, 3), (0, 3)):
+        screen.Vertices.Add(x, y, 8)
+    screen.Faces.AddFace(0, 1, 2, 3)
+    document.Objects.AddMesh(screen)
+    assert document.Write(str(path), 8)
+    project, model = open_model(path, None)
+    project.settings["view"] = "plan"
+    frame = request(model, make_scene(model), project.manifest, project.working)
+    assert len(frame["depthCurves"]) and not frame["warnings"]
+    origin_x, _, scale = frame["mapping"]
+    boundary = origin_x - model.datum[0] * scale
+    assert np.max(frame["depthCurves"][:, ::2]) < boundary + .05
+
+
 def self_test(report, Window, application):
     # The test drives the actual widgets and drawing pipeline. It can run without a windowing
     # session on hosted build workers, where hardware OpenGL may be unavailable.
@@ -71,6 +91,8 @@ def self_test(report, Window, application):
         assert not mesh_view["outlines"] and len(mesh_view["ink"])
         assert len(mesh_view["model"].objects[0].triangles) > len(window.model.objects[0].triangles)
         outcomes["curved_visible_silhouettes"] = True
+        mixed_visibility(temp / "mesh-occlusion.3dm")
+        outcomes["mesh_occlusion_of_curved_silhouettes"] = True
         project.settings.update(view="aligned", paper="a3", viewTitle="Native B-rep test",
                                 planes=[dict(id=1, axis="horizontal", angle=0, offset=1, flip=False, floor=None)],
                                 selected=1, cutTreatment="crosshatch", showNorthArrow=False, showScaleBar=False)
@@ -104,6 +126,16 @@ def self_test(report, Window, application):
         diameter = np.ptp(clipped["cuts"][:, :4].reshape(-1, 2), axis=0) * clipped["denominator"] / 1000
         assert np.allclose(diameter, 1, atol=.0015), diameter
         outcomes["curved_spheroid_clip"] = True
+        for source_index, target_index in ((0, 1), (1, 0)):
+            geometry = window.model.objects[target_index].triangles
+            position = ((geometry.min(axis=(0, 1)) + geometry.max(axis=(0, 1))) / 2).tolist()
+            volume_case["settings"].update(view="axo", planes=[], volumes=[
+                dict(kind="model", id=1, center=position, size=[1, 1, 1], objectId=window.model.objects[source_index].id)
+            ])
+            model_clip = request(window.model, window.scene, project.manifest, volume_case)
+            assert not model_clip["warnings"]
+            assert [item.id for item in model_clip["model"].objects] == [window.model.objects[target_index].id]
+        outcomes["imported_cad_clipping_objects"] = True
 
         window.show_mode("draw")
         wait_for(lambda: window.current_sheet is not None)

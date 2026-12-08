@@ -53,6 +53,14 @@ py::list surfaces(const py::bytes& archive, int version, unsigned int on_version
     if (!brep) throw std::runtime_error("Could not decode the Rhino B-rep.");
 
     py::list result;
+    if (brep->m_F.Count() == 1 && brep->IsSolid()) {
+        ON_Sphere sphere;
+        if (brep->m_F[0].IsSphere(&sphere, 1e-8)) {
+            const auto center = sphere.Center();
+            result.append(py::dict("sphere"_a=py::make_tuple(center.x, center.y, center.z, sphere.Radius())));
+            return result;
+        }
+    }
     for (int face_index = 0; face_index < brep->m_F.Count(); ++face_index) {
         const auto& face = brep->m_F[face_index];
         ON_NurbsSurface surface;

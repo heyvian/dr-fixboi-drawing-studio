@@ -158,7 +158,7 @@ def request(model, scene, manifest, working, *, floor_height=None, denominator=N
     hidden = set(working.get("hiddenLayers", ()))
     styles = [0 if obj.layer.key in hidden else 2 if obj.glazing and settings.get("glazing") else 1
               for obj in model.objects]
-    exact, edges, warnings, curves, outlines = [], [], list(clipping_warnings), {}, {}
+    exact, edges, warnings, curves, outlines, depth_curves = [], [], list(clipping_warnings), {}, {}, {}
     if planes and quality == "detail":
         for index, obj in enumerate(model.objects):
             if not obj.cad or not styles[index] or not len(obj.triangles):
@@ -182,14 +182,20 @@ def request(model, scene, manifest, working, *, floor_height=None, denominator=N
                     curves[plane_index, index] = cubics
     if quality == "detail" and not perspective[0]:
         solids = [(index, obj) for index, obj in enumerate(model.objects) if styles[index] and len(obj.triangles)]
-        if solids and all(obj.cad and styles[index] == 1 for index, obj in solids):
+        cad_solids = [(index, obj) for index, obj in solids if obj.cad and styles[index] == 1]
+        if cad_solids:
             from cad import visible_curves
             az, el = camera["az"], camera["el"]
             right = [sin(az), 0, -cos(az)]
             back = [cos(el) * cos(az), sin(el), cos(el) * sin(az)]
             try:
-                outlines = visible_curves([(index, obj.cad.placed(model.units, model.datum)) for index, obj in solids],
-                                          right, back, planes)
+                mixed = len(cad_solids) != len(solids)
+                paths = visible_curves([(index, obj.cad.placed(model.units, model.datum)) for index, obj in cad_solids],
+                                       right, back, planes, spatial=mixed)
+                if mixed:
+                    depth_curves = paths
+                else:
+                    outlines = paths
             except (RuntimeError, ValueError):
                 warnings.append("A CAD view used mesh outlines.")
     chosen = settings.get("scale", "auto")
@@ -200,7 +206,8 @@ def request(model, scene, manifest, working, *, floor_height=None, denominator=N
         base.get("target", [0, 0, 0]), base.get("halfHeight", 0) if framed else 0,
         placement.get("x", 0), placement.get("y", 0), bool(placement.get("ground")),
         bool(placement.get("center")), bool(pens.get("silhouette") or pens.get("componentOutlines")),
-        settings.get("mode") in ("flat", "color"), exact, edges, list(outlines), quality != "fast", perspective
+        settings.get("mode") in ("flat", "color"), exact, edges, list(outlines) + list(depth_curves), quality != "fast",
+        perspective, [(*cubic.reshape(-1), index) for index, cubics in depth_curves.items() for cubic in cubics]
     )
     result.update({"paper": (width, height), "camera": camera, "cadSections": len(exact),
                    "curves": curves, "outlines": outlines, "warnings": warnings, "model": model})
@@ -399,6 +406,12 @@ def sheet_for(model, working, result, floor_label=""):
                 paths.cubicTo(*b, *c, *d)
             pen = min(len(widths) - 1, pens.get("components", {}).get(model.objects[index].layer.key, 0)) if mode == "component" else 0
             sheet.add(f"Pen {pen + 1} · {widths[pen]:g} mm", paths, QColor(colors[pen]), widths[pen])
+    if len(result["depthCurves"]):
+        paths = QPainterPath()
+        for x1, y1, x2, y2, x3, y3, x4, y4 in result["depthCurves"]:
+            paths.moveTo(x1, y1)
+            paths.cubicTo(x2, y2, x3, y3, x4, y4)
+        sheet.add(f"Pen 1 · {widths[0]:g} mm", paths, QColor(colors[0]), widths[0])
 
     treatment = settings.get("cutTreatment", "solid")
     cut_color = QColor(settings.get("cutColor", "#000000"))

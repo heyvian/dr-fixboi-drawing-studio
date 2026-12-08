@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <unordered_map>
 #include <utility>
@@ -278,7 +279,8 @@ public:
                     const std::vector<std::array<int, 2>>& cad_complete,
                     const std::vector<std::array<double, 8>>& cad_edges,
                     const std::vector<int>& analytic_objects, bool detail_depth,
-                    const std::array<double, 4>& perspective) const {
+                    const std::array<double, 4>& perspective,
+                    const std::vector<std::array<double, 13>>& spatial_curves) const {
         if (styles.size() != object_count || !std::isfinite(azimuth) || !std::isfinite(elevation) ||
             !std::isfinite(width) || !std::isfinite(height) || width < 25 || height < 25 ||
             width > 1220 || height > 1220 || planes.size() > 80)
@@ -296,6 +298,7 @@ public:
         std::vector<Line> ink;
         std::vector<std::array<double, 6>> cuts;
         std::vector<std::array<double, 8>> fill;
+        std::vector<std::array<double, 8>> depth_curves;
         std::array<double, 3> mapping{};
         double denominator = requested_scale, near = -std::numeric_limits<double>::infinity();
         double far = -near;
@@ -354,6 +357,7 @@ public:
                                 (margin + perspective[3] * content_height - origin_y) / scale};
                 mapping = {page.origin_x, page.origin_y, page.scale};
                 Depth depth(width, height, detail_depth);
+                auto mesh_depth = spatial_curves.empty() ? nullptr : std::make_unique<Depth>(width, height, detail_depth);
                 for (const auto& face : faces) {
                     if (!styles[face.object]) continue;
                     const auto& p = cropped(face);
@@ -361,7 +365,10 @@ public:
                         const auto a = page.map(p[0]);
                         for (size_t j = 2; j < p.size(); ++j) {
                             const auto b = page.map(p[j - 1]), c = page.map(p[j]);
-                            if (styles[face.object] == 1) depth.triangle(a, b, c);
+                            if (styles[face.object] == 1) {
+                                depth.triangle(a, b, c);
+                                if (mesh_depth && !analytic[face.object]) mesh_depth->triangle(a, b, c);
+                            }
                             if (fills) fill.push_back({a.x, a.y, b.x, b.y, c.x, c.y, (a.z + b.z + c.z) / 3,
                                                       double(face.object)});
                         }
@@ -395,13 +402,13 @@ public:
                         cuts.push_back({a.x, a.y, b.x, b.y, line[6], line[7]});
                     }
                 }
-                auto emit = [&](Point a, Point b, int object) {
+                const std::array<Plane, 4> crop{{{{-1, 0, 0}, -margin}, {{1, 0, 0}, width - margin},
+                                                {{0, -1, 0}, -margin}, {{0, 1, 0}, height - 2 * margin}}};
+                auto emit = [&](Point a, Point b, int object, std::vector<Line>& target_ink, const Depth& visibility) {
                     if (!clip_line(a, b)) return;
                     a = page.map(a); b = page.map(b);
-                    const std::array<Plane, 4> crop{{{{-1, 0, 0}, -margin}, {{1, 0, 0}, width - margin},
-                                                    {{0, -1, 0}, -margin}, {{0, 1, 0}, height - 2 * margin}}};
                     for (const auto& side : crop) if (!trim_line(a, b, side)) return;
-                    depth.mark_visible(a, b, object, 0.8 / scale, ink);
+                    visibility.mark_visible(a, b, object, 0.8 / scale, target_ink);
                 };
                 for (const auto& edge : edges) {
                     const auto& first = faces[edge.first];
@@ -411,10 +418,41 @@ public:
                     if ((!a || analytic[a->object]) && (!b || analytic[b->object])) continue;
                     if (a && b && a->object == b->object && std::abs(a->normal.dot(b->normal)) > 0.9986 &&
                         !(outlines && a->normal.dot(camera.back) * b->normal.dot(camera.back) < 0)) continue;
-                    emit(projected[edge.a], projected[edge.b], a ? a->object : b->object);
+                    emit(projected[edge.a], projected[edge.b], a ? a->object : b->object, ink, depth);
                 }
                 for (const auto& curve : curves) if (styles[curve.object])
-                    emit(camera.project(curve.a), camera.project(curve.b), curve.object);
+                    emit(camera.project(curve.a), camera.project(curve.b), curve.object, ink, depth);
+                std::vector<Line> visible;
+                for (const auto& curve : spatial_curves) {
+                    const Point a = camera.project({curve[0], curve[1], curve[2]});
+                    const Point b = camera.project({curve[3], curve[4], curve[5]});
+                    const Point c = camera.project({curve[6], curve[7], curve[8]});
+                    const Point d = camera.project({curve[9], curve[10], curve[11]});
+                    const auto p0 = page.map(a), p1 = page.map(b), p2 = page.map(c), p3 = page.map(d);
+                    visible.clear();
+                    const auto bow1 = p1 - (p0 * (2.0 / 3) + p3 * (1.0 / 3));
+                    const auto bow2 = p2 - (p0 * (1.0 / 3) + p3 * (2.0 / 3));
+                    const int steps = std::clamp(static_cast<int>(std::ceil(std::sqrt(
+                        40 * std::max(std::hypot(bow1.x, bow1.y), std::hypot(bow2.x, bow2.y))))), 1, 128);
+                    Point start = a;
+                    bool full = true;
+                    for (int step = 1; step <= steps; ++step) {
+                        const double t = double(step) / steps, s = 1 - t;
+                        const auto end = a * (s * s * s) + b * (3 * s * s * t) + c * (3 * s * t * t) + d * (t * t * t);
+                        const auto first = page.map(start), last = page.map(end);
+                        const auto before = visible.size();
+                        emit(start, end, int(curve[12]), visible, *mesh_depth);
+                        full = full && visible.size() == before + 1 &&
+                            std::hypot(visible.back()[0] - first.x, visible.back()[1] - first.y) < epsilon &&
+                            std::hypot(visible.back()[2] - last.x, visible.back()[3] - last.y) < epsilon;
+                        start = end;
+                    }
+                    if (full) {
+                        depth_curves.push_back({p0.x, p0.y, p1.x, p1.y, p2.x, p2.y, p3.x, p3.y});
+                    } else {
+                        ink.insert(ink.end(), visible.begin(), visible.end());
+                    }
+                }
                 if (fills) std::stable_sort(fill.begin(), fill.end(), [](const auto& a, const auto& b) { return a[6] < b[6]; });
             } else {
                 near = far = 0;
@@ -429,6 +467,7 @@ public:
         result["near"] = near;
         result["far"] = far;
         result["mapping"] = mapping;
+        result["depthCurves"] = rows(depth_curves);
         return result;
     }
 };

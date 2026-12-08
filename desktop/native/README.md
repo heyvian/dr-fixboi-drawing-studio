@@ -36,4 +36,4 @@ Five runs after warm-up on the same Linux machine used a 766,920-triangle Rhino 
 
 The clipping spheroid is a CAD sphere or scaled ellipsoid. The CAD kernel computes Boolean boundaries. In Detail views it preserves original curved outlines when the scene supports CAD hidden-line removal.
 
-The branch supplies development installers for verification. Full parity work includes captured-camera section optics, treatment of fill on curved clipping surfaces, and complex mixed CAD and mesh views. The existing public update channel is separate while those behaviours are being verified.
+The branch supplies development installers for verification. Full parity work includes captured-camera section optics and fill or hatch on curved clipping-object surfaces. The existing public update channel is separate while those behaviours are being verified.
