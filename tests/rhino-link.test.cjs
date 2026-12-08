@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const { makeFixture, makeRhinoRevision } = require('./fixture.js');
-const { openWorkspace } = require('./workspace-backend.cjs');
+const { openWorkspace, closeWorkspace, runWorkspaceTest } = require('./workspace-backend.cjs');
 
 async function prepare(filePath) {
   const { bytes } = await makeFixture();
@@ -124,11 +124,11 @@ async function verify(filePath) {
     assert(await page.locator('#rhinoLinkStatus').isHidden());
     console.log('Rhino save alerts, automatic refresh, and clipping-plane dragging passed.');
   } finally {
-    await browser.close();
+    await closeWorkspace(browser);
   }
 }
 
 const task = process.argv[2] === '--prepare'
   ? prepare(process.argv[3])
   : verify(process.env.STUDIO_RHINO_WATCH_PATH);
-task.catch((error) => { console.error(error); process.exitCode = 1; });
+runWorkspaceTest(task);

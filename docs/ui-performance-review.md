@@ -10,7 +10,7 @@ Windows and macOS use Qt for the window, operating-system shortcuts, file picker
 | Open, replace, link, and save | Desktop toolbar and OS Open commands use the same Qt picker and remember the last Open directory. Model, project, Rhino, and screenshot pickers use task-specific filters. Export and project Save dialogs identify the file type and supply its extension. Drag-and-drop and OS file associations use the same import path. |
 | 3D Model and Drawing Sheet | Orbit, pan, zoom, layer visibility, capture, and per-sheet orbit use the shared controls. **Match 3D view** restores the captured framing after using a fixed scale. **Fit** frames the model on the sheet. |
 | Projects, layers, and properties | Saved views carry layer overrides, cameras and sheet settings. Paper, Pens, and Cuts group controls by the task they affect. A narrow desktop window stacks the inspector and project browser below the canvas and keeps the editing, export, and save commands available. The web phone layout provides model and sheet viewing. |
-| Sheet setup and cuts | Titles update on the sheet as they are typed. Clipping plane and object controls retain their guides, numeric inputs, and cut treatments. The same settings are available for the web and desktop drawing views. |
+| Sheet setup and cuts | Titles update on the sheet as they are typed. The clipping plane list uses explicit visibility when planes are added or removed, which keeps it available in Windows Qt. Plane and object controls retain their guides, numeric inputs, and cut treatments. |
 | Export and print | SVG, PSD, vector PDF, and Print share the sheet setup and export dialog. The desktop Print shortcut opens the Print tab for a ready sheet. Physical printing uses the system printer dialog and the requested sheet size. PDF files use the vector exporter. |
 | Keyboard and dialogs | Tested menu dismissal and focus, inspector tabs, scale selection, saved-view commands, viewports, and export dialogs. Native Open, Save, Print, and Quit use Qt standard shortcuts. |
 
@@ -24,7 +24,7 @@ Windows and macOS use Qt for the window, operating-system shortcuts, file picker
 
 ### Rendering measurements
 
-Five paired repetitions in Chromium on Linux x64 compared V2.11.5 with this release, using the same compiled raster kernel. The values are median elapsed times for the rendering operation. Linework, fills, hatch, and print scales matched the reference revision and the current JavaScript fallback in all benchmark cases.
+Five paired repetitions in Chromium on Linux x64 compared V2.11.5 with the renderer introduced in V2.11.6, using the same compiled raster kernel. The values are median elapsed times for the rendering operation. Linework, fills, hatch, and print scales matched the reference revision and the current JavaScript fallback in all benchmark cases.
 
 | Rhino fixture | Operation | V2.11.5 | V2.11.6 | Less time |
 | --- | --- | ---: | ---: | ---: |

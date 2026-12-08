@@ -1,8 +1,8 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { openWorkspace } = require('./workspace-backend.cjs');
+const { openWorkspace, closeWorkspace, runWorkspaceTest } = require('./workspace-backend.cjs');
 
-(async () => {
+runWorkspaceTest((async () => {
   const { browser, page } = await openWorkspace();
   try {
     if (process.env.STUDIO_CDP) await page.click('#helpMenuToggle');
@@ -38,6 +38,6 @@ const { openWorkspace } = require('./workspace-backend.cjs');
     assert.equal(await page.inputValue('#feedbackSummary'), '');
     console.log('Connected GitHub, attached screenshots, and submitted feedback to the test relay.');
   } finally {
-    await browser.close();
+    await closeWorkspace(browser);
   }
-})().catch((error) => { console.error(error); process.exitCode = 1; });
+})());

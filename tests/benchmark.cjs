@@ -4,7 +4,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { makeBenchmarkFixture } = require('./fixture');
-const { openWorkspace } = require('./workspace-backend.cjs');
+const { openWorkspace, closeWorkspace, runWorkspaceTest } = require('./workspace-backend.cjs');
 
 const root = path.resolve(__dirname, '..');
 const comparison = process.env.STUDIO_BENCH_REFERENCE;
@@ -94,8 +94,8 @@ async function main() {
     if (process.env.STUDIO_BENCH_OUT) await fs.writeFile(process.env.STUDIO_BENCH_OUT, JSON.stringify(output, null, 2) + '\n');
     console.log(JSON.stringify(output, null, 2));
   } finally {
-    await browser.close();
+    await closeWorkspace(browser);
   }
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1; });
+runWorkspaceTest(main());

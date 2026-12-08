@@ -96,19 +96,18 @@ Controller.prototype.ReadyForInstallationPageCallback = function() { gui.clickBu
         subprocess.run([*channel, "--updater", "--script", str(controller)],
                        env=environment, creationflags=flags, check=True, timeout=600)
         subprocess.run(["node", "-e", """
-const { openWorkspace } = require('./tests/workspace-backend.cjs');
+const { openWorkspace, runWorkspaceTest } = require('./tests/workspace-backend.cjs');
 const assert = require('node:assert/strict');
-(async () => {
-  const { browser, page } = await openWorkspace();
+runWorkspaceTest((async () => {
+  const { page } = await openWorkspace();
   try {
     await page.waitForFunction(() => typeof window.studioWindow?.quit === 'function');
     assert.equal(await page.locator('#appVersion').textContent(), 'V' + process.argv[1]);
     console.log('The updater reopened Drawing Studio.');
   } finally {
     await page.evaluate(() => window.studioWindow?.quit()).catch(() => {});
-    await browser.close().catch(() => {});
   }
-})().catch((error) => { console.error(error); process.exitCode = 1; });
+})());
 """, expected], cwd=DESKTOP.parent, env=environment, check=True, timeout=75)
 
 
