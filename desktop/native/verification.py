@@ -7,11 +7,11 @@ from pathlib import Path
 import re
 import sys
 from tempfile import TemporaryDirectory
-from time import monotonic, perf_counter
+from time import monotonic, perf_counter, sleep
 
 import numpy as np
 import rhino3dm as rhino
-from PySide6.QtCore import QCoreApplication
+from PySide6.QtCore import QCoreApplication, QTimer
 from PySide6.QtTest import QTest
 
 import exports
@@ -26,7 +26,7 @@ def wait_for(predicate, timeout=45):
         QCoreApplication.processEvents()
         if predicate():
             return
-        QTest.qWait(20)
+        sleep(.02)
     raise AssertionError("The native window did not complete its task.")
 
 
@@ -59,6 +59,42 @@ def mixed_visibility(path):
     origin_x, _, scale = frame["mapping"]
     boundary = origin_x - model.datum[0] * scale
     assert np.max(frame["depthCurves"][:, ::2]) < boundary + .05
+
+
+def optics_clipping(window):
+    window.open_path(None)
+    wait_for(lambda: not window.importing)
+    assert window.model.triangle_count > 350_000
+    window.capture_view()
+    window.tabs.setCurrentWidget(window.cut_tabs)
+    window.quality.setCurrentIndex(window.quality.findData("detail"))
+    # Recreate the reported case with a second cutter selected and keep-inside enabled.
+    for kind, values in (("box", (-9, 0, 46, 12, 16, 32)),
+                         ("spheroid", (0, 0, 48.175, 30.316, 16.978, 57.810))):
+        window.volume_kind.setCurrentIndex(window.volume_kind.findData(kind))
+        window.add_volume()
+        for field, value in zip(window.volume_values, values):
+            field.setValue(value)
+    assert window.volumes.currentIndex() == 1 and window.cut_tabs.currentWidget() is window.volume_panel
+    window.cut_treatment.setCurrentIndex(window.cut_treatment.findData("crosshatch"))
+    window.change_pen(0, "colors", "#503070")
+    assert "#503070" in window.pen_colors[0].accessibleName() and not window.pen_colors[0].icon().isNull()
+
+    heartbeats = []
+    timer = QTimer(window, interval=40)
+    timer.timeout.connect(lambda: heartbeats.append(monotonic()))
+    wait_for(lambda: window.rendering)
+    start = monotonic()
+    timer.start()
+    try:
+        wait_for(lambda: not window.rendering)
+    finally:
+        timer.stop()
+    assert len(heartbeats) >= 2, "The window did not process events while clipping the sample."
+    assert window.current_frame is not None and not window.current_frame["warnings"]
+    assert len(window.current_frame["cutSurfaces"]) and window.current_sheet.layers["Clipping object hatch"]
+    assert window.sheet_view.guide is not None and window.export.isEnabled() and window.print_action.isEnabled()
+    return round(monotonic() - start, 3)
 
 
 def self_test(report, Window, application, project_in=None, project_out=None):
@@ -212,6 +248,8 @@ def self_test(report, Window, application, project_in=None, project_out=None):
         outcomes["exports"] = ["editable SVG", "vector PDF", "layered PSD"]
         outcomes["project_round_trip"] = True
         outcomes["section_perspective"] = True
+        wait_for(lambda: not window.rendering and not window.render_timer.isActive())
+        outcomes["optics_two_object_clip_seconds"] = optics_clipping(window)
         window.close()
         app.processEvents()
     Path(report).write_text(json.dumps(outcomes, indent=2) + "\n", encoding="utf-8")

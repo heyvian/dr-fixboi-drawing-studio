@@ -217,6 +217,271 @@ py::array_t<double> rows(const std::vector<std::array<double, N>>& values) {
     return result;
 }
 
+// Mesh clipping uses the same surface partition as the web app. The tree keeps
+// unrelated faces out of intersection and point-in-solid tests.
+using Triangle = std::array<Point, 3>;
+
+struct Bounds {
+    Point low{INFINITY, INFINITY, INFINITY}, high{-INFINITY, -INFINITY, -INFINITY};
+
+    void add(Point p) {
+        low = {std::min(low.x, p.x), std::min(low.y, p.y), std::min(low.z, p.z)};
+        high = {std::max(high.x, p.x), std::max(high.y, p.y), std::max(high.z, p.z)};
+    }
+
+    bool overlaps(const Bounds& b) const {
+        return low.x <= b.high.x + epsilon && high.x >= b.low.x - epsilon &&
+               low.y <= b.high.y + epsilon && high.y >= b.low.y - epsilon &&
+               low.z <= b.high.z + epsilon && high.z >= b.low.z - epsilon;
+    }
+
+    bool contains(Point p) const {
+        return low.x - epsilon <= p.x && p.x <= high.x + epsilon &&
+               low.y - epsilon <= p.y && p.y <= high.y + epsilon &&
+               low.z - epsilon <= p.z && p.z <= high.z + epsilon;
+    }
+};
+
+template<size_t N>
+Bounds bounds_of(const std::array<Point, N>& points) {
+    Bounds bounds;
+    for (auto point : points) bounds.add(point);
+    return bounds;
+}
+
+class Surface {
+    struct Facet { Triangle points; Bounds bounds; };
+    struct Node { Bounds bounds; size_t first, end, right = 0; };
+    std::vector<Facet> faces;
+    std::vector<Node> nodes;
+
+    void build(size_t first, size_t end) {
+        Bounds bounds;
+        for (size_t i = first; i < end; ++i) {
+            bounds.add(faces[i].bounds.low);
+            bounds.add(faces[i].bounds.high);
+        }
+        const size_t index = nodes.size();
+        nodes.push_back({bounds, first, end});
+        if (end - first <= 12) return;
+        const auto size = bounds.high - bounds.low;
+        Point axis{0, 0, 1};
+        if (size.x >= std::max(size.y, size.z)) axis = {1, 0, 0};
+        else if (size.y >= size.z) axis = {0, 1, 0};
+        const auto middle = first + (end - first) / 2;
+        std::nth_element(faces.begin() + first, faces.begin() + middle, faces.begin() + end,
+            [&](const auto& a, const auto& b) {
+                return (a.bounds.low + a.bounds.high).dot(axis) < (b.bounds.low + b.bounds.high).dot(axis);
+            });
+        build(first, middle);
+        nodes[index].right = nodes.size();
+        build(middle, end);
+    }
+
+    template<typename Visitor>
+    void visit(size_t at, const Bounds& bounds, const Visitor& visitor) const {
+        const auto& node = nodes[at];
+        if (!node.bounds.overlaps(bounds)) return;
+        if (node.right) {
+            visit(at + 1, bounds, visitor);
+            visit(node.right, bounds, visitor);
+        } else {
+            for (size_t i = node.first; i < node.end; ++i)
+                if (faces[i].bounds.overlaps(bounds)) visitor(faces[i].points);
+        }
+    }
+
+public:
+    explicit Surface(const std::vector<Triangle>& triangles) {
+        faces.reserve(triangles.size());
+        for (const auto& tri : triangles) faces.push_back({tri, bounds_of(tri)});
+        build(0, faces.size());
+    }
+
+    const Bounds& bounds() const { return nodes.front().bounds; }
+
+    template<typename Visitor>
+    void visit(const Bounds& bounds, const Visitor& visitor) const { visit(0, bounds, visitor); }
+
+    std::vector<double> crossings(Point from, Point to) const {
+        const auto delta = to - from;
+        const auto length = std::sqrt(delta.dot(delta));
+        const auto tolerance = epsilon / std::max(length, epsilon);
+        std::vector<double> hits;
+        visit(bounds_of(std::array{from, to}), [&](const auto& tri) {
+            const auto side = tri[1] - tri[0], across = tri[2] - tri[0];
+            const auto p = delta.cross(across), q = (from - tri[0]).cross(side);
+            const double determinant = side.dot(p);
+            if (std::abs(determinant) <= 1e-14 * length * std::sqrt(side.dot(side) * across.dot(across))) return;
+            const auto u = (from - tri[0]).dot(p) / determinant, v = delta.dot(q) / determinant;
+            const auto t = across.dot(q) / determinant;
+            if (u >= -epsilon && v >= -epsilon && u + v <= 1 + epsilon && t >= -tolerance && t <= 1 + tolerance)
+                hits.push_back(std::clamp(t, 0., 1.));
+        });
+        std::sort(hits.begin(), hits.end());
+        hits.erase(std::unique(hits.begin(), hits.end(), [=](double a, double b) { return b - a < tolerance; }), hits.end());
+        return hits;
+    }
+
+    bool contains(Point p) const {
+        if (!bounds().contains(p)) return false;
+        const auto reach = bounds().high.x - p.x + 1;
+        const auto hits = crossings(p, p + Point{1, .37139, .19473} * reach);
+        return !hits.empty() && (hits.front() == 0 || hits.size() % 2 == 1);
+    }
+};
+
+// Split only where a triangle actually meets the other surface. Infinite planes
+// are used to make convex pieces and each piece is classified by its centre.
+std::vector<Polygon> partition(const Triangle& face, const Surface& other) {
+    const auto normal = (face[1] - face[0]).cross(face[2] - face[0]).unit();
+    if (normal.dot(normal) == 0) return {};
+    std::array<Plane, 3> boundary;
+    for (size_t i = 0; i < 3; ++i) {
+        const auto outward = (face[(i + 1) % 3] - face[i]).cross(normal).unit();
+        boundary[i] = {outward, outward.dot(face[i])};
+    }
+    std::vector<Plane> splits;
+    other.visit(bounds_of(face), [&](const auto& tri) {
+        const Plane plane{normal, normal.dot(face[0])};
+        const std::array<double, 3> d{plane.distance(tri[0]), plane.distance(tri[1]), plane.distance(tri[2])};
+        const auto [low, high] = std::minmax_element(d.begin(), d.end());
+        if (*low > epsilon || *high < -epsilon || (*low >= -epsilon && *high <= epsilon)) return;
+        std::array<Point, 3> intersections{};
+        size_t count = 0;
+        for (size_t i = 0; i < 3; ++i) {
+            const auto j = (i + 1) % 3;
+            if (std::abs(d[i]) <= epsilon) intersections[count++] = tri[i];
+            else if ((d[i] < -epsilon && d[j] > epsilon) || (d[i] > epsilon && d[j] < -epsilon))
+                intersections[count++] = crossing(tri[i], tri[j], d[i], d[j]);
+        }
+        if (count != 2) return;
+        auto a = intersections[0], b = intersections[1];
+        for (const auto& side : boundary) if (!trim_line(a, b, side)) return;
+        const auto axis = (b - a).cross(normal).unit();
+        if (axis.dot(axis) == 0) return;
+        const auto level = axis.dot(a);
+        const auto coincides = [&](const auto& split) {
+            const auto sign = axis.dot(split.normal);
+            return std::abs(sign) > 1 - 1e-10 && std::abs(level - std::copysign(1., sign) * split.level) < epsilon;
+        };
+        if (std::none_of(splits.begin(), splits.end(), coincides)) splits.push_back({axis, level});
+    });
+    std::vector<Polygon> pieces{Polygon(face.begin(), face.end())};
+    Polygon scratch;
+    for (const auto& split : splits) {
+        const auto before = pieces.size();
+        for (size_t i = 0; i < before; ++i) {
+            auto& piece = pieces[i];
+            const auto [low, high] = std::minmax_element(piece.begin(), piece.end(), [&](Point a, Point b) {
+                return split.normal.dot(a) < split.normal.dot(b);
+            });
+            if (split.distance(*low) >= -epsilon || split.distance(*high) <= epsilon) continue;
+            Polygon outside = piece;
+            trim_polygon(piece, scratch, split);
+            trim_polygon(outside, scratch, {split.normal * -1, -split.level});
+            pieces.push_back(std::move(outside));
+        }
+    }
+    return pieces;
+}
+
+bool closed_mesh(const std::vector<Triangle>& triangles) {
+    std::unordered_map<PointKey, uint32_t, PointHash> vertices;
+    std::unordered_map<uint64_t, unsigned> edges;
+    for (const auto& tri : triangles) {
+        const auto normal = (tri[1] - tri[0]).cross(tri[2] - tri[0]).unit();
+        if (normal.dot(normal) == 0) continue;
+        std::array<uint32_t, 3> ids;
+        for (size_t i = 0; i < ids.size(); ++i)
+            ids[i] = vertices.try_emplace(PointKey(tri[i]), uint32_t(vertices.size())).first->second;
+        if (ids[0] == ids[1] || ids[1] == ids[2] || ids[2] == ids[0]) continue;
+        for (size_t i = 0; i < ids.size(); ++i) {
+            const auto [low, high] = std::minmax(ids[i], ids[(i + 1) % 3]);
+            ++edges[uint64_t(low) << 32 | high];
+        }
+    }
+    return !edges.empty() && std::all_of(edges.begin(), edges.end(), [](const auto& edge) { return edge.second == 2; });
+}
+
+template<size_t N>
+std::vector<std::array<Point, N>> coordinates(const CoordinateArray& array) {
+    if (array.ndim() != 3 || array.shape(1) != N || array.shape(2) != 3)
+        throw std::invalid_argument("Unexpected shape for clipping geometry.");
+    std::vector<std::array<Point, N>> result(array.shape(0));
+    const auto values = array.unchecked<3>();
+    for (size_t i = 0; i < result.size(); ++i)
+        for (size_t j = 0; j < N; ++j)
+            result[i][j] = {values(i, j, 0), values(i, j, 1), values(i, j, 2)};
+    return result;
+}
+
+void append_triangle(std::vector<std::array<double, 9>>& out, Point a, Point b, Point c) {
+    out.push_back({a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z});
+}
+
+Point centre(const Polygon& polygon) {
+    Point point{};
+    for (auto corner : polygon) point = point + corner;
+    return point * (1. / polygon.size());
+}
+
+class MeshClip {
+    Surface cutter;
+
+public:
+    explicit MeshClip(const CoordinateArray& triangles) : cutter(coordinates<3>(triangles)) {}
+
+    py::tuple apply(const CoordinateArray& mesh, const CoordinateArray& wire, bool keep_inside) const {
+        std::vector<std::array<double, 9>> triangles, caps;
+        std::vector<Line> lines;
+        {
+            py::gil_scoped_release release;
+            const auto source = coordinates<3>(mesh);
+            for (const auto& face : source) {
+                if (!cutter.bounds().overlaps(bounds_of(face))) {
+                    if (!keep_inside) append_triangle(triangles, face[0], face[1], face[2]);
+                    continue;
+                }
+                for (const auto& piece : partition(face, cutter)) {
+                    if (piece.size() < 3 || cutter.contains(centre(piece)) != keep_inside) continue;
+                    for (size_t i = 1; i + 1 < piece.size(); ++i)
+                        append_triangle(triangles, piece[0], piece[i], piece[i + 1]);
+                }
+            }
+            if (closed_mesh(source)) {
+                const Surface solid(source);
+                cutter.visit(solid.bounds(), [&](const auto& face) {
+                    const auto shift = (face[1] - face[0]).cross(face[2] - face[0]).unit() * (32 * epsilon);
+                    for (const auto& piece : partition(face, solid)) {
+                        if (piece.size() < 3) continue;
+                        const auto sample = centre(piece);
+                        if (!solid.contains(sample + shift) || !solid.contains(sample - shift)) continue;
+                        for (size_t i = 1; i + 1 < piece.size(); ++i) {
+                            const auto a = piece[0], b = piece[i], c = piece[i + 1];
+                            append_triangle(triangles, a, keep_inside ? b : c, keep_inside ? c : b);
+                            caps.push_back(triangles.back());
+                        }
+                    }
+                });
+            }
+            for (const auto& line : coordinates<2>(wire)) {
+                const auto delta = line[1] - line[0];
+                auto hits = cutter.crossings(line[0], line[1]);
+                hits.insert(hits.begin(), 0);
+                hits.push_back(1);
+                for (size_t i = 1; i < hits.size(); ++i) {
+                    const auto a = hits[i - 1], b = hits[i];
+                    if (b - a < 1e-10 || cutter.contains(line[0] + delta * ((a + b) / 2)) != keep_inside) continue;
+                    const auto from = line[0] + delta * a, to = line[0] + delta * b;
+                    lines.push_back({from.x, from.y, from.z, to.x, to.y, to.z});
+                }
+            }
+        }
+        return py::make_tuple(rows(triangles), rows(lines), rows(caps));
+    }
+};
+
 class Scene {
     std::vector<Point> points;
     std::vector<Face> faces;
@@ -461,6 +726,8 @@ public:
                         cuts.push_back({a.x, a.y, b.x, b.y, line[6], line[7]});
                     }
                 }
+                const std::array<Plane, 4> crop{{{{-1, 0, 0}, -margin}, {{1, 0, 0}, width - margin},
+                                                {{0, -1, 0}, -margin}, {{0, 1, 0}, height - 2 * margin}}};
                 // Raster visibility selects the front portions of the clipping faces. Keep
                 // the result as polygons so a cut fill or hatch exports as editable vectors.
                 auto append_cut = [&](auto&& self, Point a, Point b, Point c, int level) -> void {
@@ -488,13 +755,15 @@ public:
                         if (std::any_of(polygon.begin(), polygon.end(), [&](Point p) { return clip.distance(p) > epsilon; }))
                             trim_polygon(polygon, spare, clip);
                     }
-                    if (polygon.size() < 3) continue;
-                    const auto a = page.map(polygon[0]);
+                    for (auto& point : polygon) point = page.map(point);
+                    for (const auto& side : crop) {
+                        if (polygon.empty()) break;
+                        if (std::any_of(polygon.begin(), polygon.end(), [&](Point p) { return side.distance(p) > epsilon; }))
+                            trim_polygon(polygon, spare, side);
+                    }
                     for (size_t j = 2; j < polygon.size(); ++j)
-                        append_cut(append_cut, a, page.map(polygon[j - 1]), page.map(polygon[j]), 0);
+                        append_cut(append_cut, polygon[0], polygon[j - 1], polygon[j], 0);
                 }
-                const std::array<Plane, 4> crop{{{{-1, 0, 0}, -margin}, {{1, 0, 0}, width - margin},
-                                                {{0, -1, 0}, -margin}, {{0, 1, 0}, height - 2 * margin}}};
                 auto emit = [&](Point a, Point b, int object, std::vector<Line>& target_ink, const Depth& visibility) {
                     if (!clip_line(a, b)) return;
                     a = page.map(a); b = page.map(b);
@@ -567,6 +836,9 @@ public:
 
 PYBIND11_MODULE(_drawing_engine, module) {
     module.doc() = "Compiled Drawing Studio desktop geometry engine";
+    py::class_<MeshClip>(module, "MeshClip")
+        .def(py::init<const CoordinateArray&>())
+        .def("apply", &MeshClip::apply);
     py::class_<Scene>(module, "Scene")
         .def(py::init<const CoordinateArray&, const IndexArray&, const CoordinateArray&, const IndexArray&,
                      const CoordinateArray&, const IndexArray&, size_t>())
