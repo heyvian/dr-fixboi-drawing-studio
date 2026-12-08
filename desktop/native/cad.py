@@ -21,8 +21,21 @@ class CadBody:
     def model_coordinates(self, points):
         return points @ self.matrix[:3, :3].T + self.matrix[:3, 3]
 
-    def mesh(self, metres_per_unit):
-        return tessellate(self.get_shape(), .0008 / metres_per_unit)
+    def mesh(self, metres_per_unit, tolerance=.004):
+        with self.lock:
+            return tessellate(self.get_shape(), tolerance / metres_per_unit)
+
+    def placed(self, units, datum):
+        axes = np.asarray([[-1, 0, 0], [0, 0, 1], [0, 1, 0]])
+        placement = np.eye(4)
+        placement[:3, :3] = axes @ self.matrix[:3, :3] * units
+        placement[:3, 3] = axes @ (self.matrix[:3, 3] * units - datum)
+        with self.lock:
+            return transform_shape(self.get_shape(), placement)
+
+    def refined_mesh(self, units, datum):
+        raw = self.mesh(units, tolerance=.0008)
+        return (self.model_coordinates(raw) * units - datum)[..., [0, 2, 1]] * [-1, 1, 1]
 
     def cut(self, equation, units, datum):
         normal = np.asarray([-equation[0], equation[2], equation[1]])
@@ -170,21 +183,17 @@ def tessellate(shape, deflection):
 
 
 def cubic_spans(curve, tolerance):
-    from OCP.gp import gp_Pnt, gp_Vec
-
-    def tangent(parameter):
-        point, derivative = gp_Pnt(), gp_Vec()
-        curve.D1(parameter, point, derivative)
-        return np.asarray(point.Coord()), np.asarray(derivative.Coord())
-
     result = []
     start, end = curve.FirstParameter(), curve.LastParameter()
     pending = [(start, end, 0)]
     while pending:
         a, b, level = pending.pop()
-        p0, d0 = tangent(a)
-        p3, d3 = tangent(b)
-        p1, p2 = p0 + d0 * (b - a) / 3, p3 - d3 * (b - a) / 3
+        # HLR can produce curves with nonuniform or singular parameter derivatives.
+        # Fit a cubic through four evaluated points and subdivide to drawing tolerance.
+        p0, first, second, p3 = (np.asarray(curve.Value(a + (b - a) * t).Coord())
+                                  for t in (0, 1 / 3, 2 / 3, 1))
+        q1, q2 = (27 * first - 8 * p0 - p3) / 6, (27 * second - p0 - 8 * p3) / 6
+        p1, p2 = (2 * q1 - q2) / 3, (2 * q2 - q1) / 3
         for t in (.25, .5, .75):
             s = 1 - t
             bezier = s ** 3 * p0 + 3 * s ** 2 * t * p1 + 3 * s * t ** 2 * p2 + t ** 3 * p3
@@ -234,3 +243,131 @@ def section(shape, world_normal, world_origin, deflection, curved=False):
     if not curved:
         return segments
     return segments, np.asarray(curves if all_curves else []).reshape(-1, 4, 3)
+
+
+class PlacedCadBody:
+    """A CAD object already stored in drawing coordinates (metres)."""
+
+    def __init__(self, shape):
+        self.shape = shape
+        self.lock = Lock()
+
+    def placed(self, _units, _datum):
+        return self.shape
+
+    def cut(self, equation, _units, _datum):
+        normal = np.asarray(equation[:3])
+        origin = normal * (equation[3] / (normal @ normal))
+        with self.lock:
+            return section(self.shape, normal, origin, .0002, curved=True)
+
+
+def transform_shape(shape, matrix):
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_GTransform, BRepBuilderAPI_Transform
+    from OCP.gp import gp_GTrsf, gp_Mat, gp_Trsf, gp_XYZ
+
+    axes = matrix[:3, :3]
+    factor = np.linalg.norm(axes[:, 0])
+    if np.allclose(axes.T @ axes, np.eye(3) * factor ** 2, rtol=1e-7, atol=factor ** 2 * 1e-8):
+        transform = gp_Trsf()
+        transform.SetValues(*matrix[:3].reshape(-1))
+        return BRepBuilderAPI_Transform(shape, transform, True, False).Shape()
+    general = gp_GTrsf(gp_Mat(*axes.reshape(-1)), gp_XYZ(*matrix[:3, 3]))
+    return BRepBuilderAPI_GTransform(shape, general, True).Shape()
+
+
+def closed_solid(shape):
+    from OCP.BRep import BRep_Builder, BRep_Tool
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid, BRepBuilderAPI_Sewing
+    from OCP.BRepLib import BRepLib
+    from OCP.TopAbs import TopAbs_SHELL, TopAbs_SOLID
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS, TopoDS_Compound
+
+    if not shape.IsNull() and TopExp_Explorer(shape, TopAbs_SOLID).More():
+        return shape
+    sew = BRepBuilderAPI_Sewing(2e-7)
+    sew.Add(shape)
+    sew.Perform()
+    sewn = sew.SewedShape()
+    shells = TopExp_Explorer(sewn, TopAbs_SHELL)
+    builder, output = BRep_Builder(), TopoDS_Compound()
+    builder.MakeCompound(output)
+    count = 0
+    while shells.More():
+        shell = TopoDS.Shell_s(shells.Current())
+        if not BRep_Tool.IsClosed_s(shell):
+            return shape
+        solid = BRepBuilderAPI_MakeSolid(shell).Solid()
+        if not BRepLib.OrientClosedSolid_s(solid):
+            return shape
+        builder.Add(output, solid)
+        count += 1
+        shells.Next()
+    return output if count else shape
+
+
+def apply_halfspaces(shape, planes):
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeHalfSpace
+    from OCP.gp import gp_Dir, gp_Pln, gp_Pnt
+
+    if not planes:
+        return shape
+    shape = closed_solid(shape)
+    for x, y, z, level in planes:
+        normal = np.asarray([x, y, z])
+        point = normal * (level / (normal @ normal))
+        face = BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(*point), gp_Dir(*normal))).Face()
+        kept = gp_Pnt(*(point - normal))
+        halfspace = BRepPrimAPI_MakeHalfSpace(face, kept).Solid()
+        operation = BRepAlgoAPI_Common(shape, halfspace)
+        if not operation.IsDone():
+            raise ValueError("The CAD kernel could not trim this drawing view.")
+        shape = operation.Shape()
+        if shape.IsNull():
+            break
+    return shape
+
+
+def visible_curves(shapes, right, back, planes):
+    """Return projected visible hard edges and silhouettes of the original CAD surfaces."""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.HLRAlgo import HLRAlgo_Projector
+    from OCP.HLRBRep import HLRBRep_Algo, HLRBRep_HLRToShape, HLRBRep_TypeOfResultingEdge
+    from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+    from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+
+    algorithm = HLRBRep_Algo()
+    valid_shapes = []
+    # Hold independent copies so the HLR algorithm doesn't write to shared B-rep faces.
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
+    for index, shape in shapes:
+        shape = apply_halfspaces(BRepBuilderAPI_Copy(shape).Shape(), planes)
+        if shape.IsNull() or not TopExp_Explorer(shape, TopAbs_FACE).More():
+            continue
+        algorithm.Add(shape)
+        valid_shapes.append((index, shape))
+    if not valid_shapes:
+        return {}
+    algorithm.Projector(HLRAlgo_Projector(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(*back), gp_Dir(*right))))
+    algorithm.Update()
+    algorithm.Hide()
+    projected = HLRBRep_HLRToShape(algorithm)
+    curves = {}
+    for index, shape in valid_shapes:
+        result = []
+        for kind in (HLRBRep_TypeOfResultingEdge.HLRBRep_Sharp, HLRBRep_TypeOfResultingEdge.HLRBRep_OutLine):
+            edges = projected.CompoundOfEdges(shape, kind, True, False)
+            if edges.IsNull():
+                continue
+            explorer = TopExp_Explorer(edges, TopAbs_EDGE)
+            while explorer.More():
+                curve = BRepAdaptor_Curve(TopoDS.Edge_s(explorer.Current()))
+                result.extend(cubic_spans(curve, .00005))
+                explorer.Next()
+        curves[index] = np.asarray(result).reshape(-1, 4, 3)[..., :2]
+    return curves

@@ -221,6 +221,7 @@ class Viewport(QOpenGLWidget):
 class SheetViewport(QWidget):
     orbit = Signal()
     moved = Signal(float, float)
+    handle_moved = Signal(object, float)
 
     def __init__(self):
         super().__init__()
@@ -230,11 +231,14 @@ class SheetViewport(QWidget):
         self.mouse = None
         self.factor = 1
         self.offset = (0, 0)
+        self.guide = None
+        self.handle_hits = []
+        self.drag_handle = None
         self.setMinimumSize(270, 190)
 
     def paintEvent(self, _event):
         from PySide6.QtCore import QRectF
-        from PySide6.QtGui import QColor, QPainter
+        from PySide6.QtGui import QColor, QPainter, QPen
         with QPainter(self) as painter:
             painter.fillRect(self.rect(), QColor("#ded7e2"))
             if not self.sheet:
@@ -250,13 +254,32 @@ class SheetViewport(QWidget):
             painter.scale(self.factor, self.factor)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             sheet.paint(painter)
+            self.handle_hits = []
+            if self.guide:
+                from PySide6.QtCore import QPointF
+
+                painter.resetTransform()
+                center, axes = self.guide
+                origin = QPointF(left + center[0] * self.factor, top + center[1] * self.factor)
+                for command, vector, color in axes:
+                    rate = np.linalg.norm(vector) * self.factor
+                    if rate < .01:
+                        continue
+                    direction = np.asarray(vector) / np.linalg.norm(vector)
+                    tip = origin + QPointF(*(direction * 37))
+                    painter.setPen(QPen(QColor(color), 2))
+                    painter.setBrush(QColor(color))
+                    painter.drawLine(origin, tip)
+                    painter.drawEllipse(tip, 4, 4)
+                    self.handle_hits.append((tip, command, direction, rate))
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             self.mouse = event.position()
+            self.drag_handle = next((item for item in self.handle_hits if (item[0] - self.mouse).manhattanLength() < 11), None)
 
     def mouseMoveEvent(self, event):
-        if self.mouse is not None:
+        if self.mouse is not None and self.drag_handle is None:
             delta = event.position() - self.mouse
             self.offset = delta.x(), delta.y()
             self.update()
@@ -264,14 +287,20 @@ class SheetViewport(QWidget):
     def mouseReleaseEvent(self, event):
         if self.mouse is not None:
             dx, dy = self.offset
+            movement = event.position() - self.mouse
             self.mouse = None
             self.offset = (0, 0)
-            if dx or dy:
+            if self.drag_handle is not None:
+                _, command, direction, rate = self.drag_handle
+                self.drag_handle = None
+                self.handle_moved.emit(command, float(np.dot(direction, [movement.x(), movement.y()]) / rate))
+            elif dx or dy:
                 self.moved.emit(dx / self.factor, dy / self.factor)
             self.update()
 
     def mouseDoubleClickEvent(self, event):
         self.mouse = None
+        self.drag_handle = None
         if self.sheet:
             self.orbit.emit()
 

@@ -30,7 +30,7 @@ py::dict nurbs_curve(const ON_BrepTrim& trim, const ON_BrepFace& face, int repre
     // rational splines. Transform the trim into that parameter space before use.
     py::list samples;
     const auto domain = trim.Domain();
-    const int segments = std::min(1024, std::max(64, trim.SpanCount() * 32));
+    const int segments = (std::min)(1024, (std::max)(64, trim.SpanCount() * 32));
     for (int i = 0; i <= segments; ++i) {
         const auto point = trim.PointAt(domain.ParameterAt(double(i) / segments));
         double u = point.x, v = point.y;

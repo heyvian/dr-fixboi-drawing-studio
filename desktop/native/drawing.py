@@ -1,7 +1,8 @@
 """Native drawing requests, shared paper coordinates, and vector sheet construction."""
 from collections import defaultdict
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from copy import copy
+from dataclasses import dataclass, field, replace
 from math import ceil, cos, floor, log10, pi, radians, sin
 import re
 
@@ -23,6 +24,25 @@ DEFAULT_WIDTHS = [0.2, 0.15, 0.1]
 
 def make_scene(model):
     return Scene(*model.buffers(), len(model.objects))
+
+
+def resolved_mesh(model, scene, quality):
+    if quality == "fast" or not any(obj.cad for obj in model.objects):
+        return model, scene
+    cached = getattr(model, "refined", None)
+    if cached is None:
+        objects = []
+        for obj in model.objects:
+            if obj.cad:
+                try:
+                    obj = replace(obj, triangles=obj.cad.refined_mesh(model.units, model.datum))
+                except (ValueError, RuntimeError, ImportError):
+                    pass
+            objects.append(obj)
+        refined = copy(model)
+        refined.objects = objects
+        cached = model.refined = refined, make_scene(refined)
+    return cached
 
 
 def perspective_for(model, project):
@@ -104,6 +124,17 @@ def title_for(model, working, suffix=""):
 
 def request(model, scene, manifest, working, *, floor_height=None, denominator=None):
     settings = working["settings"]
+    quality = working.get("geometryQuality", "detail")
+    model, scene = resolved_mesh(model, scene, quality)
+    clipping_warnings = []
+    if settings.get("volumes"):
+        from cutting import clip_model
+        clipped, clipping_warnings = clip_model(model, settings["volumes"], settings.get("volumeMode"), quality)
+        if clipped is not model:
+            scene = getattr(clipped, "clipped_scene", None)
+            if scene is None:
+                scene = clipped.clipped_scene = make_scene(clipped)
+            model = clipped
     camera = camera_for(working)
     base = working.get("base") or {}
     placement = settings.get("placement", {})
@@ -117,8 +148,8 @@ def request(model, scene, manifest, working, *, floor_height=None, denominator=N
     hidden = set(working.get("hiddenLayers", ()))
     styles = [0 if obj.layer.key in hidden else 2 if obj.glazing and settings.get("glazing") else 1
               for obj in model.objects]
-    exact, edges, warnings, curves = [], [], [], {}
-    if planes and working.get("geometryQuality", "detail") == "detail":
+    exact, edges, warnings, curves, outlines = [], [], list(clipping_warnings), {}, {}
+    if planes and quality == "detail":
         for index, obj in enumerate(model.objects):
             if not obj.cad or not styles[index] or not len(obj.triangles):
                 continue
@@ -139,6 +170,18 @@ def request(model, scene, manifest, working, *, floor_height=None, denominator=N
                 if len(cubics) and all(np.all(cubics @ np.asarray(side[:3]) <= side[3] + 1e-7)
                                        for j, side in enumerate(planes) if j != plane_index):
                     curves[plane_index, index] = cubics
+    if quality == "detail":
+        solids = [(index, obj) for index, obj in enumerate(model.objects) if styles[index] and len(obj.triangles)]
+        if solids and all(obj.cad and styles[index] == 1 for index, obj in solids):
+            from cad import visible_curves
+            az, el = camera["az"], camera["el"]
+            right = [sin(az), 0, -cos(az)]
+            back = [cos(el) * cos(az), sin(el), cos(el) * sin(az)]
+            try:
+                outlines = visible_curves([(index, obj.cad.placed(model.units, model.datum)) for index, obj in solids],
+                                          right, back, planes)
+            except (RuntimeError, ValueError):
+                warnings.append("A CAD view used mesh outlines.")
     chosen = settings.get("scale", "auto")
     scale = denominator if denominator is not None else float(chosen) if str(chosen).isdigit() else 0
     pens = settings.get("pens", {})
@@ -147,25 +190,32 @@ def request(model, scene, manifest, working, *, floor_height=None, denominator=N
         base.get("target", [0, 0, 0]), base.get("halfHeight", 0) if framed else 0,
         placement.get("x", 0), placement.get("y", 0), bool(placement.get("ground")),
         bool(placement.get("center")), bool(pens.get("silhouette") or pens.get("componentOutlines")),
-        settings.get("mode") in ("flat", "color"), exact, edges
+        settings.get("mode") in ("flat", "color"), exact, edges, list(outlines), quality != "fast"
     )
     result.update({"paper": (width, height), "camera": camera, "cadSections": len(exact),
-                   "curves": curves, "warnings": warnings})
+                   "curves": curves, "outlines": outlines, "warnings": warnings, "model": model})
     return result
 
 
-def floor_requests(model, scene, manifest, working):
+def floor_requests(model, scene, manifest, working, progress=None):
     settings = working["settings"]
     storey = settings.get("storey", model.storey)
     heights = [model.low[1] + n * storey + min(1.2, storey * .5)
                for n in range(min(60, max(1, ceil((model.high[1] - model.low[1]) / storey))))]
     highest = request(model, scene, manifest, working, floor_height=heights[-1])
+    if progress:
+        progress(1, len(heights))
     if len(heights) == 1:
         return [highest]
     with ThreadPoolExecutor(max_workers=min(4, len(heights) - 1)) as pool:
-        jobs = [pool.submit(request, model, scene, manifest, working, floor_height=height,
-                            denominator=highest["denominator"]) for height in heights[:-1]]
-        return [job.result() for job in jobs] + [highest]
+        jobs = {pool.submit(request, model, scene, manifest, working, floor_height=height,
+                            denominator=highest["denominator"]): i for i, height in enumerate(heights[:-1])}
+        result = [None] * (len(heights) - 1) + [highest]
+        for count, job in enumerate(as_completed(jobs), 2):
+            result[jobs[job]] = job.result()
+            if progress:
+                progress(count, len(heights))
+        return result
 
 
 def stroke_path(rows):
@@ -284,6 +334,7 @@ class Sheet:
 
 
 def sheet_for(model, working, result, floor_label=""):
+    model = result["model"]
     settings = working["settings"]
     pens = settings.get("pens", {})
     widths = pens.get("widths", DEFAULT_WIDTHS)
@@ -329,6 +380,15 @@ def sheet_for(model, working, result, floor_label=""):
         for index, line_width in enumerate(widths):
             sheet.add(f"Pen {index + 1} · {line_width:g} mm", stroke_path(ink[bands == index, :4]),
                       QColor(colors[index]), line_width)
+    if result["outlines"]:
+        x, y, scale = result["mapping"]
+        for index, curves in result["outlines"].items():
+            paths = QPainterPath()
+            for a, b, c, d in curves * [scale, -scale] + [x, y]:
+                paths.moveTo(*a)
+                paths.cubicTo(*b, *c, *d)
+            pen = min(len(widths) - 1, pens.get("components", {}).get(model.objects[index].layer.key, 0)) if mode == "component" else 0
+            sheet.add(f"Pen {pen + 1} · {widths[pen]:g} mm", paths, QColor(colors[pen]), widths[pen])
 
     treatment = settings.get("cutTreatment", "solid")
     cut_color = QColor(settings.get("cutColor", "#000000"))

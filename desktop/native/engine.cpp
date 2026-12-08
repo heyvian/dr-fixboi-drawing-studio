@@ -120,12 +120,18 @@ class Depth {
     std::vector<float> values;
 
 public:
-    Depth(double width_mm, double height_mm)
-        : width(static_cast<int>(std::ceil(width_mm * std::min(5.0, 2300 / std::max(width_mm, height_mm))))),
-          height(static_cast<int>(std::ceil(height_mm * std::min(5.0, 2300 / std::max(width_mm, height_mm))))),
-          pixels(std::min(5.0, 2300 / std::max(width_mm, height_mm))),
+    Depth(double width_mm, double height_mm, bool detail)
+        : Depth(width_mm, height_mm, std::min(detail ? 5.0 : 3.5,
+                                             (detail ? 2300 : 1600) / std::max(width_mm, height_mm))) {}
+
+private:
+    Depth(double width_mm, double height_mm, double budget)
+        : width(static_cast<int>(std::ceil(width_mm * budget))),
+          height(static_cast<int>(std::ceil(height_mm * budget))),
+          pixels(budget),
           values(size_t(width) * height, -std::numeric_limits<float>::infinity()) {}
 
+public:
     void triangle(Point a, Point b, Point c) {
         const double det = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
         if (std::abs(det) < epsilon) return;
@@ -260,7 +266,8 @@ public:
                     std::array<double, 3> target, double captured_height, double shift_x, double shift_y,
                     bool ground, bool centered, bool outlines, bool fills,
                     const std::vector<std::array<int, 2>>& cad_complete,
-                    const std::vector<std::array<double, 8>>& cad_edges) const {
+                    const std::vector<std::array<double, 8>>& cad_edges,
+                    const std::vector<int>& analytic_objects, bool detail_depth) const {
         if (styles.size() != object_count || !std::isfinite(azimuth) || !std::isfinite(elevation) ||
             !std::isfinite(width) || !std::isfinite(height) || width < 25 || height < 25 ||
             width > 1220 || height > 1220 || planes.size() > 80)
@@ -272,6 +279,9 @@ public:
         for (const auto& cut : cad_complete)
             if (cut[0] >= 0 && size_t(cut[0]) < planes.size() && cut[1] >= 0 && size_t(cut[1]) < object_count)
                 exact[cut[0] * object_count + cut[1]] = 1;
+        std::vector<uint8_t> analytic(object_count);
+        for (int id : analytic_objects)
+            if (id >= 0 && size_t(id) < object_count) analytic[id] = 1;
         std::vector<Line> ink;
         std::vector<std::array<double, 6>> cuts;
         std::vector<std::array<double, 8>> fill;
@@ -329,7 +339,7 @@ public:
                                 width / 2 - aim.x * scale + shift_x,
                                 ground ? height - 3 * margin - ymax * scale : (height - margin) / 2 - aim.y * scale + shift_y};
                 mapping = {page.origin_x, page.origin_y, page.scale};
-                Depth depth(width, height);
+                Depth depth(width, height, detail_depth);
                 for (const auto& face : faces) {
                     if (!styles[face.object]) continue;
                     const auto& p = cropped(face);
@@ -384,6 +394,7 @@ public:
                     const Face* a = styles[first.object] ? &first : nullptr;
                     const Face* b = edge.second >= 0 && styles[faces[edge.second].object] ? &faces[edge.second] : nullptr;
                     if (!a && !b) continue;
+                    if ((!a || analytic[a->object]) && (!b || analytic[b->object])) continue;
                     if (a && b && a->object == b->object && std::abs(a->normal.dot(b->normal)) > 0.9986 &&
                         !(outlines && a->normal.dot(camera.back) * b->normal.dot(camera.back) < 0)) continue;
                     emit(projected[edge.a], projected[edge.b], a ? a->object : b->object);

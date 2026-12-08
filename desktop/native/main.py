@@ -7,6 +7,7 @@ import math
 from pathlib import Path
 import sys
 
+import numpy as np
 from PySide6.QtCore import QEvent, QSettings, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QPainter, QPalette, QPen, QSurfaceFormat
 from PySide6.QtWidgets import (
@@ -22,12 +23,13 @@ if not getattr(sys, "frozen", False):
 import exports
 from drawing import (
     DEFAULT_WIDTHS, PAPER, SCALES, VIEWS, annotate, camera_for, cut_plane, floor_requests,
-    make_scene, perspective_for, request, sheet_for, title_for,
+    make_scene, perspective_for, plane_equation, request, sheet_for, title_for,
 )
 from model import open_model, read_model
 from project import MODEL_EXTENSIONS
+from progress import DrawingProgress
 from updater import Updates
-from viewport import SheetViewport, Viewport
+from viewport import SheetViewport, Viewport, basis
 
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
 NATIVE_BUILD = ROOT if getattr(sys, "frozen", False) else ROOT / "desktop/build/native"
@@ -128,6 +130,8 @@ class Window(QMainWindow):
         self.model = self.project = self.scene = None
         self.source_path = None
         self.current_sheet = None
+        self.current_frame = None
+        self.guide_kind = "volume"
         self.importing = self.rendering = self.syncing = self.closing = False
         self.revision = 0
         self.view_mode = "nav"
@@ -141,6 +145,7 @@ class Window(QMainWindow):
         self.link_timer = QTimer(self, interval=700)
         self.link_timer.timeout.connect(self.inspect_link)
         self.build_interface()
+        self.progress = DrawingProgress(self)
         self.updates = Updates(self)
 
     def section(self, text):
@@ -287,6 +292,7 @@ class Window(QMainWindow):
         self.sheet_view = SheetViewport()
         self.sheet_view.orbit.connect(self.toggle_sheet_orbit)
         self.sheet_view.moved.connect(self.move_sheet)
+        self.sheet_view.handle_moved.connect(self.move_handle)
         self.drawings.addWidget(self.viewport)
         self.drawings.addWidget(self.sheet_view)
         content.addWidget(self.drawings, 1)
@@ -297,6 +303,7 @@ class Window(QMainWindow):
         inspector.setContentsMargins(0, 0, 0, 0)
         inspector.addWidget(self.section("PROPERTIES"))
         self.tabs = QTabWidget()
+        self.tabs.currentChanged.connect(lambda: self.sync_guide())
         inspector.addWidget(self.tabs, 1)
         split.addWidget(right)
         split.setSizes([205, 910, 262])
@@ -352,7 +359,7 @@ class Window(QMainWindow):
         self.render_mode = combo({"linework": "Linework", "color": "Shaded colours", "flat": "Flat colours"})
         self.render_mode.currentIndexChanged.connect(lambda: self.setting("mode", self.render_mode.currentData()))
         form.addRow("Rendering", self.render_mode)
-        self.quality = combo({"fast": "Fast · Mesh", "detail": "Detail · CAD surfaces"})
+        self.quality = combo({"fast": "Fast · Saved mesh", "medium": "Medium · Refined mesh", "detail": "Detail · CAD surfaces"})
         select(self.quality, self.preferences.value("geometryQuality", "detail"))
         self.quality.currentIndexChanged.connect(self.change_quality)
         form.addRow("Drawing quality", self.quality)
@@ -462,6 +469,40 @@ class Window(QMainWindow):
         self.storey = numeric(1, 20, .1)
         self.storey.valueChanged.connect(lambda value: self.setting("storey", value))
         form.addRow("Storey height (m)", self.storey)
+        form.addRow(text_label("Clipping objects", True))
+        self.volume_kind = combo({"box": "Rectangular prism", "spheroid": "Spheroid", "model": "Model object"})
+        self.volume_kind.currentIndexChanged.connect(lambda: self.volume_source.setVisible(self.volume_kind.currentData() == "model"))
+        form.addRow("Shape", self.volume_kind)
+        self.volume_source = QComboBox()
+        self.volume_source.setAccessibleName("Source clipping object")
+        self.volume_source.hide()
+        form.addRow(self.volume_source)
+        volume_actions = QWidget()
+        actions = QHBoxLayout(volume_actions)
+        actions.setContentsMargins(0, 0, 0, 0)
+        add_object, remove_object = QPushButton("Add object"), QPushButton("Remove")
+        add_object.clicked.connect(self.add_volume)
+        remove_object.clicked.connect(self.remove_volume)
+        actions.addWidget(add_object)
+        actions.addWidget(remove_object)
+        form.addRow(volume_actions)
+        self.volumes = QComboBox()
+        self.volumes.currentIndexChanged.connect(self.select_volume)
+        form.addRow("Clipping object", self.volumes)
+        self.volume_mode = combo({"inside": "Keep inside objects", "outside": "Keep outside objects"})
+        self.volume_mode.currentIndexChanged.connect(lambda: self.setting("volumeMode", self.volume_mode.currentData()))
+        form.addRow("Keep geometry", self.volume_mode)
+        self.volume_values = []
+        for i, label in enumerate(("X position (m)", "Y position (m)", "Z position (m)",
+                                   "Width (m)", "Depth (m)", "Height (m)")):
+            field = numeric(-1e6 if i < 3 else .001, 1e6)
+            field.valueChanged.connect(lambda value, index=i: self.volume_value(index, value))
+            self.volume_values.append(field)
+            form.addRow(label, field)
+        self.guide_choice = combo({"plane": "Move selected plane", "volume": "Move selected object"})
+        select(self.guide_choice, "volume")
+        self.guide_choice.currentIndexChanged.connect(self.select_guide)
+        form.addRow("Drawing handle", self.guide_choice)
 
     def status_bar(self, text):
         self.statusBar().showMessage(text)
@@ -507,6 +548,7 @@ class Window(QMainWindow):
                     callback(False)
                 return
             self.source_path = path
+            self.current_sheet = self.current_frame = self.sheet_view.sheet = None
             self.filename.setText(self.project.name)
             self.filename.show()
             self.modes.setCurrentIndex(1)
@@ -521,6 +563,7 @@ class Window(QMainWindow):
                 self.viewport.camera = perspective_for(self.model, self.project)
                 self.viewport.focus = (self.project.manifest.get("navigation") or {}).get("focus")
             self.viewport.change_model(self.model, self.project.working)
+            self.refresh_volume_sources()
             self.refresh_layers()
             self.refresh_views()
             self.show_mode(self.view_mode if replace else self.project.manifest.get("mode", "nav"))
@@ -681,8 +724,24 @@ class Window(QMainWindow):
             select(self.cut_treatment, settings.get("cutTreatment", "solid"))
             self.hatch_spacing.setValue(settings.get("hatchSpacing", 2))
             self.storey.setValue(settings.get("storey", self.model.storey))
+            select(self.volume_mode, settings.get("volumeMode", "inside"))
+            self.volumes.clear()
+            tags = {"box": "Prism", "spheroid": "Spheroid", "model": "Model object"}
+            for index, volume in enumerate(settings.get("volumes", [])):
+                self.volumes.addItem(f"{index + 1}. {tags.get(volume['kind'], 'Object')}", volume["id"])
+            volume = self.selected_volume()
+            self.volumes.setEnabled(volume is not None)
+            if volume:
+                select(self.volumes, volume["id"])
+                x, z, y = volume["center"]
+                width, height, depth = volume["size"]
+                for field, value in zip(self.volume_values, (-x, y, z, width, depth, height)):
+                    field.setValue(value)
+            for field in self.volume_values:
+                field.setEnabled(volume is not None)
         finally:
             self.syncing = False
+        self.sync_guide()
 
     def display_mode_actions(self, drawing):
         self.workspace_title.setText("Sheet orbit" if self.sheet_orbit else "Drawing sheet" if drawing else "Model space")
@@ -843,6 +902,7 @@ class Window(QMainWindow):
         number = max([p["id"] for p in planes] + [0]) + 1
         planes.append(dict(id=number, axis="vertical", angle=0, offset=0, floor=None, flip=False))
         self.project.settings["selected"] = number
+        select(self.guide_choice, "plane")
         self.sync_controls()
         self.queue_sheet()
 
@@ -869,6 +929,98 @@ class Window(QMainWindow):
                 self.sync_controls()
             self.queue_sheet()
 
+    def refresh_volume_sources(self):
+        self.volume_source.clear()
+        for obj in self.model.objects:
+            if len(obj.triangles):
+                self.volume_source.addItem(f"{obj.name} · {obj.layer.label}", obj.id)
+
+    def selected_volume(self):
+        if not self.project:
+            return None
+        volumes = self.project.settings.get("volumes", [])
+        return next((v for v in volumes if v["id"] == self.project.settings.get("selectedVolume")),
+                    volumes[0] if volumes else None)
+
+    def add_volume(self):
+        settings = self.project.settings
+        volumes = settings.setdefault("volumes", [])
+        kind = self.volume_kind.currentData()
+        number = max([v["id"] for v in volumes] + [0]) + 1
+        center = (self.model.low + self.model.high) / 2
+        dimensions = np.maximum((self.model.high - self.model.low) * .6, .001)
+        item = {"id": number, "kind": kind, "size": dimensions.tolist(), "center": center.tolist()}
+        if kind == "model":
+            chosen = next((obj for obj in self.model.objects if obj.id == self.volume_source.currentData()), None)
+            if not chosen:
+                return
+            low = chosen.triangles.min(axis=(0, 1))
+            high = chosen.triangles.max(axis=(0, 1))
+            if np.min(high - low) <= .001:
+                self.status_bar("Choose a closed three-dimensional clipping object.")
+                return
+            item.update(objectId=chosen.id, center=((low + high) / 2).tolist(), size=(high - low).tolist())
+        volumes.append(item)
+        settings["selectedVolume"] = number
+        select(self.guide_choice, "volume")
+        self.sync_controls()
+        self.queue_sheet()
+
+    def remove_volume(self):
+        if item := self.selected_volume():
+            self.project.settings["volumes"].remove(item)
+            self.project.settings["selectedVolume"] = None
+            self.sync_controls()
+            self.queue_sheet()
+
+    def select_volume(self):
+        if not self.syncing and self.project:
+            self.project.settings["selectedVolume"] = self.volumes.currentData()
+            self.sync_controls()
+            self.queue_sheet()
+
+    def volume_value(self, index, value):
+        if self.syncing or not (item := self.selected_volume()):
+            return
+        if index < 3:
+            item["center"][(0, 2, 1)[index]] = -value if index == 0 else value
+        else:
+            item["size"][(0, 2, 1)[index - 3]] = value
+        self.queue_sheet()
+
+    def select_guide(self):
+        self.guide_kind = self.guide_choice.currentData()
+        self.sync_guide()
+
+    def sync_guide(self):
+        if not hasattr(self, "sheet_view") or not hasattr(self, "tabs"):
+            return
+        self.sheet_view.guide = None
+        if self.current_frame and self.project and self.tabs.currentIndex() == 3:
+            camera = self.current_frame["camera"]
+            right, up, _ = basis(camera)
+            x, y, scale = self.current_frame["mapping"]
+            projection = scale * np.stack((right, -up), axis=1)
+            if self.guide_kind == "volume" and (item := self.selected_volume()):
+                center = np.asarray(item["center"]) @ projection + [x, y]
+                self.sheet_view.guide = (center, [(("volume", i), vector, color)
+                    for i, (vector, color) in enumerate(zip(projection, ("#aa3431", "#27864e", "#285a96")))])
+            elif self.guide_kind == "plane" and (plane := cut_plane(self.project.settings)):
+                equation = plane_equation(plane, self.project.settings.get("storey", self.model.storey))
+                normal = np.asarray(equation[:3])
+                center = (self.model.low + self.model.high) / 2
+                center += normal * (equation[3] - normal @ center)
+                self.sheet_view.guide = (center @ projection + [x, y], [(("plane", 0), normal @ projection, "#593572")])
+        self.sheet_view.update()
+
+    def move_handle(self, command, amount):
+        if command[0] == "volume" and (volume := self.selected_volume()):
+            volume["center"][command[1]] += amount
+        elif command[0] == "plane" and (plane := cut_plane(self.project.settings)):
+            plane["offset"] += -amount if plane.get("flip") else amount
+        self.sync_controls()
+        self.queue_sheet()
+
     def queue_sheet(self):
         self.revision += 1
         if self.view_mode == "draw":
@@ -883,10 +1035,12 @@ class Window(QMainWindow):
         manifest, work = self.project.manifest, deepcopy(self.project.working)
         work["geometryQuality"] = self.quality.currentData()
         revision = self.revision
-        self.status_bar("Preparing drawing…")
+        progress = self.progress.begin("Generating drawing…", model, work["geometryQuality"], work)
 
         def done(result):
             self.rendering = False
+            if progress:
+                self.progress.finish(remember=result.exception() is None)
             if revision != self.revision:
                 if self.view_mode == "draw":
                     self.render_timer.start()
@@ -894,13 +1048,15 @@ class Window(QMainWindow):
             try:
                 frame = result.result()
                 self.current_sheet = sheet_for(model, self.project.working, frame)
+                self.current_frame = frame
             except (ValueError, TypeError, RuntimeError) as error:
                 self.status_bar(f"Could not draw the sheet. {error}")
                 return
             self.sheet_view.sheet = self.current_sheet
             self.sheet_view.update()
             self.export.setEnabled(True)
-            warning = f" · {len(frame['warnings'])} B-rep sections used mesh fallback" if frame["warnings"] else ""
+            self.sync_guide()
+            warning = f" · {frame['warnings'][0]}" if frame["warnings"] else ""
             self.status_bar(f"{title_for(model, self.project.working)[2]} · 1:{self.current_sheet.denominator}{warning}")
 
         self.dispatch(lambda: request(model, engine, manifest, work), done)
@@ -985,19 +1141,22 @@ class Window(QMainWindow):
                 QMessageBox.warning(self, "Output failed", str(error))
 
         if floors.isEnabled() and floors.isChecked():
-            self.status_bar("Preparing floor set…")
             engine, manifest, work = self.scene, self.project.manifest, deepcopy(self.project.working)
             work["geometryQuality"] = self.quality.currentData()
             work["settings"]["view"] = "plan"
+            progress = self.progress.begin("Preparing floor set…", model, work["geometryQuality"], work, floors=True)
 
             def finish(result):
+                if progress:
+                    self.progress.finish(remember=result.exception() is None)
                 try:
                     output([sheet_for(model, work, frame, "Ground floor" if i == 0 else f"Level {i + 1}")
                             for i, frame in enumerate(result.result())])
                 except (ValueError, RuntimeError) as error:
                     QMessageBox.warning(self, "Floor-set output failed", str(error))
 
-            self.dispatch(lambda: floor_requests(model, engine, manifest, work), finish)
+            report = self.progress.floor_rendered.emit if progress else None
+            self.dispatch(lambda: floor_requests(model, engine, manifest, work, report), finish)
         else:
             output([self.current_sheet])
 

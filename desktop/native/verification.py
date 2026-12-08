@@ -60,6 +60,15 @@ def self_test(report, Window, application):
         outcomes["native_brep_triangles"] = window.model.triangle_count
 
         work, project = window.project.working, window.project
+        for projection in ("axo", "plan", "elevation", "nav"):
+            project.settings["view"] = projection
+            outline = request(window.model, window.scene, project.manifest, work)
+            assert outline["outlines"] and not outline["warnings"], (projection, outline["warnings"])
+        project.settings["view"] = "axo"
+        mesh_view = request(window.model, window.scene, project.manifest, {**work, "geometryQuality": "medium"})
+        assert not mesh_view["outlines"] and len(mesh_view["ink"])
+        assert len(mesh_view["model"].objects[0].triangles) > len(window.model.objects[0].triangles)
+        outcomes["curved_visible_silhouettes"] = True
         project.settings.update(view="aligned", paper="a3", viewTitle="Native B-rep test",
                                 planes=[dict(id=1, axis="horizontal", angle=0, offset=1, flip=False, floor=None)],
                                 selected=1, cutTreatment="crosshatch", showNorthArrow=False, showScaleBar=False)
@@ -76,6 +85,18 @@ def self_test(report, Window, application):
         centre = (sphere_edges.min(axis=0) + sphere_edges.max(axis=0)) / 2
         radius = np.linalg.norm(sphere_edges - centre, axis=1) * frame["denominator"] / 1000
         assert np.allclose(radius, np.sqrt(3), atol=.0015), radius
+        volume_case = dict(work, settings=dict(project.settings))
+        box = window.model.objects[1].triangles
+        centre = ((box.min(axis=(0, 1)) + box.max(axis=(0, 1))) / 2).tolist()
+        volume_case["settings"].update(
+            volumes=[dict(kind="spheroid", id=1, center=centre, size=[1, 1, 1])], volumeMode="inside",
+            planes=[dict(id=1, axis="horizontal", angle=0, offset=centre[1], flip=False, floor=None)])
+        clipped = request(window.model, window.scene, project.manifest, volume_case)
+        assert len(clipped["model"].objects) == 1 and not clipped["warnings"]
+        assert clipped["curves"], "spheroid clipping produced a curved CAD section"
+        diameter = np.ptp(clipped["cuts"][:, :4].reshape(-1, 2), axis=0) * clipped["denominator"] / 1000
+        assert np.allclose(diameter, 1, atol=.0015), diameter
+        outcomes["curved_spheroid_clip"] = True
 
         window.show_mode("draw")
         wait_for(lambda: window.current_sheet is not None)
