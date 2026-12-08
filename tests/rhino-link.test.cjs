@@ -123,6 +123,19 @@ async function verify(filePath) {
     assert.match(await page.locator('#importStatus').textContent(), /3\.0 m tall/);
     assert(await page.locator('#rhinoLinkStatus').isHidden());
     console.log('Rhino save alerts, automatic refresh, and clipping-plane dragging passed.');
+  } catch (error) {
+    console.error(JSON.stringify(await page.evaluate(() => ({
+      viewport: [innerWidth, innerHeight, devicePixelRatio],
+      focused: document.activeElement.id,
+      selectors: ['#clipMenu', '#drawingPlanes', '#drawingPlanes .drawing-plane-row', '#drawingPlaneAxis', '#drawingPlaneOffset']
+        .map(selector => {
+          const element = document.querySelector(selector);
+          if (!element) return [selector, 'missing'];
+          const { x, y, width, height } = element.getBoundingClientRect();
+          return [selector, element.hidden, getComputedStyle(element).display, x, y, width, height, element.value];
+        })
+    })), null, 2));
+    throw error;
   } finally {
     await closeWorkspace(browser);
   }
