@@ -49,7 +49,7 @@ def compile_native():
     return output
 
 
-def bundle(identity, native=False):
+def bundle(identity, native):
     WORK.mkdir(exist_ok=True)
     arguments = [
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--onedir", "--windowed",
@@ -64,8 +64,11 @@ def bundle(identity, native=False):
             "--paths", DESKTOP, "--paths", output,
             "--add-data", f"{output / 'optics.dat'}:.", "--add-data", f"{BRAND}:src/assets/share",
             "--add-data", f"{output / 'feedback-config.json'}:.",
+            "--add-data", f"{output / 'licenses'}:licenses",
             "--collect-all", "OCP", "--collect-all", "ifcopenshell", "--collect-submodules", "trimesh",
         ]
+        for library in ("PySide6-Essentials", "shiboken6", "cadquery-ocp-novtk", "ifcopenshell", "rhino3dm"):
+            arguments += ["--copy-metadata", library]
     else:
         run("npm.cmd" if WINDOWS else "npm", "run", "build:web")
         entrypoint = DESKTOP / "main.py"
@@ -73,7 +76,9 @@ def bundle(identity, native=False):
     if MAC:
         arguments += ["--osx-bundle-identifier", BUNDLE_ID]
         if identity:
-            arguments += ["--codesign-identity", identity, "--osx-entitlements-file", DESKTOP / "entitlements.plist"]
+            arguments += ["--codesign-identity", identity]
+            if not native:
+                arguments += ["--osx-entitlements-file", DESKTOP / "entitlements.plist"]
     run(*arguments, entrypoint)
     if native:
         browser_files = [p for p in DIST.rglob("*") if
@@ -103,16 +108,17 @@ def bundle(identity, native=False):
         })
         plist.write_bytes(plistlib.dumps(info))
         if identity:
-            sign_mac(app, identity)
+            sign_mac(app, identity, native)
         else:
             run("codesign", "--force", "--sign", "-", app)
         return app
     return DIST / APP
 
 
-def sign_mac(app, identity):
+def sign_mac(app, identity, native):
+    entitlements = [] if native else ["--entitlements", DESKTOP / "entitlements.plist"]
     run("codesign", "--force", "--options", "runtime", "--timestamp", "--sign", identity,
-        "--entitlements", DESKTOP / "entitlements.plist", app)
+        *entitlements, app)
     run("codesign", "--verify", "--deep", "--strict", app)
 
 
@@ -200,7 +206,10 @@ def main():
     parser.add_argument("--repository-only", action="store_true", help="Build the Qt update repository without an installer")
     parser.add_argument("--repository-dir", type=Path, help="Directory for the generated Qt update repository")
     parser.add_argument("--update-url", default=os.getenv("STUDIO_UPDATE_URL"))
-    parser.add_argument("--native", action="store_true", help="Build the native drawing workspace")
+    workspace = parser.add_mutually_exclusive_group()
+    workspace.add_argument("--native", action="store_true", default=True, help="Build the native drawing workspace (default)")
+    workspace.add_argument("--legacy-web-workspace", dest="native", action="store_false",
+                           help="Build the former web workspace for regression comparisons")
     args = parser.parse_args()
     if args.native:
         DIST = DIST / "native"

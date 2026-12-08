@@ -61,7 +61,7 @@ def mixed_visibility(path):
     assert np.max(frame["depthCurves"][:, ::2]) < boundary + .05
 
 
-def self_test(report, Window, application):
+def self_test(report, Window, application, project_in=None, project_out=None):
     # The test drives the actual widgets and drawing pipeline. It can run without a windowing
     # session on hosted build workers, where hardware OpenGL may be unavailable.
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -69,6 +69,18 @@ def self_test(report, Window, application):
     window = app.window = Window()
     window.show()
     outcomes = {}
+    if project_in is not None:
+        original = Project.read(project_in)
+        window.open_path(project_in)
+        wait_for(lambda: not window.importing)
+        assert window.project is not None, window.statusBar().currentMessage()
+        window.show_mode("draw")
+        wait_for(lambda: window.current_sheet is not None)
+        assert window.project.manifest["drawings"] == original.manifest["drawings"]
+        assert window.project.model_bytes == original.model_bytes
+        if project_out is not None:
+            window.project.save(project_out)
+        outcomes["cross_platform_project"] = True
     with TemporaryDirectory(prefix="native-drawing-studio-") as temp:
         temp = Path(temp)
         source = temp / "original-breps.3dm"

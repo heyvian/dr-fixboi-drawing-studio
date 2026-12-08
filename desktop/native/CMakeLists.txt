@@ -24,3 +24,5 @@ install(TARGETS _brep_archive
     LIBRARY DESTINATION . COMPONENT DrawingStudio
     RUNTIME DESTINATION . COMPONENT DrawingStudio
 )
+install(FILES "${opennurbs_SOURCE_DIR}/LICENSE" DESTINATION licenses
+    RENAME openNURBS.txt COMPONENT DrawingStudio)

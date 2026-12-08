@@ -1462,13 +1462,17 @@ def run():
     parser = argparse.ArgumentParser()
     parser.add_argument("file", type=Path, nargs="?")
     parser.add_argument("--self-test", type=Path, metavar="REPORT")
+    parser.add_argument("--project-in", type=Path)
+    parser.add_argument("--project-out", type=Path)
     parser.add_argument("--benchmark", type=Path, metavar="RHINO_FILE")
     args = parser.parse_args()
     if args.self_test:
         from verification import self_test
 
-        self_test(args.self_test, Window, application)
+        self_test(args.self_test, Window, application, args.project_in, args.project_out)
         return 0
+    if args.project_in or args.project_out:
+        parser.error("--project-in and --project-out are for --self-test")
     if args.benchmark:
         from verification import benchmark
 

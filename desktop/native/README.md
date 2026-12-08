@@ -8,13 +8,13 @@ Use Python 3.12, Node 24, Git, and the platform C++ compiler. Install Qt Install
 
 ```sh
 python -m pip install -r desktop/native/requirements.txt
-python desktop/build.py --native
-python desktop/build.py --native --ifw-bin /path/to/qtifw/bin
+python desktop/build.py
+python desktop/build.py --ifw-bin /path/to/qtifw/bin
 ```
 
 The code compiles openNURBS for original Rhino trim and surface extraction and uses Open CASCADE for tessellation, sections, CAD silhouettes, and solid clipping. Node generates the model asset for the existing Optics Building sample during the build. The installed app reads the resulting geometry buffers directly.
 
-The installer and application go to `desktop/dist/native`. The [verification workflow](../../.github/workflows/native-rewrite.yml) checks Windows x64 and Apple Silicon macOS packages. The app's `--self-test REPORT.json` mode exercises native widgets, original-surface sections, curved clipping, exports, project serialization, and Rhino snapshot updates. The hosted offscreen test does not measure graphics hardware.
+The installer and application go to `desktop/dist/native`. The verification workflow checks Windows x64 and Apple Silicon macOS packages. The app's `--self-test REPORT.json` mode exercises native widgets, original-surface sections, curved clipping, exports, project serialization, and Rhino snapshot updates. Graphics hardware performance is measured separately from the offscreen tests. [Verification workflow](../../.github/workflows/desktop.yml)
 
 Use `--benchmark MODEL.3dm` with the source entry point or a console-enabled build to time hidden-line removal, a cut, and four floors. These timings cover drawing calculations and vary with the model and quality. Compare imports, memory, and orbit responsiveness on the target hardware separately.
 
@@ -36,4 +36,4 @@ Five runs after warm-up on the same Linux machine used a 766,920-triangle Rhino 
 
 The clipping spheroid is a CAD sphere or scaled ellipsoid. The CAD kernel computes Boolean boundaries. In Detail views it preserves original curved outlines when the scene supports CAD hidden-line removal.
 
-The branch supplies development installers for verification. The existing public update channel uses the previous desktop release while platform and visual parity checks continue.
+The public Windows and macOS installers and update feeds publish after installation, upgrade, and project interchange checks pass. [Downloads](https://heyvian.github.io/dr-fixboi-drawing-studio/)

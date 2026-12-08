@@ -79,6 +79,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: desktop/native/requirements.txt
       - uses: jurplel/install-qt-action@v4
         with:
           no-qt-binaries: true
@@ -88,15 +90,15 @@ jobs:
         with:
           name: web-project
       - run: npm ci --no-audit --no-fund
-      - run: python -m pip install -r desktop/requirements.txt
+      - run: python -m pip install -r desktop/native/requirements.txt
       - name: Build installer and update repository
         env:
           STUDIO_UPDATE_URL: https://heyvian.github.io/dr-fixboi-drawing-studio/updates/windows-x64
           STUDIO_FEEDBACK_URL: ${{ vars.STUDIO_FEEDBACK_URL }}
-        run: python desktop/build.py --ifw-bin (Get-Command binarycreator).Source.Replace('binarycreator.exe', '')
+        run: python desktop/build.py --native --ifw-bin (Split-Path (Get-Command binarycreator).Source)
       - name: Archive the Windows installer
         run: |
-          $installer = @(Get-ChildItem 'desktop/dist/*-Installer.exe')
+          $installer = @(Get-ChildItem 'desktop/dist/native/*-Installer.exe')
           if ($installer.Count -ne 1) { throw "Expected one Windows installer." }
           Copy-Item $installer[0].FullName DrawingStudio-Setup-Windows-x64.exe
       - uses: actions/upload-artifact@v4
@@ -104,14 +106,9 @@ jobs:
           name: windows-installer-candidate
           path: DrawingStudio-Setup-Windows-x64.exe
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows-update-repository
-          path: desktop/dist/updates/
-          if-no-files-found: error
       - name: Install and smoke-test on Windows
         id: install
-        run: python desktop/install_test.py --root "$env:RUNNER_TEMP/studio-test" --skip-rhino-link -- --project-in web.fixboi --project-out windows.fixboi --bench-out windows-benchmark.json
+        run: python desktop/install_test.py --root "$env:RUNNER_TEMP/studio-test" --native-report windows-verification.json -- --project-in web.fixboi --project-out windows.fixboi
       - uses: actions/upload-artifact@v4
         with:
           name: windows-project
@@ -119,18 +116,14 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows-verification
-          path: windows-benchmark.json
-      - name: Check Rhino Live Link on Windows
-        run: python desktop/test_run.py --app "$env:RUNNER_TEMP/studio-test/Drawing Studio/Drawing Studio.exe" --rhino-link
-      - name: Verify an installed Windows update
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: |
-          npm version patch --no-git-tag-version
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $testRepository = Join-Path $env:RUNNER_TEMP 'studio-update-repository'
-          python desktop/build.py --repository-only --repository-dir $testRepository --ifw-bin (Get-Command binarycreator).Source.Replace('binarycreator.exe', '')
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python desktop/update_test.py --root "$env:RUNNER_TEMP/studio-test" --repository $testRepository --project windows.fixboi
+          path: windows-verification.json
+      - name: Verify upgrade from the public release
+        run: python desktop/update_test.py --native --root "$env:RUNNER_TEMP/studio-upgrade" --repository desktop/dist/native/updates --project windows.fixboi --published-site https://heyvian.github.io/dr-fixboi-drawing-studio/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-update-repository
+          path: desktop/dist/native/updates/
+          if-no-files-found: error
   macos:
     needs: web
     runs-on: macos-15
@@ -148,6 +141,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: desktop/native/requirements.txt
       - uses: jurplel/install-qt-action@v4
         with:
           no-qt-binaries: true
@@ -157,7 +152,7 @@ jobs:
         with:
           name: web-project
       - run: npm ci --no-audit --no-fund
-      - run: python -m pip install -r desktop/requirements.txt
+      - run: python -m pip install -r desktop/native/requirements.txt
       - name: Build installer and update repository
         env:
           STUDIO_FEEDBACK_URL: ${{ vars.STUDIO_FEEDBACK_URL }}
@@ -167,7 +162,7 @@ jobs:
             x86_64) target=x64 ;;
             *) echo "Unsupported macOS architecture" >&2; exit 1 ;;
           esac
-          python desktop/build.py --ifw-bin "$(dirname "$(command -v binarycreator)")" \
+          python desktop/build.py --native --ifw-bin "$(dirname "$(command -v binarycreator)")" \
             --update-url "https://heyvian.github.io/dr-fixboi-drawing-studio/updates/macos-$target"
       - name: Archive installer bundle
         run: |
@@ -176,35 +171,27 @@ jobs:
             x86_64) target=x64 ;;
             *) echo "Unsupported macOS architecture" >&2; exit 1 ;;
           esac
-          ditto -c -k --keepParent "$(find desktop/dist -maxdepth 1 -name '*-Installer.app' -print -quit)" \
+          ditto -c -k --keepParent "$(find desktop/dist/native -maxdepth 1 -name '*-Installer.app' -print -quit)" \
             "DrawingStudio-Setup-macOS-$target.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: macos-installer-candidate
           path: DrawingStudio-Setup-macOS-*.zip
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: macos-update-repository
-          path: desktop/dist/updates/
-          if-no-files-found: error
       - name: Install and smoke-test on macOS
         id: install
-        run: python desktop/install_test.py --root "$RUNNER_TEMP/studio-test" --skip-rhino-link -- --project-in web.fixboi --project-out macos-native.fixboi --bench-out macos-benchmark.json
+        run: python desktop/install_test.py --root "$RUNNER_TEMP/studio-test" --native-report macos-verification.json -- --project-in web.fixboi --project-out macos-native.fixboi
       - uses: actions/upload-artifact@v4
         with:
           name: macos-verification
-          path: macos-benchmark.json
-      - name: Check Rhino Live Link on macOS
-        run: python desktop/test_run.py --app "$RUNNER_TEMP/studio-test/Drawing Studio.app/Contents/MacOS/Drawing Studio" --rhino-link
-      - name: Verify an installed macOS update
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: |
-          npm version patch --no-git-tag-version
-          test_repository="$RUNNER_TEMP/studio-update-repository"
-          python desktop/build.py --repository-only --repository-dir "$test_repository" \
-            --ifw-bin "$(dirname "$(command -v binarycreator)")"
-          python desktop/update_test.py --root "$RUNNER_TEMP/studio-test" --repository "$test_repository" --project macos-native.fixboi
+          path: macos-verification.json
+      - name: Verify upgrade from the public release
+        run: python desktop/update_test.py --native --root "$RUNNER_TEMP/studio-upgrade" --repository desktop/dist/native/updates --project macos-native.fixboi --published-site https://heyvian.github.io/dr-fixboi-drawing-studio/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-update-repository
+          path: desktop/dist/native/updates/
+          if-no-files-found: error
   macos-round-trip:
     needs: [windows, macos]
     if: ${{ !cancelled() && needs.windows.outputs.installed == 'success' && needs.macos.outputs.installed == 'success' }}
@@ -229,8 +216,9 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: Reopen the Windows project on macOS
         run: |
-          ditto -x -k mac-setup/DrawingStudio-Setup-macOS-*.zip desktop/dist
-          python desktop/install_test.py --root "$RUNNER_TEMP/studio-roundtrip" --skip-rhino-link -- --project-in windows.fixboi --project-out macos.fixboi
+          mkdir -p desktop/dist/native
+          ditto -x -k mac-setup/DrawingStudio-Setup-macOS-*.zip desktop/dist/native
+          python desktop/install_test.py --root "$RUNNER_TEMP/studio-roundtrip" --native-report macos-roundtrip.json -- --project-in windows.fixboi --project-out macos.fixboi
       - uses: actions/upload-artifact@v4
         with:
           name: macos-project

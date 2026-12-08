@@ -1,28 +1,25 @@
 # Drawing Studio for Windows and macOS
 
-Qt supplies the desktop window, menus, file dialogs, and print dialog. The drawing workspace shares the web version's layout, styles, artwork, tools, and export code. Both desktop builds bundle the Rhino, IFC, and glTF readers. Model and project files stay on the device.
+The Windows x64 and Apple Silicon apps use Qt Widgets for the interface, OpenGL for the 3D viewport, and a C++ drawing engine with Open CASCADE for CAD geometry. They share Drawing Studio's artwork and `.fixboi` project format with the web app. Both desktop builds bundle the Rhino, IFC, and glTF readers. Model and project files stay on the device.
 
 The desktop window uses the Drawing Studio header for File, Help, and view controls. Choose **Help → Check for updates…** to check manually. Open remembers the last folder. Save displays the project's or export's file type in the system dialog. The operating system's Print shortcut opens the Print tab for a ready sheet. macOS also provides menus in its system menu bar.
 
 ## Build and verify
 
-Use Python 3.12 and Node.js 24 on the target OS. Run these commands from the repository root in a Python virtual environment.
+Use Python 3.12, Node.js 24, Git, and a C++ compiler on the target OS. Run these commands from the repository root in a Python virtual environment.
 
 ```sh
-npm ci
-python -m pip install -r desktop/requirements.txt
-npm run build:web
-python desktop/main.py
+python -m pip install -r desktop/native/requirements.txt
 python desktop/build.py
 ```
 
-The app bundle goes into `desktop/dist`. To build an installer, install Qt Installer Framework 4.7 and pass its binary directory to `python desktop/build.py --ifw-bin /path/to/bin`. The verification workflow installs the package, checks exports, benchmarks the renderer, and applies a patch update from a local repository. It saves a project in the web app, opens and saves it on Windows and macOS, and reopens it on the web. [Desktop verification workflow](../.github/workflows/desktop.yml)
+The app bundle goes into `desktop/dist/native`. To build an installer, install Qt Installer Framework 4.7 and pass its binary directory to `python desktop/build.py --ifw-bin /path/to/bin`. The verification workflow tests fresh installs, exports, Rhino updates, and upgrades from the current public release on both platforms. It saves a project in the web app, opens and saves it on Windows and macOS, and reopens it on the web. [Desktop verification workflow](../.github/workflows/desktop.yml)
 
-App changes on `main` trigger releases. Shared workspace changes deploy to the web and build both desktop apps. Web-only download UI changes deploy the website. Desktop installers and update repositories publish after the Windows and macOS installation smoke tests pass. The workflow also reports the Rhino link, update, and project round-trip checks. The compiled Rhino plugin is published after its build passes.
+App changes on `main` trigger releases. Web changes deploy to the website. Desktop installers, update repositories, and the compiled Rhino plugin publish after verification passes.
 
-The website publishes the installers under **Downloads** and hosts the desktop update repositories. The preview installers set up the update channel automatically. Installed previews check for new releases and offer to open the native updater.
+The website publishes the installers under **Downloads** and hosts the desktop update repositories. The installers configure the public update channel. The installed apps check for new releases on startup and offer to close, update, and restart.
 
-Set `STUDIO_BENCH_MODEL` to a large `.3dm` path, then run `python desktop/test_run.py --app /path/to/app-executable --bench-out benchmark.json`. The default fixture is a 16-floor, 63,552-triangle Rhino model. It measures hidden-line removal, a section cut, and four floor drawings, and checks vector output against the JavaScript fallback. The default timing baseline is V2.8.0 at commit `ab42797`. Set `STUDIO_BENCH_REFERENCE` to a revision with the compiled renderer to compare that revision's timing and exact vector output in the same run.
+Use `--benchmark MODEL.3dm` to time hidden-line removal, a section cut, and four floor drawings in each native quality mode. [Benchmark details](native/README.md#initial-rendering-measurements)
 
 ## Sign installers for public distribution
 
@@ -43,4 +40,4 @@ In **Settings → Environments**, create a GitHub environment named `desktop-rel
 3. Add the environment variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `ARTIFACT_SIGNING_ENDPOINT`, `ARTIFACT_SIGNING_ACCOUNT`, `ARTIFACT_SIGNING_PROFILE`, and `STUDIO_WINDOWS_UPDATE_URL`. The signing identity uses OIDC. The update URL is the HTTPS directory for the Windows `Updates.xml`.
 4. Run the signing workflow from a trusted release revision. It signs and timestamps the executable before packaging, then signs and verifies the installer. If Artifact Signing is unavailable, a publicly trusted code-signing certificate and SignTool are another option. Sign the executable before packaging and the installer afterward. A hardware-backed key can stay on your Windows computer. [Microsoft SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool) · [Signing workflow](../.github/workflows/desktop-release.yml)
 
-Upload each platform's `updates/` contents to its configured HTTPS directory. Upload the packages first and `Updates.xml` last. The installed app checks periodically. **Close and Update** closes Drawing Studio, opens the native maintenance tool, and reopens Drawing Studio after a successful installation.
+The signing workflow produces signed installers and update repositories as workflow artifacts. When hosting a signed update channel, publish the packages to the configured HTTPS directory before publishing `Updates.xml`.

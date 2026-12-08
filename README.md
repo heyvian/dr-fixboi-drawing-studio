@@ -6,7 +6,7 @@ The Optics Building uses the supplied `val.obj` shell as a starting point, with 
 
 ## Use
 
-Run `npm ci && npm run serve` and visit http://127.0.0.1:8080. The command builds the static site, including the compiled visibility pass and model readers. Opening `index.html` directly also works in browsers that allow local files. The Windows and macOS apps use this same drawing workspace. [Desktop build and signing instructions](desktop/README.md)
+Run `npm ci && npm run serve` and visit http://127.0.0.1:8080. The command builds the static site, including the compiled visibility pass and model readers. Opening `index.html` directly also works in browsers that allow local files. The Windows x64 and Apple Silicon apps use Qt Widgets and a C++ drawing engine. `.fixboi` projects travel between the web and desktop apps. [Desktop build and signing instructions](desktop/README.md)
 
 Use **Downloads** in the web header to find the Windows and macOS installers. To send a bug report or feature request with screenshots, choose **Help → Send feedback…** on desktop or **File → Send feedback…** on the web. [Feedback service and approval setup](feedback/README.md)
 
@@ -64,9 +64,9 @@ Choose **Export… → PSD** on the drawing sheet. The default is 300 ppi at the
 
 The panel remembers your last format, with separate SVG and PSD options. Those settings travel with saved `.fixboi` projects. For very large or complex sheets, choose a lower resolution if the browser reaches its export size limit.
 
-## Rhino import (best effort)
+## Rhino import
 
-Reading uses the installed [rhino3dm.js](https://github.com/mcneel/rhino3dm) library when served by `npm run serve`. The standalone HTML falls back to a CDN, which needs internet on the first `.3dm` import.
+Desktop reads original Rhino B-rep surfaces and trims where supported. The table below describes the web importer, which uses [rhino3dm.js](https://github.com/mcneel/rhino3dm). The standalone HTML falls back to a CDN, which needs internet on the first `.3dm` import. [Native drawing quality](desktop/native/README.md#drawing-quality)
 
 | Content | Result |
 | --- | --- |
@@ -76,7 +76,7 @@ Reading uses the installed [rhino3dm.js](https://github.com/mcneel/rhino3dm) lib
 | Blocks (instances) | Expanded with member layers and colour inheritance (up to 32 levels) |
 | Hidden layers or objects | Skipped |
 
-Tips: in Rhino, run `Mesh` or `Render` on Breps and save, so render meshes are stored in the file.
+For web import, run `Mesh` or `Render` on B-reps in Rhino and save to include render meshes in the file.
 
 - **Flat rendering** uses the Rhino display colours directly for the visible surface fills. Hybrid uses the same colours with a lighter shaded treatment. The importer uses layer colours, explicit object colours, material diffuse colours and parent block colours where available.
 - **Model layers** shows each imported colour beside an editable current swatch. Colour changes affect geometry set to inherit its layer’s colour in the 3D preview, Hybrid and Flat sheets, and their exports. **Reset colour** returns a layer to its imported colour. Working sheets and named views remember the overrides. Untick a layer to leave it out, or use **Outlines follow** under Pens to switch between layer and object outlines.
