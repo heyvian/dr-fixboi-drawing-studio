@@ -34,8 +34,16 @@ function readClippingVolumes(saved = {}) {
     return true;
   }).map(({ id, kind, center, size, objectId }) => ({ id, kind, center: [...center], size: [...size],
     ...(kind === 'model' ? { objectId } : {}) }));
-  return { volumes, volumeMode: saved.volumeMode === 'outside' ? 'outside' : 'inside',
+  const volumeMode = saved.volumeMode === 'inside' || (saved.volumeMode !== 'outside' && volumes.length)
+    ? 'inside' : 'outside';
+  return { volumes, volumeMode,
     selectedVolume: ids.has(saved.selectedVolume) ? saved.selectedVolume : volumes[0]?.id ?? null };
+}
+
+function projectCutGuide(drawing, point) {
+  const { scale, originX, originY, basis: { right, up, back }, optics } = drawing;
+  const view = [originX + scale * dot(point, right), originY - scale * dot(point, up), dot(point, back)];
+  return (optics ? optics.project(view) : view).slice(0, 2);
 }
 
 function createClippingObjectEditor({ sheet, guides, settings, model, frame, showGuides, redraw, setOutputAvailable }) {
@@ -132,6 +140,7 @@ function createClippingObjectEditor({ sheet, guides, settings, model, frame, sho
   const svg = (tag) => document.createElementNS('http://www.w3.org/2000/svg', tag);
   const wire = svg('path'), move = svg('circle'), resize = svg('circle');
   wire.classList.add('clipping-volume-wire');
+  wire.setAttribute('clip-path', 'url(#drawingSheetClip)');
   wire.setAttribute('vector-effect', 'non-scaling-stroke');
   for (const [handle, name, action] of [[move, 'Move clipping object', 'move'], [resize, 'Resize clipping object', 'scale']]) {
     handle.setAttribute('tabindex', '0');
@@ -159,12 +168,12 @@ function createClippingObjectEditor({ sheet, guides, settings, model, frame, sho
 
   function paint() {
     const item = gesture?.preview ?? active(), drawing = gesture?.drawing ?? frame();
-    const available = item && drawing && showGuides() && !drawing.optics;
+    const available = item && drawing && showGuides();
     guides.setAttribute('display', available ? 'inline' : 'none');
-    help.hidden = !available;
+    help.hidden = !available || Boolean(drawing.optics);
     if (!available) return;
-    const { scale, originX, originY, basis: { right, up } } = drawing;
-    const project = (p) => [originX + scale * dot(p, right), originY - scale * dot(p, up)];
+    const { basis: { right, up }, optics } = drawing;
+    const project = (point) => projectCutGuide(drawing, point);
     const paths = [];
     if (item.kind === 'spheroid') {
       for (let axis = 0; axis < 3; axis++) paths.push(Array.from({ length: 48 }, (_, i) => {
@@ -173,6 +182,14 @@ function createClippingObjectEditor({ sheet, guides, settings, model, frame, sho
         point[(axis + 2) % 3] += Math.sin(angle) * item.size[(axis + 2) % 3] / 2;
         return project(point);
       }));
+    } else if (item.kind === 'model') {
+      const triangles = modelVolumeShape(listedModel, item.objectId)?.triangles ?? [];
+      const stride = Math.max(1, Math.ceil(triangles.length / 700));
+      for (let i = 0; i < triangles.length; i += stride) {
+        const path = triangles[i].map((corner) => project(corner.map((value, axis) =>
+          item.center[axis] + value * item.size[axis] / 2)));
+        paths.push([...path, path[0]]);
+      }
     } else {
       const vertices = Array.from({ length: 8 }, (_, i) => project(item.center.map((value, axis) =>
         value + (i & (1 << axis) ? 1 : -1) * item.size[axis] / 2)));
@@ -180,6 +197,10 @@ function createClippingObjectEditor({ sheet, guides, settings, model, frame, sho
         if (!(i & axis)) paths.push([vertices[i], vertices[i | axis]]);
     }
     wire.setAttribute('d', paths.map((path) => 'M' + path.join('L') + (item.kind === 'spheroid' ? 'Z' : '')).join(''));
+    const handles = !optics && paths.length > 0;
+    for (const handle of [move, resize, ...axes.map(({ arrow }) => arrow)])
+      handle.setAttribute('display', handles ? 'inline' : 'none');
+    if (!handles) return;
     const center = project(item.center);
     const outer = paths.flat().reduce((best, p) => p[0] - p[1] > best[0] - best[1] ? p : best);
     for (const [handle, point] of [[move, center], [resize, outer]]) {

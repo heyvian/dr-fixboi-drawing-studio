@@ -167,6 +167,7 @@
 }
 #drawingPlaneGuides [data-plane-guide] { cursor: move; touch-action: none; outline: none; }
 .plane-guide-line { stroke: #765b8c; stroke-width: 1.5; stroke-dasharray: 5 4; pointer-events: none; }
+.plane-guide-surface { fill: #7543981d; stroke: #754398; stroke-width: 1.5; stroke-dasharray: 5 4; pointer-events: none; }
 .plane-guide-hit { stroke: transparent; stroke-width: 20; }
 .plane-guide-grip { fill: #f8f3ed; stroke: #53326f; stroke-width: 2; }
 #drawingPlaneGuides .selected .plane-guide-line,

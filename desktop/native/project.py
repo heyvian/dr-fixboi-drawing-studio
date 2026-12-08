@@ -44,7 +44,8 @@ class Project:
                 "type": "file", "name": name, "size": len(data), "lastModified": modified
             },
             "drawings": {
-                "working": {"settings": {"planes": [], "view": "axo"}, "titles": [Path(name).stem, "", ""]},
+                "working": {"settings": {"planes": [], "view": "axo", "volumeMode": "outside"},
+                            "titles": [Path(name).stem, "", ""]},
                 "views": [], "papers": []
             }
         }, data)

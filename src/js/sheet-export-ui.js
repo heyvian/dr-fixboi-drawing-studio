@@ -10,13 +10,14 @@ function createSheetExportPanel({ storageKey, getSheet, artwork, filename, prepa
     printScope = $('exportPrintScope'), printCurrent = $('exportPrintSheet'), printFloors = $('exportPrintFloors'),
     floorScale = $('exportFloorScale');
   let selected = tabs[0], sheetReady = false, floorCount = 0, job = null;
+  let preferredPpi = Number(resolution.value);
   const canOpen = () => sheetReady || floorCount > 0;
   const floorSet = () => floorCount > 0 && printFloors.checked;
   const isPageOutput = (format) => format === 'pdf' || format === 'print';
   const psdPreferences = () => ({ paper: psdPaper.checked, annotations: psdAnnotations.checked, ppi: Number(resolution.value) });
   const preferences = () => ({
     paper: paper.checked, annotations: annotations.checked, paths: paths.value,
-    psd: psdPreferences(), format: selected.dataset.format
+    psd: { ...psdPreferences(), ppi: preferredPpi }, format: selected.dataset.format
   });
 
   function savePreferences() {
@@ -33,7 +34,8 @@ function createSheetExportPanel({ storageKey, getSheet, artwork, filename, prepa
     if (saved?.psd) {
       psdPaper.checked = saved.psd.paper !== false;
       psdAnnotations.checked = saved.psd.annotations !== false;
-      resolution.value = [72, 150, 300, 600].includes(saved.psd.ppi) ? String(saved.psd.ppi) : '300';
+      preferredPpi = [72, 150, 300, 600].includes(saved.psd.ppi) ? saved.psd.ppi : 300;
+      resolution.value = String(preferredPpi);
     }
     selected = tabs.find((tab) => tab.dataset.format === saved?.format) ?? selected;
     selectInspectorTab(selected);
@@ -68,7 +70,12 @@ function createSheetExportPanel({ storageKey, getSheet, artwork, filename, prepa
     }
     let problem = sheetReady || floorPages ? '' : 'This sheet has no visible geometry.';
     if (format === 'psd') {
-      const [width, height] = drawingPsdSize(getSheet().paper, psdPreferences().ppi);
+      const dimensions = getSheet().paper;
+      for (const option of resolution.options)
+        option.disabled = !drawingPsdCanFit(...drawingPsdSize(dimensions, Number(option.value)));
+      const supported = [...resolution.options].filter((option) => !option.disabled && Number(option.value) <= preferredPpi);
+      resolution.value = supported.at(-1)?.value ?? String(preferredPpi);
+      const [width, height] = drawingPsdSize(dimensions, psdPreferences().ppi);
       $('psdDimensions').value = `${width.toLocaleString()} × ${height.toLocaleString()} px`;
       if (!problem && !drawingPsdCanFit(width, height)) problem = drawingPsdTooLarge;
     }
@@ -89,6 +96,7 @@ function createSheetExportPanel({ storageKey, getSheet, artwork, filename, prepa
   compact.addEventListener('change', syncTabOrientation);
   syncTabOrientation();
   form.addEventListener('change', (event) => {
+    if (event.target === resolution) preferredPpi = Number(resolution.value);
     if (event.target.name !== 'printScope') savePreferences();
     sync(true);
   });

@@ -592,6 +592,8 @@ const { version } = require('../package.json');
   await page.click('#clipMenuToggle');
   await page.selectOption('#drawingVolumeKind', 'spheroid');
   await page.click('#addDrawingVolume');
+  assert.equal(await page.inputValue('#drawingVolumeMode'), 'outside');
+  await page.selectOption('#drawingVolumeMode', 'inside');
   await page.selectOption('#drawingCutTreatment', 'crosshatch');
   await page.locator('#drawingSheet [data-layer="Cut hatch"] path').waitFor();
   await page.selectOption('#drawingCutTreatment', 'solid');
@@ -646,10 +648,22 @@ const { version } = require('../package.json');
   await page.getByRole('button', { name: 'Remove selected clipping object' }).click();
   await page.click('#addDrawingPlane');
   await page.selectOption('#drawingPlaneAxis', 'vertical');
+  await page.waitForFunction(() => document.querySelector('.plane-guide-surface')?.points.length === 4);
   await dragClippingArrow('[data-plane-guide].selected .clipping-guide-arrow');
   assert(Number(await page.inputValue('#drawingPlaneOffset')) > 0, 'the plane arrow moves along its normal');
   await page.getByRole('button', { name: 'Remove plane 1' }).click();
 
+  for (const [preset, width, height] of [['a1', 841, 594], ['a0', 1189, 841]]) {
+    await choose('#drawingPaper', preset);
+    await page.waitForFunction(([width, height]) => {
+      const box = document.querySelector('#drawingSheet').viewBox.baseVal;
+      return Math.abs(box.width * 25.4 / 88 - width) < .01 && Math.abs(box.height * 25.4 / 88 - height) < .01;
+    }, [width, height]);
+  }
+  await openOutput(page, 'psd');
+  assert.equal(await page.inputValue('#psdResolution'), '150');
+  assert(await page.locator('#confirmSheetExport').isEnabled());
+  await page.keyboard.press('Escape');
   await choose('#drawingPaper', 'custom');
   await page.fill('#customPaperName', 'Desk proof');
   await page.fill('#customPaperWidth', '250');
@@ -1039,10 +1053,8 @@ const { version } = require('../package.json');
     assert.strictEqual(await exportPage.inputValue('#psdResolution'), '300');
     const dimensions = await exportPage.locator('#psdDimensions').textContent();
     assert.match(dimensions.replace(/[^\d×]/g, ''), /^5100×3300$/);
-    await exportPage.selectOption('#psdResolution', '600');
-    assert(await exportPage.locator('#confirmSheetExport').isDisabled());
-    assert.match(await output.getByRole('alert').textContent(), /Choose a lower resolution/);
-    await exportPage.selectOption('#psdResolution', '300');
+    assert(await exportPage.locator('#psdResolution option[value="600"]').isDisabled());
+    assert(await exportPage.locator('#confirmSheetExport').isEnabled());
     await exportPage.uncheck('#psdPaper');
 
     async function readExport() {

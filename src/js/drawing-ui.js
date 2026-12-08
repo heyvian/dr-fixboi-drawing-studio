@@ -31,7 +31,9 @@ const openDrawingWorkspace = (() => {
       tabloid: [11, 17],
       a4: [210 / 25.4, 297 / 25.4],
       a3: [297 / 25.4, 420 / 25.4],
-      a2: [420 / 25.4, 594 / 25.4]
+      a2: [420 / 25.4, 594 / 25.4],
+      a1: [594 / 25.4, 841 / 25.4],
+      a0: [841 / 25.4, 1189 / 25.4]
     },
     projectionNames = { axo: 'Axonometric', plan: 'Plan', elevation: 'Elevation', nav: 'Captured view', aligned: 'Cut' },
     viewNames = Object.keys(projectionNames);
@@ -1522,14 +1524,19 @@ const openDrawingWorkspace = (() => {
     const normal = normalFor(plane), { basis, scale, originX, originY, margin, width, drawingHeight } = frame;
     const across = [dot(normal, basis.right), -dot(normal, basis.up)];
     const length = Math.hypot(...across);
-    if (!(scale > 0) || length <= 0.1) return null;
+    if (!(scale > 0)) return null;
     const level = floorDatum(plane) + offset;
+    const selected = plane === currentPlane();
+    const [bottom, top] = sourceModel.elevations, datum = [0, (bottom + top) / 2, 0];
+    const anchor = normal.map((value, axis) => datum[axis] + value * (level - dot(normal, datum)));
+    const reach = sourceModel.reach * 1.07;
+    const side = (plane.axis === 'horizontal' ? [1, 0, 0] : [normal[2], 0, -normal[0]]).map((axis) => axis * reach);
+    const up = plane.axis === 'horizontal' ? [0, 0, reach] : [0, (top - bottom) * 0.55, 0];
+    const outline = selected ? [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([s, t]) =>
+      projectCutGuide(frame, anchor.map((value, axis) => value + s * side[axis] + t * up[axis]))) : null;
+    if (length <= 0.1 || frame.optics) return selected ? { outline } : null;
     if (Math.abs(dot(normal, basis.back)) > 0.01) {
-      if (plane !== currentPlane()) return null;
-      const [bottom, top] = sourceModel.elevations, datum = [0, (bottom + top) / 2, 0];
-      const anchor = normal.map((value, axis) => datum[axis] + value * (level - dot(normal, datum)));
-      const center = [originX + scale * dot(anchor, basis.right), originY - scale * dot(anchor, basis.up)];
-      return { center, across };
+      return selected ? { center: projectCutGuide(frame, anchor), across, outline } : null;
     }
     const distance = level * scale / length ** 2;
     const center = [originX + across[0] * distance, originY + across[1] * distance];
@@ -1542,10 +1549,12 @@ const openDrawingWorkspace = (() => {
       { x: 0, y: -1, z: 0, level: -margin },
       { x: 0, y: 1, z: 0, level: margin + drawingHeight }
     ]);
-    return edge ? { edge, center: drawingMix(...edge, 0.5).slice(0, 2), across } : null;
+    return edge ? { edge, center: drawingMix(...edge, 0.5).slice(0, 2), across, outline } : null;
   }
 
-  function paintPlaneGuide(guide, { edge, center, across }, offset) {
+  function paintPlaneGuide(guide, { edge, center, across, outline }, offset) {
+    const surface = guide.querySelector('polygon');
+    surface.setAttribute('points', outline?.map((point) => point.join(',')).join(' ') ?? '');
     for (const stroke of guide.querySelectorAll('line')) {
       stroke.setAttribute('display', edge ? 'inline' : 'none');
       if (edge) {
@@ -1554,9 +1563,15 @@ const openDrawingWorkspace = (() => {
       }
     }
     const grip = guide.querySelector('circle');
+    const arrow = guide.querySelector('.clipping-guide-arrow');
+    grip.setAttribute('display', center ? 'inline' : 'none');
+    if (!center) {
+      arrow.setAttribute('display', 'none');
+      return;
+    }
     grip.setAttribute('cx', center[0]);
     grip.setAttribute('cy', center[1]);
-    const arrow = guide.querySelector('.clipping-guide-arrow'), matrix = sheet.getScreenCTM();
+    const matrix = sheet.getScreenCTM();
     const magnification = guide.classList.contains('selected') && matrix ? Math.hypot(matrix.a, matrix.b) : 0;
     paintClippingArrow(arrow, center, across, magnification);
     guide.setAttribute('aria-valuenow', offset);
@@ -1564,9 +1579,10 @@ const openDrawingWorkspace = (() => {
 
   function updatePlaneGuides() {
     volumeEditor.paint();
-    const available = rendered && sourceModel && !sheetOrbit && !cutsPanel.hidden && !allPlans() && !rendered.optics && !placing && loading.hidden;
+    const available = rendered && sourceModel && !sheetOrbit && !cutsPanel.hidden && !allPlans() && !placing && loading.hidden;
     const guides = new Map([...planeGuides.children].map((guide) => [Number(guide.dataset.planeGuide), guide]));
     let visible = 0;
+    let movable = false;
     if (available) for (const [index, plane] of settings.planes.entries()) {
       const projection = planeGuideProjection(plane, rendered);
       if (!projection) continue;
@@ -1575,6 +1591,8 @@ const openDrawingWorkspace = (() => {
       if (!guide) {
         guide = svgElement('g', { tabindex: 0, role: 'slider', 'data-plane-guide': plane.id });
         guide.append(
+          svgElement('polygon', { class: 'plane-guide-surface', 'vector-effect': 'non-scaling-stroke',
+            'clip-path': `url(#${clip.id})` }),
           svgElement('line', { class: 'plane-guide-line', 'vector-effect': 'non-scaling-stroke' }),
           svgElement('line', { class: 'plane-guide-hit', 'vector-effect': 'non-scaling-stroke' }),
           svgElement('circle', { r: 7, class: 'plane-guide-grip', 'vector-effect': 'non-scaling-stroke' }),
@@ -1590,10 +1608,11 @@ const openDrawingWorkspace = (() => {
       guide.setAttribute('aria-valuemax', max);
       paintPlaneGuide(guide, projection, plane.offset);
       visible++;
+      movable ||= Boolean(projection.across);
     }
     for (const guide of guides.values()) guide.remove();
     planeGuides.setAttribute('display', visible ? 'inline' : 'none');
-    planeGuideHelp.hidden = !visible;
+    planeGuideHelp.hidden = !movable;
   }
   const detailPenControls = Object.entries(DRAWING_DETAIL_PENS).map(([key, { id, label, help }]) => {
     const row = document.createElement('div'),
@@ -2222,7 +2241,7 @@ const openDrawingWorkspace = (() => {
     if (event.button !== 0 || !plane || !loading.hidden || planeDrag) return;
     const frame = rendered;
     const projection = planeGuideProjection(plane, frame);
-    if (!projection) return;
+    if (!projection?.across) return;
     event.preventDefault();
     event.stopPropagation();
     guide.focus({ preventScroll: true });
