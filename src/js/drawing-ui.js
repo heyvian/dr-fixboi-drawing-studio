@@ -165,8 +165,16 @@ const openDrawingWorkspace = (() => {
       hatchSpacing: Number.isFinite(saved.hatchSpacing) ? validHatchSpacing(saved.hatchSpacing) : 2
     };
   }
+  function sheetAnnotationPreferences(saved = {}) {
+    return {
+      viewTitle: typeof saved.viewTitle === 'string' ? saved.viewTitle : '',
+      showNorthArrow: saved.showNorthArrow !== false,
+      showScaleBar: saved.showScaleBar !== false
+    };
+  }
   let settings = {
       ...sectionPreferences(),
+      ...sheetAnnotationPreferences(),
     ...readClippingVolumes(),
       view: 'axo',
       orbitLocked: true,
@@ -198,6 +206,7 @@ const openDrawingWorkspace = (() => {
     clippedGeometry = null,
     rendered = null,
     renderedViewLabel = '',
+    renderedMapBasis = null,
     timer = 0,
     renderRevision = 0,
     placing = null,
@@ -214,6 +223,7 @@ const openDrawingWorkspace = (() => {
       ({ id, offset, angle: mod(angle, 360), axis, floor: Number.isInteger(floor) ? clamp(floor, 0, 59) : null, flip: flip === true }));
     return {
       ...sectionPreferences(saved),
+      ...sheetAnnotationPreferences(saved),
       ...readClippingVolumes(saved),
       view: previousElevation ? 'elevation' : viewNames.includes(saved.view) ? saved.view : 'axo',
       viewHeadings: headings,
@@ -1016,36 +1026,44 @@ const openDrawingWorkspace = (() => {
   }
 
   function drawScaleIndicator(indicator, denominator, end, baseline, ink, mapBasis) {
-    // Pick a readable ground distance on the 1–2–5 series and keep the bar under 26 mm on paper.
-    const capacity = (denominator * 26) / 1000,
-      magnitude = 10 ** Math.floor(Math.log10(capacity)),
-      metres = [5, 2, 1].map((step) => step * magnitude).find((length) => length <= capacity),
-      barLength = (metres * 1000 * DRAWING_PIXELS_PER_INCH) / (denominator * 25.4),
-      right = end - 53,
-      left = right - barLength,
-      y = baseline - 1;
-    const bar = svgElement('line', {
-      x1: left,
-      x2: right,
-      y1: y,
-      y2: y,
-      stroke: ink,
-      'data-scale-metres': metres
-    });
-    const ticks = svgElement('path', {
-      d: `M${left} ${y - 2}v4 M${right} ${y - 2}v4`,
-      stroke: ink,
-      fill: 'none'
-    });
-    const startLabel = svgElement('text', { x: left, y: y - 5, 'font-size': 8 });
-    startLabel.textContent = '0';
-    const endLabel = svgElement('text', {
-      x: right,
-      y: y - 5,
-      'font-size': 8,
-      'text-anchor': 'end'
-    });
-    endLabel.textContent = metres < 1 ? `${Math.round(metres * 1000)} mm` : `${metres} m`;
+    const markers = [];
+    if (settings.showNorthArrow && mapBasis) {
+      const arrowX = end - (settings.showScaleBar ? 178 : 74);
+      markers.push(drawingNorthArrow(mapBasis, arrowX, baseline - 4, ink));
+    }
+    if (settings.showScaleBar) {
+      // Pick a readable ground distance on the 1–2–5 series and keep the bar under 26 mm on paper.
+      const capacity = (denominator * 26) / 1000,
+        magnitude = 10 ** Math.floor(Math.log10(capacity)),
+        metres = [5, 2, 1].map((step) => step * magnitude).find((length) => length <= capacity),
+        barLength = (metres * 1000 * DRAWING_PIXELS_PER_INCH) / (denominator * 25.4),
+        right = end - 53,
+        left = right - barLength,
+        y = baseline - 1;
+      const bar = svgElement('line', {
+        x1: left,
+        x2: right,
+        y1: y,
+        y2: y,
+        stroke: ink,
+        'data-scale-metres': metres
+      });
+      const ticks = svgElement('path', {
+        d: `M${left} ${y - 2}v4 M${right} ${y - 2}v4`,
+        stroke: ink,
+        fill: 'none'
+      });
+      const startLabel = svgElement('text', { x: left, y: y - 5, 'font-size': 8 });
+      startLabel.textContent = '0';
+      const endLabel = svgElement('text', {
+        x: right,
+        y: y - 5,
+        'font-size': 8,
+        'text-anchor': 'end'
+      });
+      endLabel.textContent = metres < 1 ? `${Math.round(metres * 1000)} mm` : `${metres} m`;
+      markers.push(bar, ticks, startLabel, endLabel);
+    }
     const ratio = svgElement('text', {
       x: end,
       y: baseline,
@@ -1053,8 +1071,7 @@ const openDrawingWorkspace = (() => {
       'data-scale-ratio': denominator
     });
     ratio.textContent = `1:${denominator}`;
-    indicator.replaceChildren(bar, ticks, startLabel, endLabel, ratio);
-    if (mapBasis) indicator.prepend(drawingNorthArrow(mapBasis, end - 178, baseline - 4, ink));
+    indicator.replaceChildren(...markers, ratio);
   }
 
   function renderPens(target, frame, identified = false, vector = false) {
@@ -1380,8 +1397,8 @@ const openDrawingWorkspace = (() => {
       footerIdentification.setAttribute('y', textY + 13);
       updateSheetIdentification();
       // Elevations and upright sections have an edge-on plan. Their footer only needs the scale.
-      const mapBasis = Math.abs(camera.el) > 0.01 ? orbitBasis(camera) : null;
-      drawScaleIndicator(footerScale, denominator, width - margin, textY, sheetText, mapBasis);
+      renderedMapBasis = Math.abs(camera.el) > 0.01 ? orbitBasis(camera) : null;
+      updateSheetMarkers();
       setDrawingOutputAvailable(rendered.populated, true);
       orbitButton.disabled = !rendered.populated || allPlans();
       resizePaperPreview();
@@ -1406,9 +1423,15 @@ const openDrawingWorkspace = (() => {
   const sheetTitle = () => $('drawingTitle').value.trim() || sourceModel.name;
   function updateSheetIdentification() {
     if (!rendered || !sourceModel) return;
-    footerTitle.textContent = `${sheetTitle()} · ${renderedViewLabel}`;
+    $('drawingViewTitle').placeholder = renderedViewLabel;
+    footerTitle.textContent = `${sheetTitle()} · ${settings.viewTitle.trim() || renderedViewLabel}`;
     const number = titleFields[1].value.trim(), revision = titleFields[2].value.trim();
     footerIdentification.textContent = [number, revision && `REV ${revision}`].filter(Boolean).join(' · ');
+  }
+  function updateSheetMarkers() {
+    if (!rendered || !sourceModel) return;
+    const { width, height, margin, denominator } = rendered;
+    drawScaleIndicator(footerScale, denominator, width - margin, height - margin, sheetInk(settings.pens.paper), renderedMapBasis);
   }
   function showStatus() {
     if (!loading.hidden) return;
@@ -1773,7 +1796,6 @@ const openDrawingWorkspace = (() => {
         const showSample = () => {
           sample.style.setProperty('--sample-width', `${pens.widths[i]}mm`);
           sample.style.setProperty('--sample-ink', pens.colors[i]);
-          sample.style.setProperty('--sample-paper', pens.paper);
         };
         showSample();
         number.type = 'number';
@@ -1863,6 +1885,9 @@ const openDrawingWorkspace = (() => {
     syncPenControls();
     paperPicker.value = settings.paper;
     $('drawingOrientation').value = settings.orientation;
+    $('drawingViewTitle').value = settings.viewTitle;
+    $('drawingShowNorthArrow').checked = settings.showNorthArrow;
+    $('drawingShowScaleBar').checked = settings.showScaleBar;
     syncDrawingScale();
     $('drawingGlazing').checked = settings.glazing;
     $('drawingGlazingControl').hidden = !sourceModel?.layers.some((layer) => layer.visible && layer.glazingTriangles > 0);
@@ -1948,6 +1973,18 @@ const openDrawingWorkspace = (() => {
     saveDrawing();
     updateSheetIdentification();
   };
+  $('drawingViewTitle').oninput = (event) => {
+    settings.viewTitle = event.target.value;
+    saveDrawing();
+    updateSheetIdentification();
+  };
+  for (const [id, setting] of [['drawingShowNorthArrow', 'showNorthArrow'], ['drawingShowScaleBar', 'showScaleBar']]) {
+    $(id).onchange = (event) => {
+      settings[setting] = event.target.checked;
+      saveDrawing();
+      updateSheetMarkers();
+    };
+  }
   $('drawingPlanSheet').onchange = (event) => {
     settings.planSheet = event.target.value;
     stopPlacing();
@@ -2430,6 +2467,7 @@ const openDrawingWorkspace = (() => {
     const paper = paperDimensions(), plans = floorPlans(), revision = renderRevision, camera = viewCamera();
     const { scale, glazing, mode, pens, bodies } = settings;
     const denominator = floorSetScale(plans, camera, paper, null, scale, glazing, bodies, pens);
+    const title = [sheetTitle(), settings.viewTitle.trim()].filter(Boolean).join(' · ');
     const sheets = [];
     for (const [index, { planes, label }] of plans.entries()) {
       report(`Preparing floor ${index + 1} of ${plans.length}…`);
@@ -2440,7 +2478,7 @@ const openDrawingWorkspace = (() => {
         geometryFor(camera, planes, glazing, bodies, pens), camera, planes, paper, denominator, glazing,
         { x: 0, y: 0, ground: false, center: true }, mode, pens, null, null, sectionView(camera, planes)
       );
-      const page = floorView(frame, `${sheetTitle()} · ${label}`, 0, 0, true);
+      const page = floorView(frame, `${title} · ${label}`, 0, 0, true);
       page.setAttribute('width', paper.width + 'in');
       page.setAttribute('height', paper.height + 'in');
       page.setAttribute('viewBox', `0 0 ${paper.width * DRAWING_PIXELS_PER_INCH} ${paper.height * DRAWING_PIXELS_PER_INCH}`);
@@ -2532,7 +2570,7 @@ const openDrawingWorkspace = (() => {
       settings.planSheet = 'single';
       settings.viewHeadings = {};
       settings.sectionCamera = null;
-      Object.assign(settings, readClippingVolumes());
+      Object.assign(settings, readClippingVolumes(), sheetAnnotationPreferences());
       if (model.defaultStoreyHeight) settings.storey = model.defaultStoreyHeight;
       if (project) {
         restoreProjectDrawings(project);

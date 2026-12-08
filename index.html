@@ -86,7 +86,7 @@
         <span class="registration-mark" aria-hidden="true"></span>
         <div>
           <h1 aria-label="Dr. FixBoi®’s Drawing Studio">Dr. FixBoi<sup>®</sup>’s</h1>
-          <p class="sub">Drawing studio <span class="app-version" id="appVersion">V2.11.7</span></p>
+          <p class="sub">Drawing studio <span class="app-version" id="appVersion">V2.12.0</span></p>
         </div>
       </div>
     </header>
@@ -352,9 +352,18 @@
                 >Sheet title
                 <input id="drawingTitle" type="text" autocomplete="off" />
               </label>
+              <div class="drawing-view-field">
+                <label for="drawingViewTitle">View title</label>
+                <input id="drawingViewTitle" type="text" autocomplete="off" placeholder="Automatic" aria-describedby="drawingViewTitleHint" />
+                <span id="drawingViewTitleHint" class="hint">Leave blank to use the automatic title.</span>
+              </div>
               <div class="sheet-identification">
                 <label class="drawing-view-field">Sheet no. <input id="drawingNumber" type="text" maxlength="24" autocomplete="off" placeholder="A-101" /></label>
                 <label class="drawing-view-field">Revision <input id="drawingRevision" type="text" maxlength="16" autocomplete="off" /></label>
+              </div>
+              <div class="sheet-markers" role="group" aria-label="Sheet markers">
+                <label class="check"><input id="drawingShowNorthArrow" type="checkbox" checked /> North arrow</label>
+                <label class="check"><input id="drawingShowScaleBar" type="checkbox" checked /> Scale bar</label>
               </div>
               <label id="drawingPlanSheetField" class="drawing-view-field" hidden
                 >Plans on sheet

@@ -61,6 +61,9 @@ async function createProject(page) {
   await page.click('#paperTab');
   await page.selectOption('#drawingPaper', 'a3');
   await page.fill('#drawingNumber', 'A-101');
+  await page.fill('#drawingViewTitle', 'Round-trip cut');
+  await page.uncheck('#drawingShowNorthArrow');
+  await page.uncheck('#drawingShowScaleBar');
   await page.click('#clipMenuToggle');
   await page.click('#addDrawingPlane');
   await page.selectOption('#drawingPlaneAxis', 'horizontal');
@@ -85,6 +88,9 @@ async function verifyOutputs(page) {
   assert.match(svg, /<path\b[^>]*stroke-width=/);
   assert.doesNotMatch(svg, /<image\b/);
   assert.match(svg, /width="420mm"|width="16\.535/);
+  assert.match(svg, /aria-label="parity · Round-trip cut"/);
+  assert.match(svg, /data-scale-ratio=/);
+  assert.doesNotMatch(svg, /data-north-arrow|data-scale-metres/);
   const pdf = (await exportFile(page, 'pdf')).toString('latin1');
   assert.match(pdf, /^%PDF-/);
   assert.doesNotMatch(pdf, /\/Subtype\s*\/Image/);
@@ -93,7 +99,12 @@ async function verifyOutputs(page) {
   assert(layers.children.some(({ name }) => name === 'Pen weights'));
   if (!downloads) {
     await page.evaluate(() => { window.print = () => {
-      window.floorPrintCount = document.querySelector('#drawingPrintPages').childElementCount;
+      const pages = document.querySelector('#drawingPrintPages');
+      window.floorPrint = {
+        count: pages.childElementCount,
+        titles: [...pages.children].every((sheet) => sheet.querySelector('[aria-label^="parity · Round-trip cut · "]')),
+        markers: pages.querySelectorAll('[data-north-arrow], [data-scale-metres]').length
+      };
       window.dispatchEvent(new Event('afterprint'));
     }; });
   }
@@ -133,7 +144,8 @@ async function verifyOutputs(page) {
     throw Error('The native print path did not finish writing the floor set.');
   }
   await page.click('#confirmSheetExport');
-  await page.waitForFunction(() => window.floorPrintCount === 3);
+  await page.waitForFunction(() => window.floorPrint);
+  assert.deepEqual(await page.evaluate(() => window.floorPrint), { count: 3, titles: true, markers: 0 });
 }
 
 async function main() {
@@ -172,6 +184,10 @@ async function main() {
       await verifyImports(page);
       await createProject(page);
     }
+    await page.click('#paperTab');
+    assert.equal(await page.inputValue('#drawingViewTitle'), 'Round-trip cut');
+    assert.equal(await page.locator('#drawingShowNorthArrow').isChecked(), false);
+    assert.equal(await page.locator('#drawingShowScaleBar').isChecked(), false);
     if (downloads) {
       const viewport = await page.context().newCDPSession(page);
       try {
@@ -198,6 +214,14 @@ async function main() {
       assert.deepEqual(after.manifest.drawings, original.manifest.drawings);
     }
     if (process.env.STUDIO_PROJECT_OUT) await fs.writeFile(process.env.STUDIO_PROJECT_OUT, saved);
+    await page.fill('#drawingViewTitle', 'Temporary title');
+    await page.check('#drawingShowNorthArrow');
+    await page.check('#drawingShowScaleBar');
+    await page.locator('.saved-view-row[data-name="Round-trip section"]').click();
+    await page.click('#recallView');
+    assert.equal(await page.inputValue('#drawingViewTitle'), 'Round-trip cut');
+    assert.equal(await page.locator('#drawingShowNorthArrow').isChecked(), false);
+    assert.equal(await page.locator('#drawingShowScaleBar').isChecked(), false);
     await verifyOutputs(page);
     console.log('Drawing Studio imports, project portability, and drawing exports passed.');
   } finally {
