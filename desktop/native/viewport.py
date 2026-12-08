@@ -72,6 +72,8 @@ class Viewport(QOpenGLWidget):
         self.press = None
         self.focus = None
         self.planes = []
+        self.scene = None
+        self.placing_focus = False
 
     def change_model(self, model, working):
         self.model = model
@@ -184,8 +186,28 @@ class Viewport(QOpenGLWidget):
         GL.glDepthFunc(GL.GL_LEQUAL)
         GL.glDrawArrays(GL.GL_LINES, triangles, lines)
         GL.glDepthFunc(GL.GL_LESS)
+        if self.focus is not None and self.isVisible():
+            from PySide6.QtCore import QPointF
+            from PySide6.QtGui import QColor, QPainter, QPen
+
+            GL.glBindVertexArray(0)
+            GL.glUseProgram(0)
+            relative = np.asarray(self.focus) - self.camera["target"]
+            x = (1 + np.dot(relative, basis_vectors[0]) / camera["halfWidth"]) * self.width() / 2
+            y = (1 - np.dot(relative, basis_vectors[1]) / camera["halfHeight"]) * self.height() / 2
+            with QPainter(self) as painter:
+                painter.setPen(QPen(QColor("#bc423e"), 1.4))
+                painter.drawEllipse(QPointF(x, y), 7, 7)
+                painter.drawLine(QPointF(x - 10, y), QPointF(x + 10, y))
+                painter.drawLine(QPointF(x, y - 10), QPointF(x, y + 10))
 
     def mousePressEvent(self, event):
+        if self.placing_focus and event.button() == Qt.MouseButton.LeftButton:
+            self.placing_focus = False
+            self.unsetCursor()
+            self.set_orbit_focus(event.position())
+            event.accept()
+            return
         self.mouse = event.position()
         self.press = event.button()
         event.accept()
@@ -200,7 +222,7 @@ class Viewport(QOpenGLWidget):
             return
         delta = event.position() - self.mouse
         self.mouse = event.position()
-        if self.press == Qt.MouseButton.MiddleButton or event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+        if self.press in (Qt.MouseButton.MiddleButton, Qt.MouseButton.RightButton) or event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
             right, up, _ = basis(self.camera)
             rate = 2 * self.camera["halfHeight"] / max(1, self.height())
             self.camera["target"] = (self.camera["target"] + rate * (-right * delta.x() + up * delta.y())).tolist()
@@ -212,20 +234,34 @@ class Viewport(QOpenGLWidget):
 
     def wheelEvent(self, event):
         if self.model is not None:
-            self.camera["halfHeight"] = max(.00001, min(1e12, self.camera["halfHeight"] * 1.18 ** (
-                -event.angleDelta().y() / 120)))
+            old = self.camera["halfHeight"]
+            new = max(.00001, min(1e12, old * 1.18 ** (-event.angleDelta().y() / 120)))
+            right, up, _ = basis(self.camera)
+            position = event.position()
+            shift = (2 * (old - new) / max(1, self.height())) * (
+                right * (position.x() - self.width() / 2) - up * (position.y() - self.height() / 2))
+            self.camera["target"] = (self.camera["target"] + shift).tolist()
+            self.camera["halfHeight"] = new
             self.camera_changed.emit()
             self.update()
         event.accept()
 
     def mouseDoubleClickEvent(self, event):
+        self.set_orbit_focus(event.position())
+
+    def set_orbit_focus(self, position):
         if not self.model:
             return
-        right, up, _ = basis(self.camera)
-        delta = event.position()
+        right, up, back = basis(self.camera)
         scale = 2 * self.camera["halfHeight"] / max(1, self.height())
-        target = self.camera["target"] + right * (delta.x() - self.width() / 2) * scale
-        target -= up * (delta.y() - self.height() / 2) * scale
+        target = self.camera["target"] + right * (position.x() - self.width() / 2) * scale
+        target -= up * (position.y() - self.height() / 2) * scale
+        if self.scene:
+            hidden = set(self.working.get("hiddenLayers", ()))
+            styles = [int(obj.layer.key not in hidden) for obj in self.model.objects]
+            hit = self.scene.pick(target, back, styles, self.planes)
+            if hit is not None:
+                target = np.asarray(hit)
         self.camera["target"] = target.tolist()
         self.focus = target.tolist()
         self.camera_changed.emit()

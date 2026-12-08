@@ -322,6 +322,9 @@ class Window(QMainWindow):
         self.fit = QPushButton("Fit")
         self.fit.clicked.connect(self.fit_view)
         toolbar.addWidget(self.fit)
+        self.pick_center = QPushButton("Set orbit centre")
+        self.pick_center.clicked.connect(self.place_orbit_focus)
+        toolbar.addWidget(self.pick_center)
         content.addWidget(self.toolbar)
         self.drawings = QStackedWidget()
         self.viewport = Viewport()
@@ -656,6 +659,8 @@ class Window(QMainWindow):
             self.refresh_views()
             self.show_mode(self.view_mode if replace else self.project.manifest.get("mode", "nav"))
             self.status_bar(f"{len(self.model.layers)} layers · {self.model.triangle_count:,} triangles")
+            if not replace and path is not None and path.suffix.lower() == ".3dm" and self.linked != path:
+                self.watch_file(path)
             if callback:
                 callback(True)
 
@@ -746,6 +751,7 @@ class Window(QMainWindow):
         self.project.manifest["mode"] = self.view_mode
         self.sheet_orbit = False
         self.viewport.planes = []
+        self.viewport.scene = self.scene
         self.viewport.change_model(self.model, self.project.working)
         self.sync_controls()
         self.queue_sheet()
@@ -851,6 +857,7 @@ class Window(QMainWindow):
         self.orbit.setText("Back to sheet" if self.sheet_orbit else "Orbit view")
         self.export.setVisible(drawing and not self.sheet_orbit)
         self.export.setEnabled(self.current_sheet is not None and not self.rendering)
+        self.pick_center.setVisible(not drawing or self.sheet_orbit)
         for mode, button in self.mode_buttons.items():
             button.setChecked(mode == self.view_mode)
 
@@ -999,6 +1006,11 @@ class Window(QMainWindow):
             self.project.manifest["navigation"] = {**navigation, "camera": self.viewport.camera_state(),
                                                     "focus": self.viewport.focus, "focusPicked": bool(self.viewport.focus)}
 
+    def place_orbit_focus(self):
+        self.viewport.placing_focus = True
+        self.viewport.setCursor(Qt.CursorShape.CrossCursor)
+        self.viewport.setFocus()
+
     def capture_view(self):
         if not self.model:
             return
@@ -1011,6 +1023,7 @@ class Window(QMainWindow):
         self.project.settings.update(view="nav", scale="auto", placement={"x": 0, "y": 0})
         if self.sheet_orbit:
             self.viewport.camera = self.previous_camera
+            self.viewport.focus = self.previous_focus
         else:
             self.store_camera()
         self.show_mode("draw")
@@ -1021,14 +1034,21 @@ class Window(QMainWindow):
         self.sheet_orbit = not self.sheet_orbit
         if self.sheet_orbit:
             self.previous_camera = self.viewport.camera.copy()
-            self.viewport.camera = {**self.viewport.camera, **camera_for(self.project.working)}
+            self.previous_focus = self.viewport.focus
+            base = self.project.working.get("base") or {}
+            self.viewport.camera = {**self.viewport.camera, **base, **camera_for(self.project.working)}
+            self.viewport.focus = base.get("orbitCenter")
             settings = self.project.settings
             self.viewport.planes = [plane_equation(plane, settings.get("storey", self.model.storey))
                                     for plane in settings["planes"]]
-            self.viewport.change_model(self.current_frame["model"] if self.current_frame else self.model, self.project.working)
+            clipped = self.current_frame["model"] if self.current_frame else self.model
+            self.viewport.scene = self.scene if clipped is self.model else getattr(clipped, "clipped_scene", None)
+            self.viewport.change_model(clipped, self.project.working)
         else:
             self.viewport.camera = self.previous_camera
+            self.viewport.focus = self.previous_focus
             self.viewport.planes = []
+            self.viewport.scene = self.scene
             self.viewport.change_model(self.model, self.project.working)
         self.viewport.update()
         self.sync_controls()

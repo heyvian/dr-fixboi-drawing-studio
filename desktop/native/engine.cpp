@@ -295,6 +295,40 @@ public:
         }
     }
 
+    py::object pick(std::array<double, 3> point, std::array<double, 3> direction,
+                    const std::vector<int>& styles, const std::vector<std::array<double, 4>>& planes) const {
+        if (styles.size() != object_count) throw std::invalid_argument("Missing object visibility for picking.");
+        const Point from{point[0], point[1], point[2]}, toward{direction[0], direction[1], direction[2]};
+        double nearest = -std::numeric_limits<double>::infinity();
+        {
+            py::gil_scoped_release release;
+            for (const auto& face : faces) {
+                if (!styles[face.object]) continue;
+                const auto a = points[face.points[0]], b = points[face.points[1]], c = points[face.points[2]];
+                const auto u = b - a, v = c - a;
+                const auto p = toward.cross(v);
+                const double determinant = u.dot(p);
+                if (std::abs(determinant) <= epsilon) continue;
+                const auto difference = from - a;
+                const double alpha = difference.dot(p) / determinant;
+                if (alpha < 0 || alpha > 1) continue;
+                const auto q = difference.cross(u);
+                const double beta = toward.dot(q) / determinant;
+                if (beta < 0 || alpha + beta > 1) continue;
+                const double distance = v.dot(q) / determinant;
+                if (distance <= nearest) continue;
+                const auto hit = from + toward * distance;
+                if (std::any_of(planes.begin(), planes.end(), [&](const auto& plane) {
+                    return hit.dot({plane[0], plane[1], plane[2]}) > plane[3] + epsilon;
+                })) continue;
+                nearest = distance;
+            }
+        }
+        if (!std::isfinite(nearest)) return py::none();
+        const auto hit = from + toward * nearest;
+        return py::make_tuple(hit.x, hit.y, hit.z);
+    }
+
     py::dict render(double azimuth, double elevation, double width, double height, double requested_scale,
                     const std::vector<std::array<double, 4>>& planes, const std::vector<int>& styles,
                     std::array<double, 3> target, double captured_height, double shift_x, double shift_y,
@@ -536,5 +570,6 @@ PYBIND11_MODULE(_drawing_engine, module) {
     py::class_<Scene>(module, "Scene")
         .def(py::init<const CoordinateArray&, const IndexArray&, const CoordinateArray&, const IndexArray&,
                      const CoordinateArray&, const IndexArray&, size_t>())
-        .def("render", &Scene::render);
+        .def("render", &Scene::render)
+        .def("pick", &Scene::pick);
 }

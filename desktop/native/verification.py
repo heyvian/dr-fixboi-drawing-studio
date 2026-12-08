@@ -79,7 +79,12 @@ def self_test(report, Window, application):
         assert len(window.model.objects) == 2 and not window.model.warnings, window.model.warnings
         assert window.model.triangle_count > 500
         assert all(obj.cad is not None for obj in window.model.objects)
+        assert window.linked == source
         outcomes["native_brep_triangles"] = window.model.triangle_count
+        sphere = window.model.objects[0].triangles
+        hit = window.scene.pick((sphere.min(axis=(0, 1)) + sphere.max(axis=(0, 1))) / 2,
+                                [0, 1, 0], [1, 1], [])
+        assert hit is not None and abs(hit[1] - sphere[..., 1].max()) < .01
 
         work, project = window.project.working, window.project
         for projection in ("axo", "plan", "elevation", "nav"):
@@ -177,8 +182,6 @@ def self_test(report, Window, application):
 
         # A plugin snapshot is replaced atomically. Detect the replacement and apply it through
         # the same file-watch controls used for a Rhino save.
-        window.source_path = source
-        window.watch_file(source)
         replacement = temp / "snapshot.3dm"
         rhino_fixture(replacement)
         replacement.replace(source)
