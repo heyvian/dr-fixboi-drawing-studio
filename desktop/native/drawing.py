@@ -1,0 +1,375 @@
+"""Native drawing requests, shared paper coordinates, and vector sheet construction."""
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from math import ceil, cos, floor, log10, pi, radians, sin
+import re
+
+import numpy as np
+from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+
+from _drawing_engine import Scene
+
+PAPER = {
+    "letter": (215.9, 279.4), "tabloid": (279.4, 431.8),
+    "a4": (210, 297), "a3": (297, 420), "a2": (420, 594)
+}
+SCALES = ("auto", "1", "2", "4", "5", "10", "20", "25", "50", "100", "200", "250",
+          "500", "1000", "2000", "2500", "5000")
+VIEWS = {"axo": "Axonometric", "plan": "Plan", "elevation": "Elevation", "aligned": "Cut", "nav": "Captured"}
+DEFAULT_WIDTHS = [0.2, 0.15, 0.1]
+
+
+def make_scene(model):
+    return Scene(*model.buffers(), len(model.objects))
+
+
+def perspective_for(model, project):
+    default_target = (model.low + model.high) / 2
+    camera = ((project.manifest.get("navigation") or {}).get("camera") or {})
+    return {"target": default_target.tolist(), "az": radians(225), "el": .57,
+            "halfHeight": max(1.0, np.linalg.norm(model.high - model.low) * .56),
+            **camera}
+
+
+def cut_plane(settings):
+    planes = settings["planes"]
+    return next((p for p in planes if p["id"] == settings.get("selected")), planes[0] if planes else None)
+
+
+def camera_for(working):
+    settings = working["settings"]
+    view = settings.get("view", "axo")
+    base = working.get("base") or {}
+    if view == "nav" and base:
+        return base
+    if view == "aligned" and (plane := cut_plane(settings)):
+        flip = -1 if plane.get("flip") else 1
+        if plane["axis"] == "horizontal":
+            return {"az": -pi / 2, "el": flip * pi / 2}
+        return {"az": radians(plane["angle"]) + (pi if flip < 0 else 0), "el": 0}
+    heading = settings.get("viewHeadings", {}).get(view)
+    locked = base if settings.get("orbitLocked") else {}
+    if view == "plan":
+        az = locked.get("az", -pi / 2) if heading is None else radians(heading - 90)
+        return {"az": az, "el": pi / 2}
+    if view == "elevation":
+        az = locked.get("az", radians(90 + settings.get("elevation", 225)))
+        return {"az": az if heading is None else radians(90 + heading), "el": 0}
+    az = locked.get("az", radians(90 + settings.get("azimuth", 5) * 45))
+    return {"az": az if heading is None else radians(90 + heading), "el": .57}
+
+
+def plane_equation(plane, storey):
+    sign = -1 if plane.get("flip") else 1
+    offset = plane["offset"]
+    if plane["axis"] == "horizontal":
+        offset += (plane.get("floor") or 0) * storey
+        return [0, sign, 0, offset * sign]
+    angle = radians(plane["angle"])
+    return [cos(angle) * sign, 0, sin(angle) * sign, offset * sign]
+
+
+def paper_for(manifest, settings):
+    choice = settings.get("paper", "letter")
+    size = PAPER.get(choice)
+    if size is None:
+        preset = next((p for p in manifest["drawings"].get("papers", []) if p.get("id") == choice), None)
+        size = sorted((preset["width"] * 25.4, preset["height"] * 25.4)) if preset else PAPER["letter"]
+    return size if settings.get("orientation") == "portrait" else size[::-1]
+
+
+def object_color(obj, working):
+    return QColor(*obj.color) if obj.color else QColor(working.get("layerColours", {}).get(
+        obj.layer.key, QColor(*obj.layer.color).name()))
+
+
+def title_for(model, working, suffix=""):
+    settings = working["settings"]
+    titles = list(working.get("titles", [])) + [""] * 3
+    view = settings.get("view", "axo")
+    suggested = VIEWS.get(view, "Axonometric")
+    if view == "nav":
+        suggested = "Captured view"
+    if view == "aligned" and cut_plane(settings):
+        suggested = "Plan section" if cut_plane(settings)["axis"] == "horizontal" else "Section"
+    if view == "plan" and settings.get("planSheet") == "floors":
+        suggested = "Floor plans"
+    label = settings.get("viewTitle", "").strip()
+    parts = [titles[0].strip() or model.name, label or (suggested if not suffix else ""), suffix]
+    identification = " · ".join(part for part in [titles[1].strip(), f"REV {titles[2].strip()}" if titles[2].strip() else ""] if part)
+    return " · ".join(part for part in parts if part), identification, suggested
+
+
+def request(model, scene, manifest, working, *, floor_height=None, denominator=None):
+    settings = working["settings"]
+    camera = camera_for(working)
+    base = working.get("base") or {}
+    placement = settings.get("placement", {})
+    framed = settings.get("view") == "nav" and not placement.get("fit")
+    width, height = paper_for(manifest, settings)
+    storey = settings.get("storey", model.storey)
+    planes = [plane_equation(p, storey) for p in settings["planes"]]
+    if floor_height is not None:
+        planes = [p for p in planes if p[1] == 0] + [[0, 1, 0, floor_height]]
+        camera = {"az": camera["az"], "el": pi / 2}
+    hidden = set(working.get("hiddenLayers", ()))
+    styles = [0 if obj.layer.key in hidden else 2 if obj.glazing and settings.get("glazing") else 1
+              for obj in model.objects]
+    exact, edges, warnings = [], [], []
+    if planes:
+        for index, obj in enumerate(model.objects):
+            if not obj.cad or not styles[index] or not len(obj.triangles):
+                continue
+            low, high = obj.triangles.min(axis=(0, 1)), obj.triangles.max(axis=(0, 1))
+            for plane_index, plane in enumerate(planes):
+                normal = np.asarray(plane[:3])
+                if normal @ np.where(normal >= 0, low, high) > plane[3]:
+                    continue
+                if normal @ np.where(normal < 0, low, high) < plane[3]:
+                    continue
+                try:
+                    lines = obj.cad.cut(plane, model.units, model.datum)
+                except (ValueError, RuntimeError, ImportError):
+                    warnings.append(f"{obj.name} used its mesh for the section.")
+                    continue
+                exact.append((plane_index, index))
+                edges.extend((*segment.reshape(-1), plane_index, index) for segment in lines)
+    chosen = settings.get("scale", "auto")
+    scale = denominator if denominator is not None else float(chosen) if str(chosen).isdigit() else 0
+    pens = settings.get("pens", {})
+    result = scene.render(
+        camera["az"], camera["el"], width, height, scale, planes, styles,
+        base.get("target", [0, 0, 0]), base.get("halfHeight", 0) if framed else 0,
+        placement.get("x", 0), placement.get("y", 0), bool(placement.get("ground")),
+        bool(placement.get("center")), bool(pens.get("silhouette") or pens.get("componentOutlines")),
+        settings.get("mode") in ("flat", "color"), exact, edges
+    )
+    result.update({"paper": (width, height), "camera": camera, "cadSections": len(exact), "warnings": warnings})
+    return result
+
+
+def floor_requests(model, scene, manifest, working):
+    settings = working["settings"]
+    storey = settings.get("storey", model.storey)
+    heights = [model.low[1] + n * storey + min(1.2, storey * .5)
+               for n in range(min(60, max(1, ceil((model.high[1] - model.low[1]) / storey))))]
+    highest = request(model, scene, manifest, working, floor_height=heights[-1])
+    if len(heights) == 1:
+        return [highest]
+    with ThreadPoolExecutor(max_workers=min(4, len(heights) - 1)) as pool:
+        jobs = [pool.submit(request, model, scene, manifest, working, floor_height=height,
+                            denominator=highest["denominator"]) for height in heights[:-1]]
+        return [job.result() for job in jobs] + [highest]
+
+
+def stroke_path(rows):
+    path = QPainterPath()
+    for x1, y1, x2, y2 in rows:
+        path.moveTo(x1, y1)
+        path.lineTo(x2, y2)
+    return path
+
+
+def polygon_path(points):
+    path = QPainterPath(QPointF(*points[0]))
+    for point in points[1:]:
+        path.lineTo(*point)
+    path.closeSubpath()
+    return path
+
+
+def contours(cuts):
+    groups = defaultdict(list)
+    for x1, y1, x2, y2, plane, obj in cuts:
+        p, q = (round(x1, 5), round(y1, 5)), (round(x2, 5), round(y2, 5))
+        if p != q:
+            groups[int(plane), int(obj)].append((p, q))
+    for pairs in groups.values():
+        links = defaultdict(set)
+        for p, q in pairs:
+            links[p].add(q)
+            links[q].add(p)
+        loops = []
+        for start in tuple(links):
+            while links[start]:
+                loop = [start]
+                while links[loop[-1]]:
+                    p = loop[-1]
+                    q = links[p].pop()
+                    links[q].discard(p)
+                    if q == start:
+                        if len(loop) >= 3:
+                            loops.append(loop)
+                        break
+                    if q in loop:
+                        break
+                    loop.append(q)
+        if loops:
+            yield loops
+
+
+def hatch_path(loops, spacing, ascending):
+    slope = 1 if ascending else -1
+    sides = [(*a, *b) for loop in loops for a, b in zip(loop, loop[1:] + loop[:1])]
+    bounds = [y - slope * x for loop in loops for x, y in loop]
+    path = QPainterPath()
+    step = max(.5, spacing) * 2 ** .5
+    for i in range(ceil(min(bounds) / step), floor(max(bounds) / step) + 1):
+        level = i * step
+        crossings = []
+        for x, y, x2, y2 in sides:
+            start, end = y - slope * x, y2 - slope * x2
+            if min(start, end) <= level < max(start, end):
+                crossings.append(x + (x2 - x) * (level - start) / (end - start))
+        crossings.sort()
+        for left, right in zip(crossings[::2], crossings[1::2]):
+            path.moveTo(left, left * slope + level)
+            path.lineTo(right, right * slope + level)
+    return path
+
+
+def label_path(text, x, y, size=2.5, right=False):
+    # Generate outlines at 10x so small labels keep fractional millimetre dimensions.
+    font = QFont("Sans Serif")
+    font.setPixelSize(round(size * 10))
+    outline = QPainterPath()
+    outline.addText(0, 0, font, text)
+    from PySide6.QtGui import QTransform
+    width = outline.boundingRect().width() / 10
+    return QTransform().translate(x - width if right else x, y).scale(.1, .1).map(outline)
+
+
+@dataclass
+class Mark:
+    path: QPainterPath
+    color: QColor
+    width: float = 0
+
+
+@dataclass
+class Sheet:
+    width: float
+    height: float
+    paper: QColor
+    title: str
+    denominator: int
+    layers: dict = field(default_factory=dict)
+
+    def add(self, layer, path, color, width=0):
+        if not path.isEmpty():
+            self.layers.setdefault(layer, []).append(Mark(path, color, width))
+
+    def paint(self, painter, *, layers=None, paper=True, annotations=True):
+        if paper:
+            painter.fillRect(QRectF(0, 0, self.width, self.height), self.paper)
+        for name, marks in self.layers.items():
+            if (layers is not None and name not in layers) or (not annotations and name == "Title and scale"):
+                continue
+            painter.save()
+            if name != "Title and scale":
+                painter.setClipRect(QRectF(8, 8, self.width - 16, self.height - 24))
+            for mark in marks:
+                if mark.width:
+                    pen = QPen(mark.color, mark.width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap, Qt.PenJoinStyle.RoundJoin)
+                    painter.strokePath(mark.path, pen)
+                else:
+                    painter.fillPath(mark.path, mark.color)
+            painter.restore()
+
+
+def sheet_for(model, working, result, floor_label=""):
+    settings = working["settings"]
+    pens = settings.get("pens", {})
+    widths = pens.get("widths", DEFAULT_WIDTHS)
+    colors = pens.get("colors", ["#000000"] * len(widths))
+    width, height = result["paper"]
+    title, identification, _ = title_for(model, working, floor_label)
+    denominator = round(result["denominator"])
+    sheet = Sheet(width, height, QColor(pens.get("paper", "#ffffff")), title, denominator)
+    mode = pens.get("mode", "distance")
+    colored = result["fills"]
+    if len(colored):
+        last = None
+        path = QPainterPath()
+        for x1, y1, x2, y2, x3, y3, _, object in colored:
+            color = object_color(model.objects[int(object)], working)
+            if color != last or path.elementCount() >= 12000:
+                if last is not None:
+                    sheet.add("Colour fills", path, last)
+                last, path = color, QPainterPath()
+            path.addPath(polygon_path([(x1, y1), (x2, y2), (x3, y3)]))
+        sheet.add("Colour fills", path, last)
+
+    ink = result["ink"]
+    if len(ink):
+        if mode == "component":
+            assignments = np.asarray([pens.get("components", {}).get(obj.layer.key, len(widths) // 2)
+                                      for obj in model.objects], dtype=int)
+            bands = assignments[ink[:, 5].astype(int)].clip(0, len(widths) - 1)
+        elif mode == "rhino":
+            weights = np.asarray([obj.layer.weight for obj in model.objects])
+            plot_widths = weights[ink[:, 5].astype(int)]
+            valid = plot_widths > 0
+            for weight in np.unique(plot_widths[valid]):
+                sheet.add("Rhino print widths", stroke_path(ink[plot_widths == weight, :4]), QColor(colors[0]), weight)
+            ink = ink[~valid]
+            bands = np.zeros(len(ink), dtype=int)
+        elif mode == "profile":
+            bands = np.full(len(ink), (len(widths) - 1) // 2, dtype=int)
+        else:
+            boundaries = pens.get("depthBreaks", [100 * i / len(widths) for i in range(1, len(widths))])
+            distance = 100 * (result["near"] - ink[:, 4]) / max(1e-9, result["near"] - result["far"])
+            bands = np.searchsorted(boundaries, distance).clip(0, len(widths) - 1)
+        for index, line_width in enumerate(widths):
+            sheet.add(f"Pen {index + 1} · {line_width:g} mm", stroke_path(ink[bands == index, :4]),
+                      QColor(colors[index]), line_width)
+
+    treatment = settings.get("cutTreatment", "solid")
+    cut_color = QColor(settings.get("cutColor", "#000000"))
+    if treatment != "none":
+        for loops in contours(result["cuts"]):
+            if treatment == "solid":
+                path = QPainterPath()
+                path.setFillRule(Qt.FillRule.OddEvenFill)
+                for loop in loops:
+                    path.addPath(polygon_path(loop))
+                sheet.add("Section fill", path, cut_color)
+            else:
+                spacing = settings.get("hatchSpacing", 2)
+                sheet.add("Section hatch", hatch_path(loops, spacing, True), cut_color, min(widths))
+                if treatment == "crosshatch":
+                    sheet.add("Section hatch", hatch_path(loops, spacing, False), cut_color, min(widths))
+    sheet.add("Section edges", stroke_path(result["cuts"][:, :4]), cut_color, max(widths))
+    annotate(sheet, settings, title, identification, result["camera"])
+    return sheet
+
+
+def annotate(sheet, settings, title, identification, camera):
+    ink = QColor("#eeeeee") if sheet.paper.lightnessF() < .45 else QColor("#181719")
+    layer = "Title and scale"
+    x, y = sheet.width - 8, sheet.height - 8
+    sheet.add(layer, stroke_path([(8, y - 5, x, y - 5)]), ink, .12)
+    sheet.add(layer, label_path(title, 8, y), ink)
+    if identification:
+        sheet.add(layer, label_path(identification, 8, y + 3.5), ink)
+    sheet.add(layer, label_path(f"1:{sheet.denominator}", x, y, right=True), ink)
+    bar = settings.get("showScaleBar", True)
+    if bar:
+        capacity = sheet.denominator * .026
+        magnitude = 10 ** floor(log10(capacity))
+        metres = next(value * magnitude for value in (5, 2, 1) if value * magnitude <= capacity)
+        length = metres * 1000 / sheet.denominator
+        right = x - 18
+        left = right - length
+        sheet.add(layer, stroke_path([(left, y, right, y), (left, y - .7, left, y + .7),
+                                      (right, y - .7, right, y + .7)]), ink, .15)
+        sheet.add(layer, label_path("0", left, y - 1, 1.8), ink)
+        sheet.add(layer, label_path(f"{metres:g} m", right, y - 1, 1.8, True), ink)
+    if settings.get("showNorthArrow", True) and abs(camera["el"]) > .01:
+        angle = camera["az"]
+        center = x - (51 if bar else 26)
+        dx, dy = -2.8 * cos(angle), 2.8 * sin(camera["el"]) * sin(angle)
+        sheet.add(layer, stroke_path([(center - dx, y - dy, center + dx, y + dy)]), ink, .18)
+        sheet.add(layer, label_path("N", center + dx, y + dy - 1, 1.8), ink)

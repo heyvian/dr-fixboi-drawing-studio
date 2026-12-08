@@ -1,0 +1,414 @@
+// Native projection, sectioning and depth testing. All coordinates stay in model units
+// until projection to the page; exported strokes are never rasterized.
+#include <pybind11/numpy.h>
+#include <pybind11/pybind11.h>
+#include <pybind11/stl.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#include <stdexcept>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace py = pybind11;
+
+namespace {
+constexpr double epsilon = 1e-7;
+constexpr double pi = 3.141592653589793;
+
+struct Point {
+    double x, y, z;
+    Point operator+(Point b) const { return {x + b.x, y + b.y, z + b.z}; }
+    Point operator-(Point b) const { return {x - b.x, y - b.y, z - b.z}; }
+    Point operator*(double s) const { return {x * s, y * s, z * s}; }
+    double dot(Point b) const { return x * b.x + y * b.y + z * b.z; }
+    Point cross(Point b) const { return {y * b.z - z * b.y, z * b.x - x * b.z, x * b.y - y * b.x}; }
+    Point unit() const {
+        const auto length = std::sqrt(dot(*this));
+        return length > epsilon ? *this * (1 / length) : Point{};
+    }
+};
+
+struct Camera {
+    Point right, up, back;
+    Camera(double azimuth, double elevation) {
+        back = {std::cos(elevation) * std::cos(azimuth), std::sin(elevation),
+                std::cos(elevation) * std::sin(azimuth)};
+        right = {std::sin(azimuth), 0, -std::cos(azimuth)};
+        up = back.cross(right);
+    }
+    Point project(Point point) const { return {point.dot(right), -point.dot(up), point.dot(back)}; }
+};
+
+struct Plane {
+    Point normal;
+    double level;
+    double distance(Point point) const { return normal.dot(point) - level; }
+};
+
+struct Face {
+    std::array<uint32_t, 3> points;
+    Point normal;
+    int object;
+};
+
+struct Edge {
+    uint32_t a, b;
+    int first, second;
+};
+
+struct Segment {
+    Point a, b;
+    int object;
+};
+
+struct PointKey {
+    int64_t x, y, z;
+    explicit PointKey(Point point)
+        : x(std::llround(point.x * 100000)), y(std::llround(point.y * 100000)), z(std::llround(point.z * 100000)) {}
+    bool operator==(const PointKey& b) const { return x == b.x && y == b.y && z == b.z; }
+};
+
+struct PointHash {
+    size_t operator()(const PointKey& point) const {
+        return uint64_t(point.x) * 0x517cc1b727220a95ULL
+             ^ uint64_t(point.y) * 0x783139a0651a8393ULL
+             ^ uint64_t(point.z) * 0x4f74430c22a54005ULL;
+    }
+};
+
+Point crossing(Point a, Point b, double da, double db) {
+    return a + (b - a) * (da / (da - db));
+}
+
+bool trim_line(Point& a, Point& b, const Plane& plane) {
+    const double da = plane.distance(a), db = plane.distance(b);
+    if (da > epsilon && db > epsilon) return false;
+    if (da > epsilon) a = crossing(a, b, da, db);
+    else if (db > epsilon) b = crossing(a, b, da, db);
+    return true;
+}
+
+using Polygon = std::vector<Point>;
+using Line = std::array<double, 6>;
+
+void trim_polygon(Polygon& points, Polygon& next, const Plane& plane) {
+    next.clear();
+    for (size_t i = 0; i < points.size(); ++i) {
+        const auto a = points[i], b = points[(i + 1) % points.size()];
+        const auto da = plane.distance(a), db = plane.distance(b);
+        if (da <= epsilon) next.push_back(a);
+        if ((da < -epsilon && db > epsilon) || (da > epsilon && db < -epsilon))
+            next.push_back(crossing(a, b, da, db));
+    }
+    points.swap(next);
+}
+
+struct Page {
+    double width, height, scale, origin_x, origin_y;
+    Point map(Point view) const { return {origin_x + view.x * scale, origin_y + view.y * scale, view.z}; }
+};
+
+class Depth {
+    int width, height;
+    double pixels;
+    std::vector<float> values;
+
+public:
+    Depth(double width_mm, double height_mm)
+        : width(static_cast<int>(std::ceil(width_mm * std::min(5.0, 2300 / std::max(width_mm, height_mm))))),
+          height(static_cast<int>(std::ceil(height_mm * std::min(5.0, 2300 / std::max(width_mm, height_mm))))),
+          pixels(std::min(5.0, 2300 / std::max(width_mm, height_mm))),
+          values(size_t(width) * height, -std::numeric_limits<float>::infinity()) {}
+
+    void triangle(Point a, Point b, Point c) {
+        const double det = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        if (std::abs(det) < epsilon) return;
+        const auto lowest_x = std::max(0.0, std::floor(std::min({a.x, b.x, c.x}) * pixels));
+        const auto lowest_y = std::max(0.0, std::floor(std::min({a.y, b.y, c.y}) * pixels));
+        const auto highest_x = std::min(double(width - 1), std::ceil(std::max({a.x, b.x, c.x}) * pixels));
+        const auto highest_y = std::min(double(height - 1), std::ceil(std::max({a.y, b.y, c.y}) * pixels));
+        if (lowest_x > highest_x || lowest_y > highest_y) return;
+        const int x0 = int(lowest_x), x1 = int(highest_x), y0 = int(lowest_y), y1 = int(highest_y);
+        const double step_s = (c.y - a.y) / (det * pixels);
+        const double step_t = (a.y - b.y) / (det * pixels);
+        const double bx = b.x - a.x, cx = c.x - a.x, bz = b.z - a.z, cz = c.z - a.z;
+        const double offset_x = x0 + .5 - a.x * pixels;
+        for (int y = y0; y <= y1; ++y) {
+            const double offset_y = ((y + .5) / pixels - a.y) / det;
+            double s = offset_x * step_s - offset_y * cx;
+            double t = offset_x * step_t + offset_y * bx;
+            float* row = values.data() + size_t(y) * width;
+            for (int x = x0; x <= x1; ++x) {
+                if (s >= -epsilon && t >= -epsilon && s + t <= 1 + epsilon)
+                    row[x] = std::max(row[x], static_cast<float>(a.z + s * bz + t * cz));
+                s += step_s;
+                t += step_t;
+            }
+        }
+    }
+
+    void mark_visible(Point a, Point b, int object, double tolerance, std::vector<Line>& lines) const {
+        const auto span = b - a;
+        const auto length = std::hypot(span.x, span.y);
+        if (length < 0.01) return;
+        const int steps = std::max(1, int(std::ceil(length * pixels)));
+        const auto depth_tolerance = tolerance + std::abs(span.z) / steps;
+        int start = -1;
+        auto flush = [&](int end) {
+            if (start < 0 || (end - start < 2 && end - start < steps)) return;
+            const auto from = a + span * (double(start) / steps);
+            const auto to = a + span * (double(end) / steps);
+            lines.push_back({from.x, from.y, to.x, to.y, (from.z + to.z) / 2, double(object)});
+        };
+        for (int i = 0; i <= steps; ++i) {
+            const auto p = a + span * (double(i) / steps);
+            const int x = std::clamp(int(p.x * pixels), 0, width - 1);
+            const int y = std::clamp(int(p.y * pixels), 0, height - 1);
+            if (values[size_t(y) * width + x] <= p.z + depth_tolerance) {
+                if (start < 0) start = i;
+            } else if (start >= 0) {
+                flush(i);
+                start = -1;
+            }
+        }
+        flush(steps);
+    }
+};
+
+using CoordinateArray = py::array_t<double, py::array::c_style | py::array::forcecast>;
+using IndexArray = py::array_t<int, py::array::c_style | py::array::forcecast>;
+
+template<size_t N>
+py::array_t<double> rows(const std::vector<std::array<double, N>>& values) {
+    py::array_t<double> result({static_cast<py::ssize_t>(values.size()), static_cast<py::ssize_t>(N)});
+    if (!values.empty()) std::memcpy(result.mutable_data(), values.data(), values.size() * sizeof(values.front()));
+    return result;
+}
+
+class Scene {
+    std::vector<Point> points;
+    std::vector<Face> faces;
+    std::vector<Edge> edges;
+    std::vector<Segment> curves;
+    size_t object_count;
+
+public:
+    Scene(const CoordinateArray& triangles, const IndexArray& triangle_objects,
+          const CoordinateArray& lines, const IndexArray& line_objects, size_t objects)
+        : object_count(objects) {
+        if (triangles.ndim() != 3 || triangles.shape(1) != 3 || triangles.shape(2) != 3 ||
+            lines.ndim() != 3 || lines.shape(1) != 2 || lines.shape(2) != 3 ||
+            triangle_objects.ndim() != 1 || line_objects.ndim() != 1 ||
+            triangles.shape(0) != triangle_objects.size() || lines.shape(0) != line_objects.size())
+            throw std::invalid_argument("Unexpected shape for model geometry.");
+        auto mesh = triangles.unchecked<3>();
+        auto mesh_ids = triangle_objects.unchecked<1>();
+        auto wire = lines.unchecked<3>();
+        auto wire_ids = line_objects.unchecked<1>();
+        py::gil_scoped_release release;
+        points.reserve(triangles.shape(0));
+        faces.reserve(triangles.shape(0));
+        edges.reserve(triangles.shape(0) * 3 / 2);
+        curves.reserve(lines.shape(0));
+        std::unordered_map<PointKey, uint32_t, PointHash> vertices;
+        vertices.reserve(triangles.shape(0));
+        std::unordered_map<uint64_t, size_t> adjacency;
+        adjacency.reserve(triangles.shape(0) * 3 / 2);
+        auto check_object = [&](int object) {
+            if (object < 0 || size_t(object) >= object_count)
+                throw std::invalid_argument("Unexpected object number in model geometry.");
+        };
+        for (py::ssize_t i = 0; i < triangles.shape(0); ++i) {
+            const int object = mesh_ids(i);
+            check_object(object);
+            std::array<uint32_t, 3> corners{};
+            for (unsigned j = 0; j < corners.size(); ++j) {
+                const Point point{mesh(i, j, 0), mesh(i, j, 1), mesh(i, j, 2)};
+                const auto [at, inserted] = vertices.try_emplace(PointKey(point), uint32_t(points.size()));
+                if (inserted) points.push_back(point);
+                corners[j] = at->second;
+            }
+            const auto a = points[corners[0]], b = points[corners[1]], c = points[corners[2]];
+            const auto normal = (b - a).cross(c - a).unit();
+            if (normal.dot(normal) < epsilon) continue;
+            const int face = int(faces.size());
+            faces.push_back({corners, normal, object});
+            for (unsigned j = 0; j < corners.size(); ++j) {
+                const auto [low, high] = std::minmax(corners[j], corners[(j + 1) % corners.size()]);
+                const auto key = uint64_t(low) << 32 | high;
+                const auto [at, inserted] = adjacency.try_emplace(key, edges.size());
+                if (inserted) edges.push_back({low, high, face, -1});
+                else if (edges[at->second].second < 0) edges[at->second].second = face;
+            }
+        }
+        for (py::ssize_t i = 0; i < lines.shape(0); ++i) {
+            const int object = wire_ids(i);
+            check_object(object);
+            curves.push_back({{wire(i, 0, 0), wire(i, 0, 1), wire(i, 0, 2)},
+                              {wire(i, 1, 0), wire(i, 1, 1), wire(i, 1, 2)}, object});
+        }
+    }
+
+    py::dict render(double azimuth, double elevation, double width, double height, double requested_scale,
+                    const std::vector<std::array<double, 4>>& planes, const std::vector<int>& styles,
+                    std::array<double, 3> target, double captured_height, double shift_x, double shift_y,
+                    bool ground, bool centered, bool outlines, bool fills,
+                    const std::vector<std::array<int, 2>>& cad_complete,
+                    const std::vector<std::array<double, 8>>& cad_edges) const {
+        if (styles.size() != object_count || !std::isfinite(azimuth) || !std::isfinite(elevation) ||
+            !std::isfinite(width) || !std::isfinite(height) || width < 25 || height < 25 ||
+            width > 1220 || height > 1220 || planes.size() > 80)
+            throw std::invalid_argument("Unsupported drawing size or settings.");
+        const Camera camera(azimuth, elevation);
+        std::vector<Plane> clips;
+        for (const auto& p : planes) clips.push_back({{p[0], p[1], p[2]}, p[3]});
+        std::vector<uint8_t> exact(object_count * planes.size());
+        for (const auto& cut : cad_complete)
+            if (cut[0] >= 0 && size_t(cut[0]) < planes.size() && cut[1] >= 0 && size_t(cut[1]) < object_count)
+                exact[cut[0] * object_count + cut[1]] = 1;
+        std::vector<Line> ink;
+        std::vector<std::array<double, 6>> cuts;
+        std::vector<std::array<double, 8>> fill;
+        double denominator = requested_scale, near = -std::numeric_limits<double>::infinity();
+        double far = -near;
+        {
+            py::gil_scoped_release release;
+            std::vector<Point> projected;
+            projected.reserve(points.size());
+            for (Point point : points) projected.push_back(camera.project(point));
+            double xmin = far, ymin = far, xmax = near, ymax = near;
+            auto bound = [&](Point p) {
+                xmin = std::min(xmin, p.x); xmax = std::max(xmax, p.x);
+                ymin = std::min(ymin, p.y); ymax = std::max(ymax, p.y);
+                near = std::max(near, p.z); far = std::min(far, p.z);
+            };
+            std::vector<Plane> projected_clips;
+            for (const auto& p : clips) projected_clips.push_back({camera.project(p.normal), p.level});
+            Polygon polygon, spare;
+            polygon.reserve(3 + clips.size());
+            spare.reserve(3 + clips.size());
+            auto cropped = [&](const Face& face) -> const Polygon& {
+                polygon.assign({projected[face.points[0]], projected[face.points[1]], projected[face.points[2]]});
+                for (const auto& clip : projected_clips) {
+                    if (polygon.empty()) break;
+                    if (std::any_of(polygon.begin(), polygon.end(), [&](Point p) { return clip.distance(p) > epsilon; }))
+                        trim_polygon(polygon, spare, clip);
+                }
+                return polygon;
+            };
+            auto clip_line = [&](Point& a, Point& b) {
+                for (const auto& clip : projected_clips) if (!trim_line(a, b, clip)) return false;
+                return true;
+            };
+            for (const auto& face : faces)
+                if (styles[face.object]) for (Point point : cropped(face)) bound(point);
+            for (const auto& curve : curves) if (styles[curve.object]) {
+                auto a = camera.project(curve.a), b = camera.project(curve.b);
+                if (clip_line(a, b)) { bound(a); bound(b); }
+            }
+            const double margin = 8;
+            if (xmin <= xmax && ymin <= ymax) {
+                auto aim = camera.project({target[0], target[1], target[2]});
+                const double content_height = height - 3 * margin;
+                if (!(denominator > 0)) {
+                    const double fit = captured_height > epsilon
+                        ? 2 * captured_height / content_height
+                        : std::max((xmax - xmin) / (width - 2 * margin), (ymax - ymin) / content_height);
+                    denominator = std::max(1.0, std::ceil(1000 * fit));
+                }
+                const double scale = 1000 / denominator;
+                if (centered || captured_height <= epsilon) aim = {(xmin + xmax) / 2, (ymin + ymax) / 2, 0};
+                const Page page{width, height, scale,
+                                width / 2 - aim.x * scale + shift_x,
+                                ground ? height - 3 * margin - ymax * scale : (height - margin) / 2 - aim.y * scale + shift_y};
+                Depth depth(width, height);
+                for (const auto& face : faces) {
+                    if (!styles[face.object]) continue;
+                    const auto& p = cropped(face);
+                    if (p.size() >= 3) {
+                        const auto a = page.map(p[0]);
+                        for (size_t j = 2; j < p.size(); ++j) {
+                            const auto b = page.map(p[j - 1]), c = page.map(p[j]);
+                            if (styles[face.object] == 1) depth.triangle(a, b, c);
+                            if (fills) fill.push_back({a.x, a.y, b.x, b.y, c.x, c.y, (a.z + b.z + c.z) / 3,
+                                                      double(face.object)});
+                        }
+                    }
+                    for (size_t index = 0; index < projected_clips.size(); ++index) {
+                        if (exact[index * object_count + face.object]) continue;
+                        const auto& cut = projected_clips[index];
+                        const Point corner[] = {projected[face.points[0]], projected[face.points[1]], projected[face.points[2]]};
+                        const double d[] = {cut.distance(corner[0]), cut.distance(corner[1]), cut.distance(corner[2])};
+                        if (*std::min_element(d, d + 3) >= -epsilon || *std::max_element(d, d + 3) <= epsilon) continue;
+                        std::array<Point, 3> section{};
+                        int count = 0;
+                        for (int i = 0; i < 3; ++i) {
+                            const int j = (i + 1) % 3;
+                            if (std::abs(d[i]) <= epsilon) section[count++] = corner[i];
+                            else if ((d[i] < -epsilon && d[j] > epsilon) || (d[j] < -epsilon && d[i] > epsilon))
+                                section[count++] = crossing(corner[i], corner[j], d[i], d[j]);
+                        }
+                        if (count == 2 && clip_line(section[0], section[1])) {
+                            const auto a = page.map(section[0]), b = page.map(section[1]);
+                            cuts.push_back({a.x, a.y, b.x, b.y, double(index), double(face.object)});
+                        }
+                    }
+                }
+                for (const auto& line : cad_edges) {
+                    auto a = camera.project({line[0], line[1], line[2]});
+                    auto b = camera.project({line[3], line[4], line[5]});
+                    if (clip_line(a, b)) {
+                        a = page.map(a);
+                        b = page.map(b);
+                        cuts.push_back({a.x, a.y, b.x, b.y, line[6], line[7]});
+                    }
+                }
+                auto emit = [&](Point a, Point b, int object) {
+                    if (!clip_line(a, b)) return;
+                    a = page.map(a); b = page.map(b);
+                    const std::array<Plane, 4> crop{{{{-1, 0, 0}, -margin}, {{1, 0, 0}, width - margin},
+                                                    {{0, -1, 0}, -margin}, {{0, 1, 0}, height - 2 * margin}}};
+                    for (const auto& side : crop) if (!trim_line(a, b, side)) return;
+                    depth.mark_visible(a, b, object, 0.8 / scale, ink);
+                };
+                for (const auto& edge : edges) {
+                    const auto& first = faces[edge.first];
+                    const Face* a = styles[first.object] ? &first : nullptr;
+                    const Face* b = edge.second >= 0 && styles[faces[edge.second].object] ? &faces[edge.second] : nullptr;
+                    if (!a && !b) continue;
+                    if (a && b && a->object == b->object && std::abs(a->normal.dot(b->normal)) > 0.9986 &&
+                        !(outlines && a->normal.dot(camera.back) * b->normal.dot(camera.back) < 0)) continue;
+                    emit(projected[edge.a], projected[edge.b], a ? a->object : b->object);
+                }
+                for (const auto& curve : curves) if (styles[curve.object])
+                    emit(camera.project(curve.a), camera.project(curve.b), curve.object);
+                if (fills) std::stable_sort(fill.begin(), fill.end(), [](const auto& a, const auto& b) { return a[6] < b[6]; });
+            } else {
+                near = far = 0;
+                denominator = std::max(1.0, denominator);
+            }
+        }
+        py::dict result;
+        result["ink"] = rows(ink);
+        result["cuts"] = rows(cuts);
+        result["fills"] = rows(fill);
+        result["denominator"] = denominator;
+        result["near"] = near;
+        result["far"] = far;
+        return result;
+    }
+};
+} // namespace
+
+PYBIND11_MODULE(_drawing_engine, module) {
+    module.doc() = "Compiled Drawing Studio desktop geometry engine";
+    py::class_<Scene>(module, "Scene")
+        .def(py::init<const CoordinateArray&, const IndexArray&, const CoordinateArray&, const IndexArray&, size_t>())
+        .def("render", &Scene::render);
+}

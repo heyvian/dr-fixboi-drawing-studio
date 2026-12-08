@@ -24,9 +24,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--skip-rhino-link", action="store_true")
+    parser.add_argument("--native-report", type=Path)
     parser.add_argument("tester_args", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     distribution = Path(__file__).resolve().parent / "dist"
+    if args.native_report:
+        distribution = distribution / "native"
     matches = list(distribution.glob("DrawingStudio-*-Installer" + (".app" if sys.platform == "darwin" else ".exe")))
     if len(matches) != 1:
         parser.error("Build one installer with desktop/build.py before testing installation.")
@@ -38,6 +41,11 @@ if __name__ == "__main__":
     app = installed_app(destination)
     if not app.is_file():
         raise RuntimeError("The installer completed without installing the expected application.")
+    if args.native_report:
+        subprocess.run([str(app), "--self-test", str(args.native_report.resolve())], check=True, timeout=240)
+        if not args.native_report.is_file():
+            raise RuntimeError("The installed native application did not write its test report.")
+        sys.exit(0)
     tester = Path(__file__).with_name("test_run.py")
     test_args = args.tester_args[1:] if args.tester_args[:1] == ["--"] else args.tester_args
     subprocess.run([sys.executable, str(tester), "--app", str(app), *test_args], check=True)

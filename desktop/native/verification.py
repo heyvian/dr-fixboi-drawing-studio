@@ -1,0 +1,146 @@
+"""Exercise the installed application through its native widgets, model readers and exporters."""
+import json
+import os
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+from time import monotonic, perf_counter
+
+import numpy as np
+import rhino3dm as rhino
+from PySide6.QtCore import QCoreApplication
+from PySide6.QtTest import QTest
+
+import exports
+from drawing import floor_requests, make_scene, request, sheet_for
+from model import open_model
+from project import Project
+
+
+def wait_for(predicate, timeout=45):
+    end = monotonic() + timeout
+    while monotonic() < end:
+        QCoreApplication.processEvents()
+        if predicate():
+            return
+        QTest.qWait(20)
+    raise AssertionError("The native window did not complete its task.")
+
+
+def rhino_fixture(path):
+    file = rhino.File3dm()
+    file.Settings.ModelUnitSystem = rhino.UnitSystem.Meters
+    sphere = rhino.Sphere(rhino.Point3d(0, 0, 2), 2)
+    box = rhino.BoundingBox(rhino.Point3d(3, 0, 0), rhino.Point3d(5, 2, 3))
+    for brep in (rhino.Brep.CreateFromSphere(sphere), rhino.Brep.CreateFromBoundingBox(box)):
+        assert all(face.GetMesh(rhino.MeshType.Render) is None for face in brep.Faces)
+        file.Objects.AddBrep(brep)
+    assert file.Write(str(path), 8)
+
+
+def self_test(report, Window, application):
+    # The test drives the actual widgets and drawing pipeline. It can run without a windowing
+    # session on hosted build workers, where hardware OpenGL may be unavailable.
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    app = application()
+    window = app.window = Window()
+    window.show()
+    outcomes = {}
+    with TemporaryDirectory(prefix="native-drawing-studio-") as temp:
+        temp = Path(temp)
+        source = temp / "original-breps.3dm"
+        rhino_fixture(source)
+        window.open_path(source)
+        wait_for(lambda: not window.importing)
+        assert window.model is not None, window.statusBar().currentMessage()
+        assert len(window.model.objects) == 2 and not window.model.warnings, window.model.warnings
+        assert window.model.triangle_count > 500
+        assert all(obj.cad is not None for obj in window.model.objects)
+        outcomes["native_brep_triangles"] = window.model.triangle_count
+
+        work, project = window.project.working, window.project
+        project.settings.update(view="aligned", paper="a3", viewTitle="Native B-rep test",
+                                planes=[dict(id=1, axis="horizontal", angle=0, offset=1, flip=False, floor=None)],
+                                selected=1, cutTreatment="crosshatch", showNorthArrow=False, showScaleBar=False)
+        start = perf_counter()
+        frame = request(window.model, window.scene, project.manifest, work)
+        outcomes["section_seconds"] = perf_counter() - start
+        outcomes["original_surface_sections"] = frame["cadSections"]
+        assert frame["cadSections"] == 2 and not frame["warnings"] and len(frame["cuts"]) > 10
+        # Compute the physical radius of the sphere's y=1 section after projection.
+        sphere_edges = frame["cuts"][frame["cuts"][:, 5] == 0, :4].reshape(-1, 2)
+        centre = (sphere_edges.min(axis=0) + sphere_edges.max(axis=0)) / 2
+        radius = np.linalg.norm(sphere_edges - centre, axis=1) * frame["denominator"] / 1000
+        assert np.allclose(radius, np.sqrt(3), atol=.0015), radius
+
+        window.show_mode("draw")
+        wait_for(lambda: window.current_sheet is not None)
+        assert window.current_sheet.title.endswith("Native B-rep test")
+        window.tabs.setCurrentIndex(1)
+        window.titles[3].setFocus()
+        QTest.keyClicks(window.titles[3], " edited")
+        assert window.current_sheet.title.endswith("Native B-rep test edited")
+        svg_file, pdf_file, psd_file = (temp / ("test." + extension) for extension in ("svg", "pdf", "psd"))
+        sheet = window.current_sheet
+        exports.svg(svg_file, sheet)
+        exports.pdf(pdf_file, [sheet])
+        exports.psd(psd_file, sheet, 72)
+        assert "Section hatch" in svg_file.read_text(encoding="utf-8")
+        assert b"/Subtype /Image" not in pdf_file.read_bytes() and pdf_file.read_bytes().startswith(b"%PDF-")
+        from psd_tools import PSDImage
+        assert "Section hatch" in [layer.name for layer in PSDImage.open(psd_file)]
+
+        saved = temp / "round-trip.fixboi"
+        project.save(saved)
+        assert Project.read(saved).manifest == project.manifest
+        assert Project.read(saved).model_bytes == source.read_bytes()
+        assert not any("WebEngine" in name or "WebChannel" in name for name in sys.modules)
+
+        # A plugin snapshot is replaced atomically. Detect the replacement and apply it through
+        # the same file-watch controls used for a Rhino save.
+        window.source_path = source
+        window.watch_file(source)
+        replacement = temp / "snapshot.3dm"
+        rhino_fixture(replacement)
+        replacement.replace(source)
+        window.inspect_link()
+        window.inspect_link()
+        assert window.apply_link.isVisible()
+        window.update_linked()
+        wait_for(lambda: not window.importing)
+        assert not window.banner.isVisible()
+        assert window.project.settings["viewTitle"].endswith(" edited")
+        outcomes["rhino_snapshot_replacement"] = True
+        outcomes["exports"] = ["editable SVG", "vector PDF", "layered PSD"]
+        outcomes["project_round_trip"] = True
+        window.close()
+        app.processEvents()
+    Path(report).write_text(json.dumps(outcomes, indent=2) + "\n", encoding="utf-8")
+
+
+def benchmark(path, repetitions=5):
+    project, model = open_model(path, None)
+    scene = make_scene(model)
+    results = {}
+    for label, view, planes in (
+        ("Hidden-line removal", "axo", []),
+        ("Section cut", "aligned", [dict(id=1, axis="vertical", angle=90, offset=0, flip=False, floor=None)]),
+        ("Four floor drawings", "plan", []),
+    ):
+        project.settings.update(view=view, planes=planes, paper="tabloid", selected=1)
+        times = []
+        for trial in range(repetitions + 1):
+            start = perf_counter()
+            if view == "plan":
+                height = model.high[1] - model.low[1]
+                project.settings["storey"] = height / 4
+                frames = floor_requests(model, scene, project.manifest, project.working)
+            else:
+                frames = [request(model, scene, project.manifest, project.working)]
+            elapsed = perf_counter() - start
+            assert all(len(frame["ink"]) or len(frame["cuts"]) for frame in frames)
+            if trial:
+                times.append(elapsed)
+        results[label] = {"seconds": float(np.median(times)), "pages": len(frames),
+                          "visible_strokes": sum(len(frame["ink"]) for frame in frames)}
+    return {"triangles": model.triangle_count, "workspace": "Native C++", "results": results}

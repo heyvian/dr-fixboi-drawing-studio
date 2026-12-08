@@ -1,0 +1,284 @@
+"""Native GPU viewport with persistent position, normal and colour buffers."""
+from math import cos, pi, sin
+
+import numpy as np
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtOpenGLWidgets import QOpenGLWidget
+from PySide6.QtWidgets import QWidget
+
+from drawing import object_color
+
+VERTEX = """
+#version 330 core
+layout(location=0) in vec3 position;
+layout(location=1) in vec3 normal;
+layout(location=2) in vec3 colour;
+uniform vec3 rightAxis, upAxis, backAxis, target;
+uniform vec3 extent;
+out vec3 paint;
+void main() {
+    vec3 point = position - target;
+    gl_Position = vec4(dot(point, rightAxis) / extent.x,
+                       dot(point, upAxis) / extent.y,
+                      -dot(point, backAxis) / extent.z, 1.0);
+    float light = length(normal) > 0.1
+       ? 0.72 + 0.28 * abs(dot(normal, normalize(vec3(-0.4, 1.0, 0.62))))
+       : 1.0;
+    paint = light * colour;
+}
+"""
+
+FRAGMENT = """
+#version 330 core
+in vec3 paint;
+out vec4 outputColour;
+void main() {
+    outputColour = vec4(paint, 1.0);
+}
+"""
+
+
+def basis(camera):
+    az, el = camera["az"], camera["el"]
+    right = np.array([sin(az), 0, -cos(az)])
+    back = np.array([cos(el) * cos(az), sin(el), cos(el) * sin(az)])
+    return right, np.cross(back, right), back
+
+
+class Viewport(QOpenGLWidget):
+    camera_changed = Signal()
+    failed = Signal(str)
+
+    def __init__(self):
+        super().__init__()
+        self.setAccessibleName("3D model viewport")
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setMinimumSize(280, 190)
+        self.model = None
+        self.camera = {"az": 0.0, "el": .57, "target": [0, 0, 0], "halfHeight": 1.0}
+        self.working = {}
+        self.dirty = True
+        self.program = 0
+        self.draw_lengths = (0, 0)
+        self.mouse = None
+        self.press = None
+        self.focus = None
+
+    def change_model(self, model, working):
+        self.model = model
+        self.working = working
+        self.dirty = True
+        self.update()
+
+    def camera_state(self):
+        return {**self.camera, "target": list(self.camera["target"]),
+                "halfWidth": self.camera["halfHeight"] * self.width() / max(1, self.height())}
+
+    def fit(self):
+        if self.model:
+            self.camera["target"] = ((self.model.low + self.model.high) * .5).tolist()
+            extent = np.linalg.norm(self.model.high - self.model.low) * .58
+            self.camera["halfHeight"] = max(.0001, extent * max(1, self.height() / max(1, self.width())))
+            self.focus = None
+            self.camera_changed.emit()
+            self.update()
+
+    def initializeGL(self):
+        from OpenGL import GL
+        from OpenGL.GL.shaders import compileProgram, compileShader
+        try:
+            self.program = compileProgram(compileShader(VERTEX, GL.GL_VERTEX_SHADER),
+                                          compileShader(FRAGMENT, GL.GL_FRAGMENT_SHADER))
+            self.vao = GL.glGenVertexArrays(1)
+            self.vbo = GL.glGenBuffers(1)
+            self.uniforms = {name: GL.glGetUniformLocation(self.program, name)
+                             for name in ("rightAxis", "upAxis", "backAxis", "target", "extent")}
+            GL.glEnable(GL.GL_DEPTH_TEST)
+            self.context().aboutToBeDestroyed.connect(self.cleanup)
+        except Exception as error:
+            self.failed.emit(f"Could not start the GPU viewport. {error}")
+
+    def cleanup(self):
+        if self.program:
+            from OpenGL import GL
+            self.makeCurrent()
+            GL.glDeleteBuffers(1, [self.vbo])
+            GL.glDeleteVertexArrays(1, [self.vao])
+            GL.glDeleteProgram(self.program)
+            self.program = 0
+            self.dirty = True
+            self.doneCurrent()
+
+    def upload(self):
+        from ctypes import c_void_p
+        from OpenGL import GL
+        buffers = []
+        triangles, lines = 0, 0
+        if self.model:
+            hidden = set(self.working.get("hiddenLayers", ()))
+            objects = [obj for obj in self.model.objects if obj.layer.key not in hidden]
+            for attr, points_per_face in (("triangles", 3), ("lines", 2)):
+                points = sum(len(getattr(obj, attr)) for obj in objects) * points_per_face
+                data = np.empty((points, 9), dtype=np.float32)
+                offset = 0
+                for obj in objects:
+                    geometry = getattr(obj, attr)
+                    if not len(geometry):
+                        continue
+                    count = len(geometry) * points_per_face
+                    target = data[offset:offset + count]
+                    target[:, :3] = geometry.reshape(-1, 3)
+                    target[:, 6:] = object_color(obj, self.working).getRgbF()[:3]
+                    if points_per_face == 3:
+                        normals = np.cross(geometry[:, 1] - geometry[:, 0], geometry[:, 2] - geometry[:, 0])
+                        normals /= np.maximum(np.linalg.norm(normals, axis=1)[:, None], 1e-15)
+                        target[:, 3:6] = np.repeat(normals, 3, axis=0)
+                    else:
+                        target[:, 3:6] = 0
+                    offset += count
+                buffers.append(data)
+            triangles, lines = (len(chunk) for chunk in buffers)
+        data = np.concatenate(buffers) if buffers else np.empty((0, 9), dtype=np.float32)
+        GL.glBindVertexArray(self.vao)
+        GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self.vbo)
+        GL.glBufferData(GL.GL_ARRAY_BUFFER, data.nbytes, data if data.size else None, GL.GL_STATIC_DRAW)
+        for i in range(3):
+            GL.glEnableVertexAttribArray(i)
+            GL.glVertexAttribPointer(i, 3, GL.GL_FLOAT, GL.GL_FALSE, 36, c_void_p(12 * i))
+        self.draw_lengths = triangles, lines
+        self.dirty = False
+
+    def paintGL(self):
+        from OpenGL import GL
+        GL.glClearColor(.95, .96, .93, 1)
+        GL.glClear(GL.GL_COLOR_BUFFER_BIT | GL.GL_DEPTH_BUFFER_BIT)
+        if not self.model or not self.program:
+            return
+        if self.dirty:
+            self.upload()
+        camera = self.camera_state()
+        basis_vectors = basis(camera)
+        depth = max(np.linalg.norm(self.model.high - self.model.low), 1)
+        depth += np.linalg.norm(np.asarray(camera["target"]) - (self.model.low + self.model.high) / 2)
+        GL.glUseProgram(self.program)
+        for name, value in zip(("rightAxis", "upAxis", "backAxis", "target", "extent"),
+                               (*basis_vectors, camera["target"], (camera["halfWidth"], camera["halfHeight"], depth))):
+            GL.glUniform3f(self.uniforms[name], *value)
+        GL.glBindVertexArray(self.vao)
+        triangles, lines = self.draw_lengths
+        GL.glDrawArrays(GL.GL_TRIANGLES, 0, triangles)
+        GL.glDepthFunc(GL.GL_LEQUAL)
+        GL.glDrawArrays(GL.GL_LINES, triangles, lines)
+        GL.glDepthFunc(GL.GL_LESS)
+
+    def mousePressEvent(self, event):
+        self.mouse = event.position()
+        self.press = event.button()
+        event.accept()
+
+    def mouseReleaseEvent(self, event):
+        self.mouse = None
+        self.press = None
+        self.camera_changed.emit()
+
+    def mouseMoveEvent(self, event):
+        if self.mouse is None or self.model is None:
+            return
+        delta = event.position() - self.mouse
+        self.mouse = event.position()
+        if self.press == Qt.MouseButton.MiddleButton or event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+            right, up, _ = basis(self.camera)
+            rate = 2 * self.camera["halfHeight"] / max(1, self.height())
+            self.camera["target"] = (self.camera["target"] + rate * (-right * delta.x() + up * delta.y())).tolist()
+        else:
+            self.camera["az"] -= .008 * delta.x()
+            self.camera["el"] = max(-pi / 2, min(pi / 2, self.camera["el"] + .008 * delta.y()))
+        self.update()
+        event.accept()
+
+    def wheelEvent(self, event):
+        if self.model is not None:
+            self.camera["halfHeight"] = max(.00001, min(1e12, self.camera["halfHeight"] * 1.18 ** (
+                -event.angleDelta().y() / 120)))
+            self.camera_changed.emit()
+            self.update()
+        event.accept()
+
+    def mouseDoubleClickEvent(self, event):
+        if not self.model:
+            return
+        right, up, _ = basis(self.camera)
+        delta = event.position()
+        scale = 2 * self.camera["halfHeight"] / max(1, self.height())
+        target = self.camera["target"] + right * (delta.x() - self.width() / 2) * scale
+        target -= up * (delta.y() - self.height() / 2) * scale
+        self.camera["target"] = target.tolist()
+        self.focus = target.tolist()
+        self.camera_changed.emit()
+        self.update()
+
+
+class SheetViewport(QWidget):
+    orbit = Signal()
+    moved = Signal(float, float)
+
+    def __init__(self):
+        super().__init__()
+        self.setAccessibleName("Drawing sheet viewport")
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.sheet = None
+        self.mouse = None
+        self.factor = 1
+        self.offset = (0, 0)
+        self.setMinimumSize(270, 190)
+
+    def paintEvent(self, _event):
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QColor, QPainter
+        with QPainter(self) as painter:
+            painter.fillRect(self.rect(), QColor("#ded7e2"))
+            if not self.sheet:
+                painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Preparing drawing…")
+                return
+            sheet = self.sheet
+            self.factor = max(.01, min((self.width() - 46) / sheet.width, (self.height() - 40) / sheet.height))
+            left = (self.width() - sheet.width * self.factor) / 2 + self.offset[0]
+            top = (self.height() - sheet.height * self.factor) / 2 + self.offset[1]
+            painter.fillRect(QRectF(left + 5, top + 6, sheet.width * self.factor, sheet.height * self.factor),
+                             QColor(53, 39, 63, 35))
+            painter.translate(left, top)
+            painter.scale(self.factor, self.factor)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            sheet.paint(painter)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.mouse = event.position()
+
+    def mouseMoveEvent(self, event):
+        if self.mouse is not None:
+            delta = event.position() - self.mouse
+            self.offset = delta.x(), delta.y()
+            self.update()
+
+    def mouseReleaseEvent(self, event):
+        if self.mouse is not None:
+            dx, dy = self.offset
+            self.mouse = None
+            self.offset = (0, 0)
+            if dx or dy:
+                self.moved.emit(dx / self.factor, dy / self.factor)
+            self.update()
+
+    def mouseDoubleClickEvent(self, event):
+        self.mouse = None
+        if self.sheet:
+            self.orbit.emit()
+
+    def keyPressEvent(self, event):
+        delta = {Qt.Key.Key_Left: (-1, 0), Qt.Key.Key_Right: (1, 0),
+                 Qt.Key.Key_Up: (0, -1), Qt.Key.Key_Down: (0, 1)}.get(event.key())
+        if delta and self.sheet:
+            self.moved.emit(*delta)
+        else:
+            super().keyPressEvent(event)
