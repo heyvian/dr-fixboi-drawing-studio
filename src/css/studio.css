@@ -506,6 +506,7 @@ main:has(.drop-zone:not([hidden])) .drawing-workspace { visibility: hidden; }
     var(--workbench);
 }
 .sheet-identification { display: grid; grid-template-columns: 2fr 1fr; gap: 7px; margin-bottom: 9px; }
+.sheet-markers { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .drawing-controls select, .drawing-controls input[type='number'], .drawing-controls input[type='text'],
 .drawing-toolbar select {
   box-sizing: border-box;
