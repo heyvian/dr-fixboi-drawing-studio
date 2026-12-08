@@ -11,13 +11,15 @@ from time import monotonic, perf_counter, sleep
 
 import numpy as np
 import rhino3dm as rhino
-from PySide6.QtCore import QCoreApplication, QTimer
+from PySide6.QtCore import QCoreApplication, QTimer, QPoint, QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QPainterPath
 from PySide6.QtTest import QTest
 
 import exports
-from drawing import make_scene, request, sheet_for
-from model import open_model
+from drawing import Sheet, make_scene, request, sheet_for
+from model import Layer, Model, ModelObject, open_model
 from project import Project
+from viewport import SheetViewport
 
 
 def wait_for(predicate, timeout=45):
@@ -59,6 +61,71 @@ def mixed_visibility(path):
     origin_x, _, scale = frame["mapping"]
     boundary = origin_x - model.datum[0] * scale
     assert np.max(frame["depthCurves"][:, ::2]) < boundary + .05
+
+
+def clipped_panel():
+    # A rectangular hole crosses the triangulation diagonal of a flat wall.
+    mesh = np.array([[[-2, -2, 0], [2, -2, 0], [2, 2, 0]], [[-2, -2, 0], [2, 2, 0], [-2, 2, 0]]])
+    pane = ModelObject("panel", "Panel", Layer("panel", "Panel"), mesh, np.empty((0, 2, 3)))
+    model = Model("Panel", [pane], [0, 0, 0], 1)
+    project = Project.new("Panel", b"")
+    project.working["base"] = {"az": pi / 2, "el": 0, "target": [0, 0, 0], "halfHeight": 3}
+    project.settings.update(view="nav", scale="50", volumeMode="outside",
+                            volumes=[dict(id=1, kind="box", center=[.7, -.5, 0], size=[1.5, 1, 2])])
+    scene = make_scene(model)
+    frame = request(model, scene, project.manifest, project.working)
+    x, y, scale = frame["mapping"]
+    strokes = ((frame["ink"][:, :4] - [x, y, x, y]) / [scale, -scale, scale, -scale]).reshape(-1, 2, 2)
+    for stroke in strokes:
+        # Only the perimeter of the panel and the cut rectangle belong in the ink.
+        assert any(np.allclose(stroke[:, axis], level) for axis, levels in enumerate(([-2, 2, -.05, 1.45], [-2, 2, -1, 0]))
+                   for level in levels), f"Clipping generated a false stroke: {stroke}"
+    assert np.isclose(np.linalg.norm(strokes[:, 1] - strokes[:, 0], axis=1).sum(), 21)
+    project.settings["placement"] = {"ground": True, "x": 0, "y": 0}
+    ground = request(model, scene, project.manifest, project.working)["mapping"]
+    project.settings["placement"].update(x=5, y=-7)
+    moved = request(model, scene, project.manifest, project.working)["mapping"]
+    assert np.allclose(np.subtract(moved, ground), [5, -7, 0])
+
+
+def sheet_pan_preview():
+    viewport = SheetViewport()
+    viewport.resize(480, 400)
+    sheet = Sheet(200, 140, QColor("white"), "Pan test", 50)
+    for layer, rect, colour in (("Drawing", (30, 30, 12, 12), "#d31b1b"),
+                                ("Drawing", (153, 18, 17, 12), "#d31b1b"),
+                                ("Title and scale", (105, 126, 12, 8), "#187f41")):
+        path = QPainterPath()
+        path.addRect(QRectF(*rect))
+        sheet.add(layer, path, QColor(colour))
+    viewport.set_sheet(sheet)
+    viewport.moved.connect(viewport.preview_pan)
+    viewport.show()
+    viewport.grab()
+
+    def on_page(x, y):
+        return (viewport.paper_origin() + QPointF(x, y) * viewport.factor).toPoint()
+
+    def color(frame, point):
+        device_point = (QPointF(point) * frame.devicePixelRatio()).toPoint()
+        return frame.pixelColor(device_point).name()
+
+    start = on_page(68, 67)
+    offset = QPoint(75, 40)
+    anchor = on_page(36, 36)
+    before = viewport.grab().toImage()
+    assert color(before, anchor) == "#d31b1b"
+    QTest.mousePress(viewport, Qt.MouseButton.LeftButton, pos=start)
+    QTest.mouseMove(viewport, start + offset)
+    during = viewport.grab().toImage()
+    assert color(during, anchor + offset) == "#d31b1b"
+    assert color(during, anchor) == "#ffffff"
+    assert color(during, on_page(110, 131)) == "#187f41"
+    assert color(during, on_page(196, 42)) == "#ffffff"
+    assert color(during, on_page(2, 132)) == "#ffffff"
+    QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=start + offset)
+    assert color(viewport.grab().toImage(), anchor + offset) == "#d31b1b"
+    viewport.close()
 
 
 def optics_clipping(window):
@@ -118,6 +185,9 @@ def self_test(report, Window, application, project_in=None, project_out=None):
     window = app.window = Window()
     window.show()
     outcomes = {}
+    clipped_panel()
+    sheet_pan_preview()
+    outcomes["clean_clipped_panel_and_fixed_paper_pan"] = True
     if project_in is not None:
         original = Project.read(project_in)
         window.open_path(project_in)

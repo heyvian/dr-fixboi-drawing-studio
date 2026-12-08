@@ -196,10 +196,11 @@ def clip_model(model, volumes, mode, quality):
                     span = min(np.min(high - low) for _, (low, high) in extents)
                     resolution = {"fast": .004, "medium": .002, "detail": .001}[quality]
                     mesh_clip = MeshClip(tessellate(cutter, max(1e-5, span * resolution)))
-                triangles, lines, caps = mesh_clip.apply(obj.triangles, obj.lines, keep_inside)
+                triangles, lines, caps, strokes = mesh_clip.apply(obj.triangles, obj.lines, keep_inside)
                 if len(triangles) or len(lines):
                     clipped.append(replace(obj, triangles=triangles.reshape(-1, 3, 3), lines=lines.reshape(-1, 2, 3),
-                                           cad=None, cut_faces=caps.reshape(-1, 3, 3)))
+                                           cad=None, cut_faces=caps.reshape(-1, 3, 3),
+                                           clipped_strokes=strokes.reshape(-1, 4, 3)))
                 continue
             lines = curve_pieces(obj.lines, cutter, keep_inside) if len(obj.lines) else obj.lines
             source = None

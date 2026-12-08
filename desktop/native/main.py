@@ -708,7 +708,8 @@ class Window(QMainWindow):
                     callback(False)
                 return
             self.source_path = path
-            self.current_sheet = self.current_frame = self.sheet_view.sheet = None
+            self.current_sheet = self.current_frame = None
+            self.sheet_view.set_sheet(None)
             self.active_cut = None
             self.cut_wires.clear()
             self.filename.setText(self.filename.fontMetrics().elidedText(self.project.name, Qt.TextElideMode.ElideRight, 210))
@@ -1143,6 +1144,7 @@ class Window(QMainWindow):
         if self.project:
             placement = self.project.settings.setdefault("placement", {})
             placement.update(x=placement.get("x", 0) + dx, y=placement.get("y", 0) + dy)
+            self.sheet_view.preview_pan(dx, dy)
             self.queue_sheet()
 
     def sync_cut_objects(self, plane, volume):
@@ -1377,7 +1379,7 @@ class Window(QMainWindow):
             except (ValueError, TypeError, RuntimeError) as error:
                 self.status_bar(f"Could not draw the sheet. {error}")
                 return
-            self.sheet_view.sheet = self.current_sheet
+            self.sheet_view.set_sheet(self.current_sheet)
             self.refresh_annotations()
             self.display_mode_actions(True)
             self.sync_guide()
