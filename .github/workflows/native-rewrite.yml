@@ -41,9 +41,13 @@ jobs:
       - run: python -m pip install -r desktop/native/requirements.txt
       - name: Build browser-free Windows installer
         if: runner.os == 'Windows'
+        env:
+          STUDIO_FEEDBACK_URL: ${{ vars.STUDIO_FEEDBACK_URL }}
         run: python desktop/build.py --native --ifw-bin (Split-Path (Get-Command binarycreator).Source)
       - name: Build browser-free macOS installer
         if: runner.os == 'macOS'
+        env:
+          STUDIO_FEEDBACK_URL: ${{ vars.STUDIO_FEEDBACK_URL }}
         run: python desktop/build.py --native --ifw-bin "$(dirname "$(command -v binarycreator)")"
       - name: Verify the installed application on Windows
         if: runner.os == 'Windows'
@@ -51,6 +55,33 @@ jobs:
       - name: Verify the installed application on macOS
         if: runner.os == 'macOS'
         run: python desktop/install_test.py --root "$RUNNER_TEMP/fixboi-native" --native-report native-verification.json
+      - name: Archive the verified macOS installer
+        if: runner.os == 'macOS'
+        run: |
+          installer="$(find desktop/dist/native -maxdepth 1 -name '*-Installer.app' -print -quit)"
+          ditto -c -k --keepParent "$installer" DrawingStudio-Native-macOS-arm64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-installer-${{ matrix.target }}
+          path: |
+            desktop/dist/native/*-Installer.exe
+            DrawingStudio-Native-macOS-arm64.zip
+          if-no-files-found: error
+      - name: Verify the native updater on Windows
+        if: runner.os == 'Windows'
+        run: |
+          npm version patch --no-git-tag-version
+          $repository = "$env:RUNNER_TEMP/native-update-repository"
+          python desktop/build.py --native --repository-only --repository-dir $repository --ifw-bin (Split-Path (Get-Command binarycreator).Source)
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python desktop/update_test.py --native --root "$env:RUNNER_TEMP/fixboi-native" --repository $repository
+      - name: Verify the native updater on macOS
+        if: runner.os == 'macOS'
+        run: |
+          npm version patch --no-git-tag-version
+          repository="$RUNNER_TEMP/native-update-repository"
+          python desktop/build.py --native --repository-only --repository-dir "$repository" --ifw-bin "$(dirname "$(command -v binarycreator)")"
+          python desktop/update_test.py --native --root "$RUNNER_TEMP/fixboi-native" --repository "$repository"
       - uses: actions/upload-artifact@v4
         with:
           name: native-verification-${{ matrix.target }}

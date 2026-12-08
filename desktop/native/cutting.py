@@ -174,5 +174,6 @@ def clip_model(model, volumes, mode, quality):
     # Do not retain refinement or clipping caches on the short-lived variant.
     model_variant.__dict__.pop("refined", None)
     model_variant.__dict__.pop("cut_variant", None)
+    model_variant.__dict__.pop("_buffers", None)
     model.cut_variant = signature, (model_variant, warning)
     return model_variant, warning

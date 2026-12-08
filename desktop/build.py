@@ -44,6 +44,8 @@ def compile_native():
     jobs = str(min(6, os.cpu_count() or 2))
     run(cmake, "--build", output / "cad", "--target", "_brep_archive", "--config", "Release", "--parallel", jobs)
     run(cmake, "--install", output / "cad", "--prefix", output, "--config", "Release", "--component", "DrawingStudio")
+    (output / "feedback-config.json").write_text(
+        json.dumps({"origin": os.getenv("STUDIO_FEEDBACK_URL", "")}), encoding="utf-8")
     return output
 
 
@@ -61,6 +63,7 @@ def bundle(identity, native=False):
         arguments += [
             "--paths", DESKTOP, "--paths", output,
             "--add-data", f"{output / 'optics.dat'}:.", "--add-data", f"{BRAND}:src/assets/share",
+            "--add-data", f"{output / 'feedback-config.json'}:.",
             "--collect-all", "OCP", "--collect-all", "ifcopenshell", "--collect-submodules", "trimesh",
         ]
     else:

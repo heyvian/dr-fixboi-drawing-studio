@@ -41,6 +41,7 @@ def resolved_mesh(model, scene, quality):
             objects.append(obj)
         refined = copy(model)
         refined.objects = objects
+        refined.__dict__.pop("_buffers", None)
         cached = model.refined = refined, make_scene(refined)
     return cached
 

@@ -69,13 +69,18 @@ class Model:
         self.triangle_count = sum(len(obj.triangles) for obj in self.objects)
 
     def buffers(self):
+        previous = getattr(self, "_buffers", None)
+        if previous is not None:
+            return previous
+
         def collect(attr, shape):
             arrays = [getattr(obj, attr) for obj in self.objects]
             array = np.concatenate(arrays, axis=0) if arrays else np.empty((0, shape, 3))
             ids = np.repeat(np.arange(len(arrays), dtype=np.int32), [len(a) for a in arrays])
             return array, ids
 
-        return (*collect("triangles", 3), *collect("lines", 2))
+        self._buffers = (*collect("triangles", 3), *collect("lines", 2))
+        return self._buffers
 
 
 class Builder:
@@ -142,30 +147,19 @@ def curve_array(curve):
     return np.stack((vertices[:-1], vertices[1:]), axis=1)
 
 
-def read_rhino(project):
-    import rhino3dm as r
-
-    doc = r.File3dm.FromByteArray(project.model_bytes)
-    if doc is None:
-        raise ValueError("This does not look like a Rhino .3dm file.")
-    units = UNITS.get(project.manifest.get("units"), RHINO_UNITS.get(int(doc.Settings.ModelUnitSystem), 1))
-    reference = project.manifest.get("sourceReference")
-    builder = Builder(project.name, units, reference)
-    layers = list(doc.Layers)
-    registry = {entry["key"]: entry for entry in builder.reference.get("layers", []) if
+def rhino_layers(layers, reference):
+    registry = {entry["key"]: entry for entry in reference.get("layers", []) if
                 isinstance(entry, dict) and all(isinstance(entry.get(k), str) for k in ("key", "path", "id"))}
     by_id = {entry["id"]: entry["key"] for entry in registry.values()}
     by_path = {entry["path"]: entry["key"] for entry in registry.values()}
     used = set()
     keys = {}
-    for layer in layers:
-        id = str(layer.Id)
+    for index, id, _, _, _ in layers:
         if id in by_id and by_id[id] not in used:
-            keys[layer.Index] = by_id[id]
+            keys[index] = by_id[id]
             used.add(by_id[id])
-    for layer in layers:
-        path = layer.FullPath or layer.Name or "Default"
-        key = keys.get(layer.Index)
+    for index, id, path, _, _ in layers:
+        key = keys.get(index)
         if not key:
             key = by_path.get(path)
             if not key or key in used:
@@ -174,11 +168,66 @@ def read_rhino(project):
                     key = f"{path} ({suffix})"
                     suffix += 1
             used.add(key)
-        keys[layer.Index] = key
-        registry[key] = {"key": key, "id": str(layer.Id), "path": path}
-    builder.registry = list(registry.values())
-    metadata = {layer.Index: Layer(keys[layer.Index], layer.FullPath or layer.Name or "Default",
-                                   tuple(layer.Color[:3]), layer.PlotWeight) for layer in layers}
+        keys[index] = key
+        registry[key] = {"key": key, "id": id, "path": path}
+    return {index: Layer(keys[index], path, color, weight)
+            for index, _, path, color, weight in layers}, list(registry.values())
+
+
+def glazing_name(path):
+    return bool(re.search(r"\b(glass|glazing|panes?|vitrines?)\b", path, re.I) and not re.search(
+        r"\b(frames?|mullions?|transoms?|sills?|hardware|trim)\b", path.split("::")[-1], re.I))
+
+
+def open_plain_rhino_meshes(project, reference):
+    from _brep_archive import meshes_only
+
+    result = meshes_only(project.model_bytes)
+    if result is None:
+        return None
+    triangles = result["triangles"]
+    units = UNITS.get(project.manifest.get("units"), RHINO_UNITS.get(result["units"], 1))
+    metadata, registry = rhino_layers(result["layers"], reference)
+    low, high = triangles.min(axis=(0, 1)), triangles.max(axis=(0, 1))
+    midpoint = (low + high) * units / 2
+    datum = reference.get("datum", [midpoint[0], midpoint[1], low[2] * units])
+    triangles *= units
+    triangles -= datum
+    coordinates = np.empty_like(triangles)
+    coordinates[..., 0] = -triangles[..., 0]
+    coordinates[..., 1] = triangles[..., 2]
+    coordinates[..., 2] = triangles[..., 1]
+    default = Layer("Default", "Default")
+    layer_glazing = {index: glazing_name(layer.path) for index, layer in metadata.items()}
+    lines = np.empty((0, 2, 3))
+    offset = 0
+    objects = []
+    for count, index, id, name in result["objects"]:
+        layer = metadata.get(index, default)
+        objects.append(ModelObject("/" + id, name or layer.path, layer, coordinates[offset:offset + count],
+                                   lines, glazing=layer_glazing.get(index, False)))
+        offset += count
+    return Model(project.name, objects, datum, units, registry=registry)
+
+
+def read_rhino(project):
+    import rhino3dm as r
+
+    reference = project.manifest.get("sourceReference") or {}
+    if len(project.model_bytes) > 1024 * 1024:
+        meshes = open_plain_rhino_meshes(project, reference)
+        if meshes is not None:
+            return meshes
+    doc = r.File3dm.FromByteArray(project.model_bytes)
+    if doc is None:
+        raise ValueError("This does not look like a Rhino .3dm file.")
+    units = UNITS.get(project.manifest.get("units"), RHINO_UNITS.get(int(doc.Settings.ModelUnitSystem), 1))
+    builder = Builder(project.name, units, reference)
+    layers = list(doc.Layers)
+    metadata, builder.registry = rhino_layers([
+        (layer.Index, str(layer.Id), layer.FullPath or layer.Name or "Default", tuple(layer.Color[:3]), layer.PlotWeight)
+        for layer in layers
+    ], reference)
     originals = {layer.Index: layer for layer in layers}
     parents = {layer.Id: layer for layer in layers}
     materials = list(doc.Materials)
@@ -270,10 +319,7 @@ def read_rhino(project):
             coordinates = np.concatenate(parts)
             return coordinates @ matrix[:3, :3].T + matrix[:3, 3] if depth else coordinates
 
-        glazing = material.Transparency > .05 if material else bool(
-            re.search(r"\b(glass|glazing|panes?|vitrines?)\b", layer.path, re.I)
-            and not re.search(r"\b(frames?|mullions?|transoms?|sills?|hardware|trim)\b", layer.path.split("::")[-1], re.I)
-        )
+        glazing = material.Transparency > .05 if material else glazing_name(layer.path)
         builder.add(layer, attributes.Name or layer.path, transform(triangles), transform(lines),
                     id=id, color=color, glazing=glazing, cad=cad)
 

@@ -16,6 +16,7 @@ layout(location=2) in vec3 colour;
 uniform vec3 rightAxis, upAxis, backAxis, target;
 uniform vec3 extent;
 out vec3 paint;
+out vec3 modelPoint;
 void main() {
     vec3 point = position - target;
     gl_Position = vec4(dot(point, rightAxis) / extent.x,
@@ -25,14 +26,21 @@ void main() {
        ? 0.72 + 0.28 * abs(dot(normal, normalize(vec3(-0.4, 1.0, 0.62))))
        : 1.0;
     paint = light * colour;
+    modelPoint = position;
 }
 """
 
 FRAGMENT = """
 #version 330 core
 in vec3 paint;
+in vec3 modelPoint;
+uniform vec4 planes[32];
+uniform int planeCount;
 out vec4 outputColour;
 void main() {
+    for (int i = 0; i < planeCount; ++i) {
+        if (dot(planes[i].xyz, modelPoint) > planes[i].w) discard;
+    }
     outputColour = vec4(paint, 1.0);
 }
 """
@@ -63,6 +71,7 @@ class Viewport(QOpenGLWidget):
         self.mouse = None
         self.press = None
         self.focus = None
+        self.planes = []
 
     def change_model(self, model, working):
         self.model = model
@@ -92,7 +101,7 @@ class Viewport(QOpenGLWidget):
             self.vao = GL.glGenVertexArrays(1)
             self.vbo = GL.glGenBuffers(1)
             self.uniforms = {name: GL.glGetUniformLocation(self.program, name)
-                             for name in ("rightAxis", "upAxis", "backAxis", "target", "extent")}
+                             for name in ("rightAxis", "upAxis", "backAxis", "target", "extent", "planes[0]", "planeCount")}
             GL.glEnable(GL.GL_DEPTH_TEST)
             self.context().aboutToBeDestroyed.connect(self.cleanup)
         except Exception as error:
@@ -116,27 +125,28 @@ class Viewport(QOpenGLWidget):
         triangles, lines = 0, 0
         if self.model:
             hidden = set(self.working.get("hiddenLayers", ()))
-            objects = [obj for obj in self.model.objects if obj.layer.key not in hidden]
-            for attr, points_per_face in (("triangles", 3), ("lines", 2)):
-                points = sum(len(getattr(obj, attr)) for obj in objects) * points_per_face
-                data = np.empty((points, 9), dtype=np.float32)
-                offset = 0
-                for obj in objects:
-                    geometry = getattr(obj, attr)
-                    if not len(geometry):
-                        continue
-                    count = len(geometry) * points_per_face
-                    target = data[offset:offset + count]
-                    target[:, :3] = geometry.reshape(-1, 3)
-                    target[:, 6:] = object_color(obj, self.working).getRgbF()[:3]
-                    if points_per_face == 3:
-                        normals = np.cross(geometry[:, 1] - geometry[:, 0], geometry[:, 2] - geometry[:, 0])
-                        normals /= np.maximum(np.linalg.norm(normals, axis=1)[:, None], 1e-15)
-                        target[:, 3:6] = np.repeat(normals, 3, axis=0)
-                    else:
-                        target[:, 3:6] = 0
-                    offset += count
-                buffers.append(data)
+            visibility = np.asarray([obj.layer.key not in hidden for obj in self.model.objects], dtype=bool)
+            colors = {}
+            for obj in self.model.objects:
+                signature = (obj.color, obj.layer)
+                if signature not in colors:
+                    colors[signature] = object_color(obj, self.working).getRgbF()[:3]
+            palette = np.asarray([colors[obj.color, obj.layer] for obj in self.model.objects], dtype=np.float32).reshape(-1, 3)
+            faces, face_ids, segments, line_ids = self.model.buffers()
+            for positions, ids, vertices in ((faces, face_ids, 3), (segments, line_ids, 2)):
+                if hidden:
+                    selected = visibility[ids]
+                    positions, ids = positions[selected], ids[selected]
+                data = np.empty((len(positions), vertices, 9), dtype=np.float32)
+                data[..., :3] = positions
+                data[..., 6:] = palette[ids, None, :]
+                if vertices == 3:
+                    normals = np.cross(positions[:, 1] - positions[:, 0], positions[:, 2] - positions[:, 0])
+                    normals /= np.maximum(np.linalg.norm(normals, axis=1)[:, None], 1e-15)
+                    data[..., 3:6] = normals[:, None, :]
+                else:
+                    data[..., 3:6] = 0
+                buffers.append(data.reshape(-1, 9))
             triangles, lines = (len(chunk) for chunk in buffers)
         data = np.concatenate(buffers) if buffers else np.empty((0, 9), dtype=np.float32)
         GL.glBindVertexArray(self.vao)
@@ -164,6 +174,10 @@ class Viewport(QOpenGLWidget):
         for name, value in zip(("rightAxis", "upAxis", "backAxis", "target", "extent"),
                                (*basis_vectors, camera["target"], (camera["halfWidth"], camera["halfHeight"], depth))):
             GL.glUniform3f(self.uniforms[name], *value)
+        planes = np.asarray(self.planes[:32], dtype=np.float32).reshape(-1, 4)
+        GL.glUniform1i(self.uniforms["planeCount"], len(planes))
+        if len(planes):
+            GL.glUniform4fv(self.uniforms["planes[0]"], len(planes), planes)
         GL.glBindVertexArray(self.vao)
         triangles, lines = self.draw_lengths
         GL.glDrawArrays(GL.GL_TRIANGLES, 0, triangles)

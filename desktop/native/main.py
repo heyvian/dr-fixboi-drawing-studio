@@ -4,16 +4,17 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 import json
 import math
+import os
 from pathlib import Path
 import sys
 
 import numpy as np
 from PySide6.QtCore import QEvent, QSettings, QTimer, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QPainter, QPalette, QPen, QSurfaceFormat
+from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QPainter, QPalette, QPen, QPixmap, QSurfaceFormat
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
     QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
-    QListWidget, QMainWindow, QMessageBox, QPushButton, QScrollArea, QSpinBox, QSplitter,
+    QListWidget, QMainWindow, QMessageBox, QPushButton, QScrollArea, QSlider, QSpinBox, QSplitter,
     QStackedWidget, QTabWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -25,6 +26,7 @@ from drawing import (
     DEFAULT_WIDTHS, PAPER, SCALES, VIEWS, annotate, camera_for, cut_plane, floor_requests,
     make_scene, perspective_for, plane_equation, request, sheet_for, title_for,
 )
+from feedback_dialog import FeedbackDialog
 from model import open_model, read_model
 from project import MODEL_EXTENSIONS
 from progress import DrawingProgress
@@ -61,6 +63,14 @@ def primary(button):
     palette.setColor(QPalette.ColorRole.ButtonText, QColor("#211b2a"))
     button.setPalette(palette)
     return button
+
+
+def swatch(widget, color):
+    palette = widget.palette()
+    palette.setColor(QPalette.ColorRole.Button, QColor(color))
+    palette.setColor(QPalette.ColorRole.ButtonText,
+                     QColor("#ffffff" if QColor(color).lightnessF() < .45 else "#211b2a"))
+    widget.setPalette(palette)
 
 
 def combo(labels):
@@ -114,6 +124,19 @@ class Header(QWidget):
                 painter.drawLine(x, self.height(), x + 92, 0)
             painter.setPen(QColor("#a38eb0"))
             painter.drawLine(0, self.height() - 1, self.width(), self.height() - 1)
+
+
+class SplashArt(QWidget):
+    def __init__(self):
+        super().__init__()
+        picture = QPixmap(str(BRAND / "social-card.png"))
+        self.picture = picture.copy(picture.width() // 2, 12, picture.width() // 2, picture.height() - 12)
+
+    def paintEvent(self, _event):
+        with QPainter(self) as painter:
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            scaled = self.picture.scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatioByExpanding)
+            painter.drawPixmap((self.width() - scaled.width()) // 2, (self.height() - scaled.height()) // 2, scaled)
 
 
 class Window(QMainWindow):
@@ -183,7 +206,11 @@ class Window(QMainWindow):
             top.addWidget(button)
         primary(self.file_button)
         self.filename = text_label("")
-        self.filename.setStyleSheet("background: #e8dfd0; color: #211b2a; padding: 4px")
+        self.filename.setAutoFillBackground(True)
+        self.filename.setMargin(5)
+        name_palette = self.filename.palette()
+        name_palette.setColor(QPalette.ColorRole.Window, QColor("#e8dfd0"))
+        self.filename.setPalette(name_palette)
         self.filename.hide()
         top.addWidget(self.filename)
         self.mode_buttons = {}
@@ -198,21 +225,29 @@ class Window(QMainWindow):
         logo.setPixmap(self.windowIcon().pixmap(32, 32))
         top.addWidget(logo)
         identity = text_label("Dr. FixBoi®’s\nDRAWING STUDIO  |  V" + VERSION, True)
-        identity.setStyleSheet("color: #faf3eb")
+        identity_palette = identity.palette()
+        identity_palette.setColor(QPalette.ColorRole.WindowText, QColor("#faf3eb"))
+        identity.setPalette(identity_palette)
         top.addWidget(identity)
         outer.addWidget(header)
         self.make_menus()
         self.modes = QStackedWidget()
         outer.addWidget(self.modes, 1)
         splash = QWidget()
-        intro = QVBoxLayout(splash)
-        intro.setContentsMargins(45, 20, 45, 20)
+        splash_layout = QHBoxLayout(splash)
+        splash_layout.setContentsMargins(0, 0, 0, 0)
+        intro = QVBoxLayout()
+        intro.setContentsMargins(35, 20, 25, 20)
+        splash_layout.addLayout(intro, 3)
+        splash_layout.addWidget(SplashArt(), 2)
         intro.addStretch()
         splash_title = text_label("Dr. FixBoi®’s\nDrawing Studio", True)
         title_font = QFont("Sans Serif", 39, QFont.Weight.Black)
         splash_title.setFont(title_font)
         intro.addWidget(splash_title)
-        intro.addWidget(text_label("Make plans, sections, elevations and axonometrics from your 3D model."))
+        subtitle = text_label("Make plans, sections, elevations and axonometrics from your 3D model.")
+        subtitle.setWordWrap(True)
+        intro.addWidget(subtitle)
         buttons = QHBoxLayout()
         open_button = primary(QPushButton("Open model or project"))
         open_button.clicked.connect(lambda: self.pick_file("open"))
@@ -222,7 +257,9 @@ class Window(QMainWindow):
         buttons.addWidget(sample_button)
         buttons.addStretch()
         intro.addLayout(buttons)
-        intro.addWidget(text_label("Drop a .3dm, .obj, .ifc, .gltf, .glb or .fixboi file here."))
+        hint = text_label("Drop a .3dm, .obj, .ifc, .gltf, .glb or .fixboi file here.")
+        hint.setWordWrap(True)
+        intro.addWidget(hint)
         intro.addStretch()
         self.modes.addWidget(splash)
         split = QSplitter()
@@ -339,6 +376,7 @@ class Window(QMainWindow):
         self.details_action = self.action(file, "File details…", self.file_details)
         self.action(file, "Quit Drawing Studio", self.close, QKeySequence.StandardKey.Quit)
         help_menu = self.help_button.menu()
+        self.action(help_menu, "Send feedback…", self.feedback)
         self.action(help_menu, "Check for updates…", lambda: self.updates.check(manual=True))
         self.action(help_menu, "About Drawing Studio", lambda:
                     QMessageBox.about(self, APP_NAME, f"Drawing Studio V{VERSION}\n\nI like oat milk lattes."))
@@ -460,6 +498,18 @@ class Window(QMainWindow):
         self.offset = numeric(-1000000, 1000000, .1)
         self.offset.valueChanged.connect(lambda value: self.plane_setting("offset", value))
         form.addRow("Offset (m)", self.offset)
+        offset_controls = QWidget()
+        offset_row = QHBoxLayout(offset_controls)
+        offset_row.setContentsMargins(0, 0, 0, 0)
+        self.cut_slider = QSlider(Qt.Orientation.Horizontal)
+        self.cut_slider.setAccessibleName("Clipping plane offset")
+        self.cut_slider.setTracking(False)
+        self.cut_slider.valueChanged.connect(lambda value: self.plane_setting("offset", value / 1000))
+        centered = QPushButton("Zero")
+        centered.clicked.connect(lambda: self.set_plane_offset(0))
+        offset_row.addWidget(self.cut_slider, 1)
+        offset_row.addWidget(centered)
+        form.addRow(offset_controls)
         self.flip = QCheckBox("Flip kept side")
         self.flip.toggled.connect(lambda value: self.plane_setting("flip", value))
         form.addRow(self.flip)
@@ -506,6 +556,20 @@ class Window(QMainWindow):
 
     def status_bar(self, text):
         self.statusBar().showMessage(text)
+
+    def feedback(self):
+        source = self.project and self.project.manifest["source"]
+        model_kind = ("Sample" if source.get("type") == "optics-sample"
+                      else Path(source["name"]).suffix[1:].upper()) if source else "None"
+        config = NATIVE_BUILD / "feedback-config.json"
+        origin = json.loads(config.read_text(encoding="utf-8")).get("origin", "") if config.is_file() else ""
+        diagnostics = {
+            "version": f"V{VERSION}", "platform": {"darwin": "macOS", "win32": "Windows"}.get(sys.platform, "Linux"),
+            "runtime": "Other", "model": model_kind, "viewport": f"{self.width()} × {self.height()}",
+            "view": ("Drawing Sheet" if self.view_mode == "draw" else "3D Model") if self.project else "Home",
+            "errors": []
+        }
+        FeedbackDialog(self, os.environ.get("STUDIO_FEEDBACK_URL", origin), diagnostics).exec()
 
     def dispatch(self, task, callback):
         future = self.pool.submit(task)
@@ -592,7 +656,7 @@ class Window(QMainWindow):
             choose.setFixedWidth(24)
             choose.setAccessibleName(f"{layer.label} colour")
             color = colors.get(layer.key, QColor(*layer.color).name())
-            choose.setStyleSheet(f"background: {QColor(color).name()}")
+            swatch(choose, color)
             choose.clicked.connect(lambda _, key=layer.key, current=color: self.layer_color(key, current))
             row.addWidget(visible, 1)
             row.addWidget(choose)
@@ -657,6 +721,8 @@ class Window(QMainWindow):
         self.view_mode = "draw" if mode == "draw" else "nav"
         self.project.manifest["mode"] = self.view_mode
         self.sheet_orbit = False
+        self.viewport.planes = []
+        self.viewport.change_model(self.model, self.project.working)
         self.sync_controls()
         self.queue_sheet()
 
@@ -706,9 +772,9 @@ class Window(QMainWindow):
                 row.setVisible(i < len(widths))
                 if i < len(widths):
                     self.pen_widths[i].setValue(widths[i])
-                    self.pen_colors[i].setStyleSheet(f"border: 2px solid {QColor(colors[i]).name()}")
-            self.paper_ink.setStyleSheet(f"border: 2px solid {QColor(pen.get('paper', '#ffffff')).name()}")
-            self.cut_ink.setStyleSheet(f"border: 2px solid {QColor(settings.get('cutColor', '#000000')).name()}")
+                    swatch(self.pen_colors[i], colors[i])
+            swatch(self.paper_ink, pen.get("paper", "#ffffff"))
+            swatch(self.cut_ink, settings.get("cutColor", "#000000"))
             self.plane_choice.clear()
             plane = cut_plane(settings)
             for i, row in enumerate(settings["planes"]):
@@ -718,8 +784,12 @@ class Window(QMainWindow):
                 select(self.axis, plane["axis"])
                 self.angle.setValue(plane["angle"])
                 self.offset.setValue(plane["offset"])
+                extent = min(1_000_000, math.ceil(max(abs(plane["offset"]), np.max(np.abs(self.model.low)),
+                                                      np.max(np.abs(self.model.high)), 1) + 2))
+                self.cut_slider.setRange(-extent * 1000, extent * 1000)
+                self.cut_slider.setValue(round(plane["offset"] * 1000))
                 self.flip.setChecked(bool(plane.get("flip")))
-            for field in (self.plane_choice, self.axis, self.angle, self.offset, self.flip):
+            for field in (self.plane_choice, self.axis, self.angle, self.offset, self.cut_slider, self.flip):
                 field.setEnabled(bool(plane))
             select(self.cut_treatment, settings.get("cutTreatment", "solid"))
             self.hatch_spacing.setValue(settings.get("hatchSpacing", 2))
@@ -878,8 +948,14 @@ class Window(QMainWindow):
         if self.sheet_orbit:
             self.previous_camera = self.viewport.camera.copy()
             self.viewport.camera = {**self.viewport.camera, **camera_for(self.project.working)}
+            settings = self.project.settings
+            self.viewport.planes = [plane_equation(plane, settings.get("storey", self.model.storey))
+                                    for plane in settings["planes"]]
+            self.viewport.change_model(self.current_frame["model"] if self.current_frame else self.model, self.project.working)
         else:
             self.viewport.camera = self.previous_camera
+            self.viewport.planes = []
+            self.viewport.change_model(self.model, self.project.working)
         self.viewport.update()
         self.sync_controls()
 
@@ -925,9 +1001,12 @@ class Window(QMainWindow):
     def plane_setting(self, key, value):
         if not self.syncing and self.project and (plane := cut_plane(self.project.settings)):
             plane[key] = value
-            if key == "axis":
+            if key in ("axis", "offset"):
                 self.sync_controls()
             self.queue_sheet()
+
+    def set_plane_offset(self, value):
+        self.plane_setting("offset", value)
 
     def refresh_volume_sources(self):
         self.volume_source.clear()
@@ -1288,6 +1367,15 @@ def run():
     app = application()
     app.window = Window()
     app.window.show()
+    if marker := os.getenv("STUDIO_NATIVE_UPDATE_TEST"):
+        def verify_relaunch():
+            target = Path(marker)
+            temporary = target.with_suffix(".tmp")
+            temporary.write_text(json.dumps(VERSION), encoding="utf-8")
+            temporary.replace(target)
+            app.window.close()
+
+        QTimer.singleShot(0, verify_relaunch)
     if args.file:
         QTimer.singleShot(0, lambda: app.window.open_path(args.file))
     return app.exec()
