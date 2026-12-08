@@ -51,9 +51,21 @@ function drawingExportStrokes(data, crop, strokeWidth) {
   return strokes;
 }
 
-let drawingExportFont;
+let drawingExportFont, drawingLabelTools;
+function prepareDrawingLabelFont() {
+  drawingLabelTools ??= Promise.all([
+    typeof opentype === 'undefined' ? loadDrawingExportScript('opentype.min.js', 'The label exporter could not be loaded.') : null,
+    typeof drawingLabelFont === 'undefined' ? loadDrawingExportScript('label-font.js', 'The drawing label font could not be loaded.') : null
+  ]).then(() => {
+    drawingExportFont = opentype.parse(Uint8Array.from(atob(drawingLabelFont), (char) => char.charCodeAt(0)).buffer);
+  }).catch((error) => {
+    drawingLabelTools = null;
+    throw error;
+  });
+  return drawingLabelTools;
+}
+
 function outlineDrawingLabels(root) {
-  drawingExportFont ??= opentype.parse(Uint8Array.from(atob(drawingLabelFont), (char) => char.charCodeAt(0)).buffer);
   for (const text of root.querySelectorAll('text')) {
     const size = Number(text.getAttribute('font-size') || text.parentElement.closest('[font-size]')?.getAttribute('font-size') || 11);
     const content = text.textContent.normalize('NFC');

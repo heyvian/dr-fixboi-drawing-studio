@@ -2,6 +2,8 @@
 // the 3D viewer and the drawing workspace.
 
 (() => {
+  const desktop = location.protocol === 'studio:';
+  if (desktop) document.body.classList.add('studio-desktop');
   const status = $('importActivity'),
     fileDetails = $('openFileDetails'),
     fileMenu = $('fileMenu'),
@@ -23,6 +25,7 @@
     projectId = null,
     projectName = '',
     busy = false,
+    viewerLayersChanged = false,
     mode = 'draw'; // 'nav' (3D navigation) or 'draw' (the drawing sheet)
 
   // Seed a new sheet from the camera. Later camera changes reach the sheet on explicit capture.
@@ -36,7 +39,13 @@
     $('skipViewport').href = next === 'nav' ? '#navCanvas' : '#drawingSheet';
     $('modeNav').setAttribute('aria-pressed', String(next === 'nav'));
     $('modeDraw').setAttribute('aria-pressed', String(next === 'draw'));
-    if (next === 'nav') viewer.redraw();
+    if (next === 'nav') {
+      if (viewerLayersChanged) {
+        viewerLayersChanged = false;
+        viewer.setModel(current, false);
+      }
+      viewer.redraw();
+    }
     else if (snapshot) openDrawingWorkspace.setBase(snapshot, capture);
     else if (current) openDrawingWorkspace.refresh();
   }
@@ -87,6 +96,7 @@
     const unitRatio = reinterpret ? model.units.metresPerUnit / current.units.metresPerUnit : 1;
     const reuse = Boolean(reinterpret || replacement);
     current = model;
+    viewerLayersChanged = false;
     controls.inert = false;
     dropZone.hidden = true;
     $('skipViewport').hidden = false;
@@ -131,7 +141,7 @@
 
   openDrawingWorkspace.onApplyLayers = () => {
     buildLayerList(current);
-    if (viewer.ok) viewer.setModel(current, false);
+    viewerLayersChanged = viewer.ok;
   };
   openDrawingWorkspace.onOpenSavedView = () => {
     if (mode === 'nav') setMode('draw');
@@ -139,7 +149,8 @@
 
   function refreshLayerGeometry(model) {
     openDrawingWorkspace(model, { fresh: false });
-    if (viewer.ok) viewer.setModel(model, false);
+    if (viewer.ok && mode === 'nav') viewer.setModel(model, false);
+    else viewerLayersChanged = viewer.ok;
   }
 
   function buildLayerList(model) {
@@ -471,9 +482,12 @@
     if (!entries.length) return;
     let retained = null;
     try {
-      const files = await Promise.all(entries.map(readStudioFile));
-      const index = Math.max(0, files.findIndex((file) => PROJECT_MODEL_EXTENSION.test(file.name) || PROJECT_EXTENSION.test(file.name)));
-      const file = files[index], entry = entries[index];
+      const entry = entries.find(({ name }) => PROJECT_MODEL_EXTENSION.test(name) || PROJECT_EXTENSION.test(name)) ?? entries[0];
+      const file = await readStudioFile(entry);
+      // A glTF can refer to other selected files. Other formats and projects carry their own data.
+      const files = /\.gltf$/i.test(entry.name)
+        ? await Promise.all(entries.map((candidate) => candidate === entry ? file : readStudioFile(candidate)))
+        : [file];
       const opened = replace ? await replaceRhinoFile(file) : await openFile(file, { files });
       if (!opened) return;
       if (replace) rhinoLink.clear();
@@ -488,7 +502,12 @@
         if (entry !== retained && entry.rhinoSource) window.studioFileAccess?.releaseRhino(entry.rhinoSource);
     }
   }
-  if (location.protocol === 'studio:') window.openStudioFiles = openStudioFiles;
+  if (desktop) {
+    window.openStudioFiles = openStudioFiles;
+    window.openStudioPrint = () => {
+      if (mode === 'draw' && !busy) openDrawingWorkspace.openPrint();
+    };
+  }
   $('openFile').onclick = () => pickFile(MODEL_FILE_ACCEPT + ',.bin', 'model');
   $('openProject').onclick = () => pickFile('.fixboi', 'project');
   replaceRhinoModel.onclick = () => pickFile('.3dm', 'replace');

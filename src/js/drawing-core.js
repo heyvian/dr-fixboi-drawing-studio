@@ -36,13 +36,19 @@ function drawingGeometry(mesh, model) {
     return bodies.get(body);
   });
   function vertex(data, at) {
-    const point = data.slice(at, at + 3);
-    const key = point.map((x) => Math.round(x * 10000)).join(',');
-    if (!indices.has(key)) {
-      indices.set(key, points.length);
-      points.push(point);
-    }
-    return indices.get(key);
+    const x = data[at], y = data[at + 1], z = data[at + 2];
+    const key = `${Math.round(x * 10000)},${Math.round(y * 10000)},${Math.round(z * 10000)}`;
+    const known = indices.get(key);
+    if (known !== undefined) return known;
+    const index = points.push([x, y, z]) - 1;
+    indices.set(key, index);
+    return index;
+  }
+  function linkEdge(start, end, face) {
+    const key = Math.min(start, end) + ':' + Math.max(start, end);
+    const edge = edges.get(key);
+    if (edge) edge.faces.push(face);
+    else edges.set(key, { start, end, faces: [face] });
   }
   if (first < 0) return { points, faces, edges: [], lines, model };
   function groupAt(kind) {
@@ -72,15 +78,9 @@ function drawingGeometry(mesh, model) {
         glazing: kind === 'glass'
       };
       faces.push(face);
-      for (const [start, end] of [
-        [a, b],
-        [b, c],
-        [c, a]
-      ]) {
-        const key = Math.min(start, end) + ':' + Math.max(start, end);
-        if (!edges.has(key)) edges.set(key, { start, end, faces: [] });
-        edges.get(key).faces.push(face);
-      }
+      linkEdge(a, b, face);
+      linkEdge(b, c, face);
+      linkEdge(c, a, face);
     }
   }
   const groupAtLine = groupAt('lines');
@@ -195,6 +195,11 @@ function rasterDrawingFace(depth, width, height, a, b, c, pixels, color, outline
 function trimDrawingFace(triangle, clips) {
   let polygon = triangle;
   for (const plane of clips) {
+    if (polygon.length === 3) {
+      const a = drawingDistance(polygon[0], plane), b = drawingDistance(polygon[1], plane), c = drawingDistance(polygon[2], plane);
+      if (a <= 1e-7 && b <= 1e-7 && c <= 1e-7) continue;
+      if (a > 1e-7 && b > 1e-7 && c > 1e-7) return [];
+    }
     polygon = clipDrawingPolygon(polygon, plane);
     if (polygon.length < 3) break;
   }

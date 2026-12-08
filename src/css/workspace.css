@@ -397,23 +397,28 @@
     grid-template-areas: 'canvas canvas' 'project inspector';
     overflow: auto;
   }
+  .drawing-workspace :is(.nav-canvas-frame, .drawing-paper) { min-height: 0; }
   .project-browser, .drawing-controls.workspace-inspector { border-top: 1px solid #a394ac; border-inline: 0; }
 }
 @media screen and (max-width: 700px) {
-  #saveProject, #replaceRhinoModel { display: none; }
-  .drawing-workspace {
+  body:not(.studio-desktop) :is(#saveProject, #replaceRhinoModel) { display: none; }
+  body:not(.studio-desktop) .drawing-workspace {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto;
     grid-template-areas: 'canvas' 'project';
     min-height: 0;
     overflow: visible;
   }
-  .drawing-workspace .desktop-edit, .drawing-workspace .workspace-inspector,
-  .drawing-workspace .project-layers, .drawing-workspace .project-browser > .dock-title,
-  .drawing-workspace[data-mode='nav'] .project-browser:has(#savedViews:empty) { display: none; }
+  body:not(.studio-desktop) .drawing-workspace :is(.desktop-edit, .workspace-inspector, .project-layers, .project-browser > .dock-title),
+  body:not(.studio-desktop) .drawing-workspace[data-mode='nav'] .project-browser:has(#savedViews:empty) { display: none; }
+  .studio-desktop .drawing-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(340px, 65dvh) auto auto;
+    grid-template-areas: 'canvas' 'inspector' 'project';
+  }
   .project-browser { border-inline: 0; scrollbar-gutter: auto; }
   .project-group { border-bottom: 0; }
-  .mobile-view-note {
+  body:not(.studio-desktop) .mobile-view-note {
     display: block;
     padding: 6px 12px;
     margin: 0;
@@ -422,8 +427,8 @@
     font-size: 12px;
   }
   .landing-intro .mobile-view-note { margin-block-start: 8px; padding-inline: 0; background: transparent; }
-  .drawing-workspace .nav-canvas-frame { min-height: min(57dvh, 390px); }
-  .drawing-workspace .drawing-paper { min-height: min(51dvh, 390px); }
+  body:not(.studio-desktop) .drawing-workspace .nav-canvas-frame { min-height: min(57dvh, 390px); }
+  body:not(.studio-desktop) .drawing-workspace .drawing-paper { min-height: min(51dvh, 390px); }
   .drawing-workspace :is(.nav-stage, .drawing-stage) .drawing-toolbar { padding-inline: 8px; }
   .drawing-stage .sheet-views > button, .nav-views > button { min-height: 36px; }
   .drawing-stage .sheet-views > button:disabled { display: none; }
