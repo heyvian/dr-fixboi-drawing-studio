@@ -18,6 +18,16 @@ The installer and application go to `desktop/dist/native`. The [verification wor
 
 Use `--benchmark MODEL.3dm` with the source entry point or a console-enabled build to time hidden-line removal, a cut, and four floors. These timings cover drawing calculations and vary with the model and quality. Compare imports, memory, and orbit responsiveness on the target hardware separately.
 
+### Initial rendering measurements
+
+Five runs after warm-up on the same Linux machine used a 766,920-triangle Rhino mesh fixture, tabloid paper, and equivalent views. The medians cover drawing calculation with a model already loaded. Output strokes differ between the engines. Detail mode on CAD assemblies, GPU interaction, and target hardware need their own measurements.
+
+| Operation | Web V2.12.0 | Native Fast | Native Medium |
+| --- | ---: | ---: | ---: |
+| Hidden-line removal | 1.40 s | 0.33 s | 0.46 s |
+| Section cut | 1.11 s | 0.18 s | 0.25 s |
+| Four floor drawings | 4.84 s | 0.28 s | 0.41 s |
+
 ## Drawing quality
 
 - **Fast** uses cached or coarse triangle geometry and lower-resolution visibility sampling. SVG and PDF strokes remain vector paths.
@@ -26,4 +36,4 @@ Use `--benchmark MODEL.3dm` with the source entry point or a console-enabled bui
 
 The clipping spheroid is a CAD sphere or scaled ellipsoid. The CAD kernel computes Boolean boundaries. In Detail views it preserves original curved outlines when the scene supports CAD hidden-line removal.
 
-The branch supplies development installers for verification. Full parity work includes section perspective, treatment of fill on curved clipping surfaces, and complex mixed CAD and mesh views. The existing public update channel is separate while those behaviours are being verified.
+The branch supplies development installers for verification. Full parity work includes captured-camera section optics, treatment of fill on curved clipping surfaces, and complex mixed CAD and mesh views. The existing public update channel is separate while those behaviours are being verified.

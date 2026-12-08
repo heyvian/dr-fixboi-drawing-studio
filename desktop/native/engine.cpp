@@ -111,7 +111,17 @@ void trim_polygon(Polygon& points, Polygon& next, const Plane& plane) {
 
 struct Page {
     double width, height, scale, origin_x, origin_y;
-    Point map(Point view) const { return {origin_x + view.x * scale, origin_y + view.y * scale, view.z}; }
+    double focal_distance, cut_depth, pivot_x, pivot_y;
+    Point map(Point view) const {
+        if (focal_distance > 0) {
+            const double distance = (std::max)(focal_distance * .01, focal_distance + cut_depth - view.z);
+            const double magnification = focal_distance / distance;
+            view.x = pivot_x + (view.x - pivot_x) * magnification;
+            view.y = pivot_y + (view.y - pivot_y) * magnification;
+            view.z = cut_depth + focal_distance * (magnification - 1);
+        }
+        return {origin_x + view.x * scale, origin_y + view.y * scale, view.z};
+    }
 };
 
 class Depth {
@@ -267,7 +277,8 @@ public:
                     bool ground, bool centered, bool outlines, bool fills,
                     const std::vector<std::array<int, 2>>& cad_complete,
                     const std::vector<std::array<double, 8>>& cad_edges,
-                    const std::vector<int>& analytic_objects, bool detail_depth) const {
+                    const std::vector<int>& analytic_objects, bool detail_depth,
+                    const std::array<double, 4>& perspective) const {
         if (styles.size() != object_count || !std::isfinite(azimuth) || !std::isfinite(elevation) ||
             !std::isfinite(width) || !std::isfinite(height) || width < 25 || height < 25 ||
             width > 1220 || height > 1220 || planes.size() > 80)
@@ -335,9 +346,12 @@ public:
                 }
                 const double scale = 1000 / denominator;
                 if (centered || captured_height <= epsilon) aim = {(xmin + xmax) / 2, (ymin + ymax) / 2, 0};
-                const Page page{width, height, scale,
-                                width / 2 - aim.x * scale + shift_x,
-                                ground ? height - 3 * margin - ymax * scale : (height - margin) / 2 - aim.y * scale + shift_y};
+                const double origin_x = width / 2 - aim.x * scale + shift_x;
+                const double origin_y = ground ? height - 3 * margin - ymax * scale : (height - margin) / 2 - aim.y * scale + shift_y;
+                const double focal_distance = perspective[0] > 0 ? (width - 2 * margin) * perspective[0] / (36 * scale) : 0;
+                const Page page{width, height, scale, origin_x, origin_y, focal_distance, perspective[1],
+                                (margin + perspective[2] * (width - 2 * margin) - origin_x) / scale,
+                                (margin + perspective[3] * content_height - origin_y) / scale};
                 mapping = {page.origin_x, page.origin_y, page.scale};
                 Depth depth(width, height, detail_depth);
                 for (const auto& face : faces) {

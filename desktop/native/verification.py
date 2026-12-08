@@ -1,5 +1,7 @@
 """Exercise the installed application through its native widgets, model readers and exporters."""
 import json
+from concurrent.futures import ThreadPoolExecutor
+from math import pi
 import os
 from pathlib import Path
 import re
@@ -13,7 +15,7 @@ from PySide6.QtCore import QCoreApplication
 from PySide6.QtTest import QTest
 
 import exports
-from drawing import floor_requests, make_scene, request, sheet_for
+from drawing import make_scene, request
 from model import open_model
 from project import Project
 
@@ -78,6 +80,11 @@ def self_test(report, Window, application):
         outcomes["original_surface_sections"] = frame["cadSections"]
         assert frame["cadSections"] == 2 and not frame["warnings"] and len(frame["cuts"]) > 10
         assert frame["curves"], "detail mode returned curved pen paths"
+        perspective = dict(work, settings=dict(project.settings, sectionProjection="perspective", sectionLens=22))
+        recessed = request(window.model, window.scene, project.manifest, perspective)
+        assert recessed["curves"]
+        assert not np.array_equal(recessed["ink"], frame["ink"])
+        assert np.allclose(recessed["cuts"], frame["cuts"])
         preview = request(window.model, window.scene, project.manifest, {**work, "geometryQuality": "fast"})
         assert len(preview["cuts"]) and preview["cadSections"] == 0 and not preview["curves"]
         # Compute the physical radius of the sphere's y=1 section after projection.
@@ -112,10 +119,11 @@ def self_test(report, Window, application):
         exports.psd(psd_file, sheet, 72)
         svg = svg_file.read_text(encoding="utf-8")
         assert "Section hatch" in svg
-        assert re.search(r'data-layer="Section edges"[^>]*><path[^>]* C[-0-9]', svg)
+        assert re.search(r'data-layer="Section edges"[^>]*>.*?<path[^>]* C[-0-9]', svg)
         assert b"/Subtype /Image" not in pdf_file.read_bytes() and pdf_file.read_bytes().startswith(b"%PDF-")
         from psd_tools import PSDImage
-        assert "Section hatch" in [layer.name for layer in PSDImage.open(psd_file)]
+        psd = PSDImage.open(psd_file)
+        assert "Section hatch" in [layer.name for layer in psd.descendants()]
 
         saved = temp / "round-trip.fixboi"
         project.save(saved)
@@ -137,37 +145,54 @@ def self_test(report, Window, application):
         wait_for(lambda: not window.importing)
         assert not window.banner.isVisible()
         assert window.project.settings["viewTitle"].endswith(" edited")
+        assert window.progress.begin("Preparing floor set…", window.model, "fast", window.project.working, floors=True)
+        window.progress.set_floor(2, 4)
+        assert "2 of 4 sheets" in window.statusBar().currentMessage()
+        window.progress.finish(remember=False)
         outcomes["rhino_snapshot_replacement"] = True
         outcomes["exports"] = ["editable SVG", "vector PDF", "layered PSD"]
         outcomes["project_round_trip"] = True
+        outcomes["section_perspective"] = True
         window.close()
         app.processEvents()
     Path(report).write_text(json.dumps(outcomes, indent=2) + "\n", encoding="utf-8")
 
 
 def benchmark(path, repetitions=5):
+    start = perf_counter()
     project, model = open_model(path, None)
+    import_seconds = perf_counter() - start
+    start = perf_counter()
     scene = make_scene(model)
-    results = {}
-    for label, view, planes in (
-        ("Hidden-line removal", "axo", []),
-        ("Section cut", "aligned", [dict(id=1, axis="vertical", angle=90, offset=0, flip=False, floor=None)]),
-        ("Four floor drawings", "plan", []),
-    ):
-        project.settings.update(view=view, planes=planes, paper="tabloid", selected=1)
-        times = []
-        for trial in range(repetitions + 1):
-            start = perf_counter()
-            if view == "plan":
-                height = model.high[1] - model.low[1]
-                project.settings["storey"] = height / 4
-                frames = floor_requests(model, scene, project.manifest, project.working)
-            else:
-                frames = [request(model, scene, project.manifest, project.working)]
-            elapsed = perf_counter() - start
-            assert all(len(frame["ink"]) or len(frame["cuts"]) for frame in frames)
-            if trial:
-                times.append(elapsed)
-        results[label] = {"seconds": float(np.median(times)), "pages": len(frames),
-                          "visible_strokes": sum(len(frame["ink"]) for frame in frames)}
-    return {"triangles": model.triangle_count, "workspace": "Native C++", "results": results}
+    setup_seconds = perf_counter() - start
+    common = {"paper": "tabloid", "planes": [], "scale": "auto", "placement": {"fit": True},
+              "pens": {"silhouette": True, "widths": [.5, .25]}}
+    aligned = dict(id=1, axis="vertical", angle=90, offset=0, flip=False, floor=None)
+    floors = [model.high[1] * (i + 1) / 5 for i in range(4)]
+    cases = (
+        ("Hidden-line removal", dict(common, view="nav"), {"az": pi / 4, "el": pi / 5}, ()),
+        ("Section cut", dict(common, view="aligned", selected=1, planes=[aligned]), None, ()),
+        ("Four floor drawings", dict(common, view="plan", viewHeadings={"plan": 180}), None, floors),
+    )
+    results = []
+    for quality in ("fast", "medium"):
+        for label, settings, base, levels in cases:
+            work = {"settings": settings, "base": base, "geometryQuality": quality}
+            times = []
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                for trial in range(repetitions + 1):
+                    start = perf_counter()
+                    if levels:
+                        pending = [pool.submit(request, model, scene, project.manifest, work, floor_height=level)
+                                   for level in levels]
+                        frames = [job.result() for job in pending]
+                    else:
+                        frames = [request(model, scene, project.manifest, work)]
+                    elapsed = perf_counter() - start
+                    assert all(len(frame["ink"]) or len(frame["cuts"]) or frame["outlines"] for frame in frames)
+                    if trial:
+                        times.append(elapsed)
+            results.append({"operation": label, "quality": quality, "medianSeconds": float(np.median(times)),
+                            "visibleStrokes": sum(len(frame["ink"]) for frame in frames)})
+    return {"triangles": model.triangle_count, "platform": sys.platform, "repetitions": repetitions,
+            "importSeconds": import_seconds, "engineSetupSeconds": setup_seconds, "results": results}

@@ -90,7 +90,7 @@ def install_and_verify_relaunch(channel, expected, native=False):
     with tempfile.TemporaryDirectory(prefix="Drawing Studio update test ") as directory:
         marker = Path(directory) / "native-relaunch.json"
         if native:
-            environment.update(STUDIO_NATIVE_UPDATE_TEST=str(marker), QT_QPA_PLATFORM="offscreen")
+            environment.update(STUDIO_NATIVE_UPDATE_TEST=str(marker))
         controller = Path(directory) / "update-test.qs"
         controller.write_text("""
 function Controller() { installer.autoRejectMessageBoxes(); }

@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path
 import sys
+from uuid import uuid4
 
 import numpy as np
 from PySide6.QtCore import QEvent, QSettings, QTimer, Qt, Signal
@@ -410,6 +411,9 @@ class Window(QMainWindow):
         self.paper_size = combo(PAPER_LABELS)
         self.paper_size.currentIndexChanged.connect(lambda: self.setting("paper", self.paper_size.currentData()))
         form.addRow("Paper size", self.paper_size)
+        custom = QPushButton("Custom paper size…")
+        custom.clicked.connect(self.custom_paper)
+        form.addRow(custom)
         self.orientation = combo({"landscape": "Landscape", "portrait": "Portrait"})
         self.orientation.currentIndexChanged.connect(lambda: self.setting("orientation", self.orientation.currentData()))
         form.addRow("Orientation", self.orientation)
@@ -516,6 +520,19 @@ class Window(QMainWindow):
         align = QPushButton("Align view to plane")
         align.clicked.connect(lambda: self.projection("aligned"))
         form.addRow(align)
+        self.section_projection = combo({"orthographic": "Orthographic", "perspective": "Section perspective"})
+        self.section_projection.currentIndexChanged.connect(lambda:
+            self.setting("sectionProjection", self.section_projection.currentData()))
+        form.addRow("Section projection", self.section_projection)
+        self.section_lens = numeric(8, 200, 1, 0)
+        self.section_lens.valueChanged.connect(lambda value: self.setting("sectionLens", value))
+        form.addRow("Lens (mm)", self.section_lens)
+        self.section_origin_x = numeric(0, 100, 5, 0)
+        self.section_origin_x.valueChanged.connect(lambda value: self.change_section_origin(0, value))
+        form.addRow("Perspective origin X (%)", self.section_origin_x)
+        self.section_origin_y = numeric(0, 100, 5, 0)
+        self.section_origin_y.valueChanged.connect(lambda value: self.change_section_origin(1, value))
+        form.addRow("Perspective origin Y (%)", self.section_origin_y)
         self.storey = numeric(1, 20, .1)
         self.storey.valueChanged.connect(lambda value: self.setting("storey", value))
         form.addRow("Storey height (m)", self.storey)
@@ -794,6 +811,11 @@ class Window(QMainWindow):
             select(self.cut_treatment, settings.get("cutTreatment", "solid"))
             self.hatch_spacing.setValue(settings.get("hatchSpacing", 2))
             self.storey.setValue(settings.get("storey", self.model.storey))
+            select(self.section_projection, settings.get("sectionProjection", "orthographic"))
+            self.section_lens.setValue(settings.get("sectionLens", 35))
+            point = settings.get("sectionPoint", [.5, .5])
+            self.section_origin_x.setValue(point[0] * 100)
+            self.section_origin_y.setValue(point[1] * 100)
             select(self.volume_mode, settings.get("volumeMode", "inside"))
             self.volumes.clear()
             tags = {"box": "Prism", "spheroid": "Spheroid", "model": "Model object"}
@@ -869,6 +891,50 @@ class Window(QMainWindow):
         if color.isValid():
             self.pen_setting(key, color.name()) if pen else self.setting(key, color.name())
             self.sync_controls()
+
+    def custom_paper(self):
+        if not self.project:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Custom paper size")
+        form = QFormLayout(dialog)
+        name = QLineEdit()
+        name.setMaxLength(60)
+        form.addRow("Name", name)
+        units = combo({"mm": "Millimetres", "in": "Inches"})
+        form.addRow("Units", units)
+        width, height = numeric(101.6, 1219.2, 1, 2), numeric(101.6, 1219.2, 1, 2)
+        width.setValue(420)
+        height.setValue(297)
+        form.addRow("Width", width)
+        form.addRow("Height", height)
+
+        def convert():
+            inches = units.currentData() == "in"
+            factor = 1 / 25.4 if inches else 25.4
+            for field in (width, height):
+                value = field.value() * factor
+                field.setRange(4, 48) if inches else field.setRange(101.6, 1219.2)
+                field.setValue(value)
+
+        units.currentIndexChanged.connect(convert)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(False)
+        name.textChanged.connect(lambda text: buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(bool(text.strip())))
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        form.addRow(buttons)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            factor = 1 / 25.4 if units.currentData() == "mm" else 1
+            id = "custom-" + uuid4().hex
+            self.project.manifest["drawings"].setdefault("papers", []).append({
+                "id": id, "name": name.text().strip(), "unit": units.currentData(),
+                "width": width.value() * factor, "height": height.value() * factor
+            })
+            self.project.settings["paper"] = id
+            self.project.settings["orientation"] = "landscape" if width.value() >= height.value() else "portrait"
+            self.sync_controls()
+            self.queue_sheet()
 
     def change_title(self, index, value):
         if self.syncing or not self.project:
@@ -1003,6 +1069,11 @@ class Window(QMainWindow):
             plane[key] = value
             if key in ("axis", "offset"):
                 self.sync_controls()
+            self.queue_sheet()
+
+    def change_section_origin(self, axis, value):
+        if not self.syncing and self.project:
+            self.project.settings.setdefault("sectionPoint", [.5, .5])[axis] = value / 100
             self.queue_sheet()
 
     def set_plane_offset(self, value):
@@ -1326,10 +1397,15 @@ class Window(QMainWindow):
 
 class Application(QApplication):
     window = None
+    pending_file = None
 
     def event(self, event):
-        if event.type() == QEvent.Type.FileOpen and self.window and event.file():
-            self.window.open_path(Path(event.file()))
+        if event.type() == QEvent.Type.FileOpen and event.file():
+            path = Path(event.file())
+            if self.window:
+                self.window.open_path(path)
+            else:
+                self.pending_file = path
             return True
         return super().event(event)
 
@@ -1364,6 +1440,8 @@ def run():
 
         print(json.dumps(benchmark(args.benchmark), indent=2))
         return 0
+    if os.getenv("STUDIO_NATIVE_UPDATE_TEST"):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     app = application()
     app.window = Window()
     app.window.show()
@@ -1376,8 +1454,9 @@ def run():
             app.window.close()
 
         QTimer.singleShot(0, verify_relaunch)
-    if args.file:
-        QTimer.singleShot(0, lambda: app.window.open_path(args.file))
+    path = args.file or app.pending_file
+    if path:
+        QTimer.singleShot(0, lambda: app.window.open_path(path))
     return app.exec()
 
 

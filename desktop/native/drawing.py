@@ -115,6 +115,8 @@ def title_for(model, working, suffix=""):
         suggested = "Captured view"
     if view == "aligned" and cut_plane(settings):
         suggested = "Plan section" if cut_plane(settings)["axis"] == "horizontal" else "Section"
+        if settings.get("sectionProjection") == "perspective":
+            suggested = ("Plan" if cut_plane(settings)["axis"] == "horizontal" else "Section") + " perspective"
     if view == "plan" and settings.get("planSheet") == "floors":
         suggested = "Floor plans"
     label = settings.get("viewTitle", "").strip()
@@ -146,6 +148,13 @@ def request(model, scene, manifest, working, *, floor_height=None, denominator=N
     if floor_height is not None:
         planes = [p for p in planes if p[1] == 0] + [[0, 1, 0, floor_height]]
         camera = {"az": camera["az"], "el": pi / 2}
+    perspective = [0, 0, .5, .5]
+    if floor_height is None and settings.get("view") == "aligned" and settings.get("sectionProjection") == "perspective":
+        plane = cut_plane(settings)
+        if plane:
+            equation = plane_equation(plane, storey)
+            point = settings.get("sectionPoint", [.5, .5])
+            perspective = [float(settings.get("sectionLens", 35)), equation[3], *point]
     hidden = set(working.get("hiddenLayers", ()))
     styles = [0 if obj.layer.key in hidden else 2 if obj.glazing and settings.get("glazing") else 1
               for obj in model.objects]
@@ -171,7 +180,7 @@ def request(model, scene, manifest, working, *, floor_height=None, denominator=N
                 if len(cubics) and all(np.all(cubics @ np.asarray(side[:3]) <= side[3] + 1e-7)
                                        for j, side in enumerate(planes) if j != plane_index):
                     curves[plane_index, index] = cubics
-    if quality == "detail":
+    if quality == "detail" and not perspective[0]:
         solids = [(index, obj) for index, obj in enumerate(model.objects) if styles[index] and len(obj.triangles)]
         if solids and all(obj.cad and styles[index] == 1 for index, obj in solids):
             from cad import visible_curves
@@ -191,7 +200,7 @@ def request(model, scene, manifest, working, *, floor_height=None, denominator=N
         base.get("target", [0, 0, 0]), base.get("halfHeight", 0) if framed else 0,
         placement.get("x", 0), placement.get("y", 0), bool(placement.get("ground")),
         bool(placement.get("center")), bool(pens.get("silhouette") or pens.get("componentOutlines")),
-        settings.get("mode") in ("flat", "color"), exact, edges, list(outlines), quality != "fast"
+        settings.get("mode") in ("flat", "color"), exact, edges, list(outlines), quality != "fast", perspective
     )
     result.update({"paper": (width, height), "camera": camera, "cadSections": len(exact),
                    "curves": curves, "outlines": outlines, "warnings": warnings, "model": model})
