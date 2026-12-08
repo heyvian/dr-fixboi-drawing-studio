@@ -1,15 +1,19 @@
 """Upgrade an installed test build using a local Qt Installer Framework repository."""
 import argparse
+import hashlib
 import json
 import os
+import platform
+import re
 import socket
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
+from urllib.request import urlopen
 
-from install_test import installed_app
+from install_test import install_package, installed_app
 from updater import available_version
 
 DESKTOP = Path(__file__).resolve().parent
@@ -54,31 +58,92 @@ def verify_updater_waits_for_exit():
             raise RuntimeError("The maintenance tool did not start with --updater after Drawing Studio exited.")
 
 
-def run(root, repository, project):
+def published_installer(site, expected, work):
+    base = site.rstrip("/") + "/"
+    with urlopen(base + "downloads/manifest.json", timeout=40) as response:
+        releases = json.load(response)
+    release = next((item for item in releases if re.fullmatch(r"desktop-v\d+\.\d+\.\d+", item["tag_name"])), None)
+    if release is None:
+        raise RuntimeError("The website did not list an official desktop release to upgrade.")
+    previous = release["tag_name"].removeprefix("desktop-v")
+    if tuple(map(int, previous.split("."))) >= tuple(map(int, expected.split("."))):
+        print(f"The website already serves V{previous}. No older public release to upgrade.")
+        return None
+
+    if sys.platform == "darwin":
+        arch = {"arm64": "arm64", "x86_64": "x64"}[platform.machine()]
+        filename = f"DrawingStudio-Setup-macOS-{arch}.zip"
+    else:
+        filename = "DrawingStudio-Setup-Windows-x64.exe"
+    asset = next((item for item in release["assets"] if item["name"] == filename), None)
+    if asset is None:
+        raise RuntimeError(f"The public release is missing {filename}.")
+    path = f"downloads/{release['tag_name']}/{filename}"
+    if asset["browser_download_url"] != path:
+        raise RuntimeError("The public installer URL did not match the release manifest.")
+    package = work / filename
+    checksum = hashlib.sha256()
+    with urlopen(base + path, timeout=120) as response, package.open("wb") as output:
+        while chunk := response.read(1024 * 1024):
+            output.write(chunk)
+            checksum.update(chunk)
+    if package.stat().st_size != asset["size"] or checksum.hexdigest() != asset["sha256"]:
+        raise RuntimeError("The previous public installer did not match its checksum.")
+    print(f"Verified the public V{previous} installer for the upgrade test.")
+    if sys.platform == "darwin":
+        subprocess.run(["ditto", "-x", "-k", str(package), str(work)], check=True)
+        [package] = work.glob("DrawingStudio-*-Installer.app")
+    return package
+
+
+def run(root, repository, project, native=False, published_site=None):
     verify_updater_waits_for_exit()
+    expected = json.loads((DESKTOP.parent / "package.json").read_text(encoding="utf-8"))["version"]
+    if published_site:
+        with tempfile.TemporaryDirectory(prefix="Drawing Studio public installer ") as directory:
+            package = published_installer(published_site, expected, Path(directory))
+            if package is None:
+                return
+            install_package(package, root)
     command = "DrawingStudioMaintenance"
     updater = (
         root / f"{command}.app" / "Contents" / "MacOS" / command
         if sys.platform == "darwin" else root / f"{command}.exe"
     )
-    expected = json.loads((DESKTOP.parent / "package.json").read_text(encoding="utf-8"))["version"]
     channel = [str(updater), "--set-temp-repository", repository.resolve().as_uri()]
     result = subprocess.run([*channel, "check-updates"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, check=True, timeout=120)
     if available_version(result.stdout) != expected:
         raise RuntimeError("The maintenance tool did not find the expected version.\n" + result.stdout)
-    install_and_verify_relaunch(channel, expected)
+    install_and_verify_relaunch(channel, expected, native)
+    if native:
+        browser_runtime = next((path for path in root.rglob("*") if
+                                any(name in path.name.lower() for name in ("qtwebengine", "chromium", "webview2"))), None)
+        if browser_runtime:
+            raise RuntimeError(f"The upgraded installation still contains {browser_runtime.name}.")
+        with tempfile.TemporaryDirectory(prefix="Drawing Studio native update ") as directory:
+            report = Path(directory) / "updated-app.json"
+            args = ["--project-in", str(project.resolve())] if project else []
+            subprocess.run([str(installed_app(root)), "--self-test", str(report), *args], check=True, timeout=240)
+            if not report.is_file():
+                raise RuntimeError("The updated native app did not write its test report.")
+        return
     subprocess.run([
         sys.executable, str(DESKTOP / "test_run.py"), "--app", str(installed_app(root)), "--project-in", str(project),
     ], check=True)
 
 
-def install_and_verify_relaunch(channel, expected):
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        endpoint = f"127.0.0.1:{listener.getsockname()[1]}"
-    environment = {**os.environ, "QTWEBENGINE_REMOTE_DEBUGGING": endpoint, "STUDIO_CDP": "http://" + endpoint}
+def install_and_verify_relaunch(channel, expected, native=False):
+    environment = dict(os.environ)
+    if not native:
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            endpoint = f"127.0.0.1:{listener.getsockname()[1]}"
+        environment.update(QTWEBENGINE_REMOTE_DEBUGGING=endpoint, STUDIO_CDP="http://" + endpoint)
     with tempfile.TemporaryDirectory(prefix="Drawing Studio update test ") as directory:
+        marker = Path(directory) / "native-relaunch.json"
+        if native:
+            environment.update(STUDIO_NATIVE_UPDATE_TEST=str(marker))
         controller = Path(directory) / "update-test.qs"
         controller.write_text("""
 function Controller() { installer.autoRejectMessageBoxes(); }
@@ -95,6 +160,14 @@ Controller.prototype.ReadyForInstallationPageCallback = function() { gui.clickBu
         flags = subprocess.DETACHED_PROCESS if sys.platform == "win32" else 0
         subprocess.run([*channel, "--updater", "--script", str(controller)],
                        env=environment, creationflags=flags, check=True, timeout=600)
+        if native:
+            deadline = time.monotonic() + 75
+            while not marker.is_file() and time.monotonic() < deadline:
+                time.sleep(0.1)
+            if not marker.is_file() or json.loads(marker.read_text(encoding="utf-8")) != expected:
+                raise RuntimeError("The updater did not reopen the expected native application version.")
+            print("The updater reopened the browser-free Drawing Studio.")
+            return
         subprocess.run(["node", "-e", """
 const { openWorkspace, runWorkspaceTest } = require('./tests/workspace-backend.cjs');
 const assert = require('node:assert/strict');
@@ -115,6 +188,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--repository", type=Path, default=DESKTOP / "dist" / "updates")
-    parser.add_argument("--project", type=Path, required=True)
+    parser.add_argument("--project", type=Path)
+    parser.add_argument("--native", action="store_true")
+    parser.add_argument("--published-site", help="Install the current public build before testing the update")
     args = parser.parse_args()
-    run(args.root.resolve(), args.repository, args.project)
+    if not args.native and not args.project:
+        parser.error("--project is required for the web workspace")
+    run(args.root.resolve(), args.repository, args.project, args.native, args.published_site)

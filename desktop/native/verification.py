@@ -1,0 +1,257 @@
+"""Exercise the installed application through its native widgets, model readers and exporters."""
+import json
+from concurrent.futures import ThreadPoolExecutor
+from math import pi
+import os
+from pathlib import Path
+import re
+import sys
+from tempfile import TemporaryDirectory
+from time import monotonic, perf_counter
+
+import numpy as np
+import rhino3dm as rhino
+from PySide6.QtCore import QCoreApplication
+from PySide6.QtTest import QTest
+
+import exports
+from drawing import make_scene, request, sheet_for
+from model import open_model
+from project import Project
+
+
+def wait_for(predicate, timeout=45):
+    end = monotonic() + timeout
+    while monotonic() < end:
+        QCoreApplication.processEvents()
+        if predicate():
+            return
+        QTest.qWait(20)
+    raise AssertionError("The native window did not complete its task.")
+
+
+def rhino_fixture(path):
+    file = rhino.File3dm()
+    file.Settings.ModelUnitSystem = rhino.UnitSystem.Meters
+    sphere = rhino.Sphere(rhino.Point3d(0, 0, 2), 2)
+    box = rhino.BoundingBox(rhino.Point3d(3, 0, 0), rhino.Point3d(5, 2, 3))
+    for brep in (rhino.Brep.CreateFromSphere(sphere), rhino.Brep.CreateFromBoundingBox(box)):
+        assert all(face.GetMesh(rhino.MeshType.Render) is None for face in brep.Faces)
+        file.Objects.AddBrep(brep)
+    assert file.Write(str(path), 8)
+
+
+def mixed_visibility(path):
+    document = rhino.File3dm()
+    document.Settings.ModelUnitSystem = rhino.UnitSystem.Meters
+    sphere = rhino.Sphere(rhino.Point3d(0, 0, 2), 2)
+    document.Objects.AddBrep(rhino.Brep.CreateFromSphere(sphere))
+    screen = rhino.Mesh()
+    for x, y in ((0, -3), (3, -3), (3, 3), (0, 3)):
+        screen.Vertices.Add(x, y, 8)
+    screen.Faces.AddFace(0, 1, 2, 3)
+    document.Objects.AddMesh(screen)
+    assert document.Write(str(path), 8)
+    project, model = open_model(path, None)
+    project.settings["view"] = "plan"
+    frame = request(model, make_scene(model), project.manifest, project.working)
+    assert len(frame["depthCurves"]) and not frame["warnings"]
+    origin_x, _, scale = frame["mapping"]
+    boundary = origin_x - model.datum[0] * scale
+    assert np.max(frame["depthCurves"][:, ::2]) < boundary + .05
+
+
+def self_test(report, Window, application, project_in=None, project_out=None):
+    # The test drives the actual widgets and drawing pipeline. It can run without a windowing
+    # session on hosted build workers, where hardware OpenGL may be unavailable.
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    app = application()
+    window = app.window = Window()
+    window.show()
+    outcomes = {}
+    if project_in is not None:
+        original = Project.read(project_in)
+        window.open_path(project_in)
+        wait_for(lambda: not window.importing)
+        assert window.project is not None, window.statusBar().currentMessage()
+        window.show_mode("draw")
+        wait_for(lambda: window.current_sheet is not None)
+        assert window.project.manifest["drawings"] == original.manifest["drawings"]
+        assert window.project.model_bytes == original.model_bytes
+        if project_out is not None:
+            window.project.save(project_out)
+        outcomes["cross_platform_project"] = True
+    with TemporaryDirectory(prefix="native-drawing-studio-") as temp:
+        temp = Path(temp)
+        source = temp / "original-breps.3dm"
+        rhino_fixture(source)
+        window.open_path(source)
+        wait_for(lambda: not window.importing)
+        assert window.model is not None, window.statusBar().currentMessage()
+        assert len(window.model.objects) == 2 and not window.model.warnings, window.model.warnings
+        assert window.model.triangle_count > 500
+        assert all(obj.cad is not None for obj in window.model.objects)
+        assert window.linked == source
+        outcomes["native_brep_triangles"] = window.model.triangle_count
+        sphere = window.model.objects[0].triangles
+        hit = window.scene.pick((sphere.min(axis=(0, 1)) + sphere.max(axis=(0, 1))) / 2,
+                                [0, 1, 0], [1, 1], [])
+        assert hit is not None and abs(hit[1] - sphere[..., 1].max()) < .01
+
+        work, project = window.project.working, window.project
+        for projection in ("axo", "plan", "elevation", "nav"):
+            project.settings["view"] = projection
+            outline = request(window.model, window.scene, project.manifest, work)
+            assert outline["outlines"] and not outline["warnings"], (projection, outline["warnings"])
+        project.settings["view"] = "axo"
+        mesh_view = request(window.model, window.scene, project.manifest, {**work, "geometryQuality": "medium"})
+        assert not mesh_view["outlines"] and len(mesh_view["ink"])
+        assert len(mesh_view["model"].objects[0].triangles) > len(window.model.objects[0].triangles)
+        outcomes["curved_visible_silhouettes"] = True
+        mixed_visibility(temp / "mesh-occlusion.3dm")
+        outcomes["mesh_occlusion_of_curved_silhouettes"] = True
+        project.settings.update(view="aligned", paper="a3", viewTitle="Native B-rep test",
+                                planes=[dict(id=1, axis="horizontal", angle=0, offset=1, flip=False, floor=None)],
+                                selected=1, cutTreatment="crosshatch", showNorthArrow=False, showScaleBar=False)
+        start = perf_counter()
+        frame = request(window.model, window.scene, project.manifest, work)
+        outcomes["section_seconds"] = perf_counter() - start
+        outcomes["original_surface_sections"] = frame["cadSections"]
+        assert frame["cadSections"] == 2 and not frame["warnings"] and len(frame["cuts"]) > 10
+        assert frame["curves"], "detail mode returned curved pen paths"
+        perspective = dict(work, settings=dict(project.settings, sectionProjection="perspective", sectionLens=22))
+        recessed = request(window.model, window.scene, project.manifest, perspective)
+        assert recessed["curves"]
+        assert not np.array_equal(recessed["ink"], frame["ink"])
+        assert np.allclose(recessed["cuts"], frame["cuts"])
+        camera_perspective = dict(perspective, settings=dict(perspective["settings"], sectionOrigin="camera",
+            sectionCamera={"az": 0, "el": pi / 2, "target": [1, 5, 0], "halfWidth": 3}))
+        camera_frame = request(window.model, window.scene, project.manifest, camera_perspective)
+        assert not camera_frame["warnings"] and not np.array_equal(camera_frame["ink"], recessed["ink"])
+        assert np.allclose(camera_frame["cuts"], recessed["cuts"])
+        preview = request(window.model, window.scene, project.manifest, {**work, "geometryQuality": "fast"})
+        assert len(preview["cuts"]) and preview["cadSections"] == 0 and not preview["curves"]
+        # Compute the physical radius of the sphere's y=1 section after projection.
+        sphere_edges = frame["cuts"][frame["cuts"][:, 5] == 0, :4].reshape(-1, 2)
+        centre = (sphere_edges.min(axis=0) + sphere_edges.max(axis=0)) / 2
+        radius = np.linalg.norm(sphere_edges - centre, axis=1) * frame["denominator"] / 1000
+        assert np.allclose(radius, np.sqrt(3), atol=.0015), radius
+        volume_case = dict(work, settings=dict(project.settings))
+        box = window.model.objects[1].triangles
+        centre = ((box.min(axis=(0, 1)) + box.max(axis=(0, 1))) / 2).tolist()
+        volume_case["settings"].update(
+            volumes=[dict(kind="spheroid", id=1, center=centre, size=[1, 1, 1])], volumeMode="inside",
+            planes=[dict(id=1, axis="horizontal", angle=0, offset=centre[1], flip=False, floor=None)])
+        clipped = request(window.model, window.scene, project.manifest, volume_case)
+        assert len(clipped["model"].objects) == 1 and not clipped["warnings"]
+        assert clipped["curves"], "spheroid clipping produced a curved CAD section"
+        diameter = np.ptp(clipped["cuts"][:, :4].reshape(-1, 2), axis=0) * clipped["denominator"] / 1000
+        assert np.allclose(diameter, 1, atol=.0015), diameter
+        outcomes["curved_spheroid_clip"] = True
+        volume_case["settings"].update(view="axo", planes=[])
+        cap_view = request(window.model, window.scene, project.manifest, volume_case)
+        assert len(cap_view["cutSurfaces"]) and not cap_view["warnings"]
+        assert "Clipping object hatch" in sheet_for(window.model, volume_case, cap_view).layers
+        volume_case["settings"]["cutTreatment"] = "solid"
+        assert "Clipping object fill" in sheet_for(window.model, volume_case, cap_view).layers
+        outcomes["clipping_object_fills_and_hatches"] = True
+        for source_index, target_index in ((0, 1), (1, 0)):
+            geometry = window.model.objects[target_index].triangles
+            position = ((geometry.min(axis=(0, 1)) + geometry.max(axis=(0, 1))) / 2).tolist()
+            volume_case["settings"].update(view="axo", planes=[], volumes=[
+                dict(kind="model", id=1, center=position, size=[1, 1, 1], objectId=window.model.objects[source_index].id)
+            ])
+            model_clip = request(window.model, window.scene, project.manifest, volume_case)
+            assert not model_clip["warnings"]
+            assert [item.id for item in model_clip["model"].objects] == [window.model.objects[target_index].id]
+        outcomes["imported_cad_clipping_objects"] = True
+
+        window.show_mode("draw")
+        wait_for(lambda: window.current_sheet is not None)
+        assert window.current_sheet.title.endswith("Native B-rep test")
+        window.tabs.setCurrentIndex(1)
+        window.titles[3].setFocus()
+        QTest.keyClicks(window.titles[3], " edited")
+        assert window.current_sheet.title.endswith("Native B-rep test edited")
+        svg_file, pdf_file, psd_file = (temp / ("test." + extension) for extension in ("svg", "pdf", "psd"))
+        sheet = window.current_sheet
+        exports.svg(svg_file, sheet)
+        exports.pdf(pdf_file, [sheet])
+        exports.psd(psd_file, sheet, 72)
+        svg = svg_file.read_text(encoding="utf-8")
+        assert "Section hatch" in svg
+        assert re.search(r'data-layer="Section edges"[^>]*>.*?<path[^>]* C[-0-9]', svg)
+        assert b"/Subtype /Image" not in pdf_file.read_bytes() and pdf_file.read_bytes().startswith(b"%PDF-")
+        from psd_tools import PSDImage
+        psd = PSDImage.open(psd_file)
+        assert "Section hatch" in [layer.name for layer in psd.descendants()]
+
+        saved = temp / "round-trip.fixboi"
+        project.save(saved)
+        assert Project.read(saved).manifest == project.manifest
+        assert Project.read(saved).model_bytes == source.read_bytes()
+        assert not any("WebEngine" in name or "WebChannel" in name for name in sys.modules)
+
+        # A plugin snapshot is replaced atomically. Detect the replacement and apply it through
+        # the same file-watch controls used for a Rhino save.
+        replacement = temp / "snapshot.3dm"
+        rhino_fixture(replacement)
+        replacement.replace(source)
+        window.inspect_link()
+        window.inspect_link()
+        assert window.apply_link.isVisible()
+        window.update_linked()
+        wait_for(lambda: not window.importing)
+        assert not window.banner.isVisible()
+        assert window.project.settings["viewTitle"].endswith(" edited")
+        assert window.progress.begin("Preparing floor set…", window.model, "fast", window.project.working, floors=True)
+        window.progress.set_floor(2, 4)
+        assert "2 of 4 sheets" in window.statusBar().currentMessage()
+        window.progress.finish(remember=False)
+        outcomes["rhino_snapshot_replacement"] = True
+        outcomes["exports"] = ["editable SVG", "vector PDF", "layered PSD"]
+        outcomes["project_round_trip"] = True
+        outcomes["section_perspective"] = True
+        window.close()
+        app.processEvents()
+    Path(report).write_text(json.dumps(outcomes, indent=2) + "\n", encoding="utf-8")
+
+
+def benchmark(path, repetitions=5):
+    start = perf_counter()
+    project, model = open_model(path, None)
+    import_seconds = perf_counter() - start
+    start = perf_counter()
+    scene = make_scene(model)
+    setup_seconds = perf_counter() - start
+    common = {"paper": "tabloid", "planes": [], "scale": "auto", "placement": {"fit": True},
+              "pens": {"silhouette": True, "widths": [.5, .25]}}
+    aligned = dict(id=1, axis="vertical", angle=90, offset=0, flip=False, floor=None)
+    floors = [model.high[1] * (i + 1) / 5 for i in range(4)]
+    cases = (
+        ("Hidden-line removal", dict(common, view="nav"), {"az": pi / 4, "el": pi / 5}, ()),
+        ("Section cut", dict(common, view="aligned", selected=1, planes=[aligned]), None, ()),
+        ("Four floor drawings", dict(common, view="plan", viewHeadings={"plan": 180}), None, floors),
+    )
+    results = []
+    for quality in ("fast", "medium"):
+        for label, settings, base, levels in cases:
+            work = {"settings": settings, "base": base, "geometryQuality": quality}
+            times = []
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                for trial in range(repetitions + 1):
+                    start = perf_counter()
+                    if levels:
+                        pending = [pool.submit(request, model, scene, project.manifest, work, floor_height=level)
+                                   for level in levels]
+                        frames = [job.result() for job in pending]
+                    else:
+                        frames = [request(model, scene, project.manifest, work)]
+                    elapsed = perf_counter() - start
+                    assert all(len(frame["ink"]) or len(frame["cuts"]) or frame["outlines"] for frame in frames)
+                    if trial:
+                        times.append(elapsed)
+            results.append({"operation": label, "quality": quality, "medianSeconds": float(np.median(times)),
+                            "visibleStrokes": sum(len(frame["ink"]) for frame in frames)})
+    return {"triangles": model.triangle_count, "platform": sys.platform, "repetitions": repetitions,
+            "importSeconds": import_seconds, "engineSetupSeconds": setup_seconds, "results": results}

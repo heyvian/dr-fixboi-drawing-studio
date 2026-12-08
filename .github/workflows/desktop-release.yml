@@ -29,7 +29,7 @@ jobs:
           setup-python: false
           tools: 'tools_ifw,qt.tools.ifw.47'
       - run: npm ci --no-audit --no-fund
-      - run: python -m pip install -r desktop/requirements.txt
+      - run: python -m pip install -r desktop/native/requirements.txt
       - run: python desktop/build.py
         env:
           STUDIO_FEEDBACK_URL: ${{ vars.STUDIO_FEEDBACK_URL }}
@@ -43,7 +43,7 @@ jobs:
           endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
           signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
           certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
-          files: ${{ github.workspace }}\desktop\dist\Drawing Studio\Drawing Studio.exe
+          files: ${{ github.workspace }}\desktop\dist\native\Drawing Studio\Drawing Studio.exe
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
       - name: Package the signed application and update repository
@@ -58,13 +58,13 @@ jobs:
           endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
           signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
           certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
-          files-folder: ${{ github.workspace }}\desktop\dist
+          files-folder: ${{ github.workspace }}\desktop\dist\native
           files-folder-filter: exe
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
       - name: Verify Authenticode signatures
         run: |
-          $files = @(Get-Item 'desktop/dist/Drawing Studio/Drawing Studio.exe') + @(Get-ChildItem 'desktop/dist/*-Installer.exe')
+          $files = @(Get-Item 'desktop/dist/native/Drawing Studio/Drawing Studio.exe') + @(Get-ChildItem 'desktop/dist/native/*-Installer.exe')
           foreach ($file in $files) {
             if ((Get-AuthenticodeSignature $file.FullName).Status -ne 'Valid') { throw "Signature failed for $($file.Name)" }
           }
@@ -72,8 +72,8 @@ jobs:
         with:
           name: drawing-studio-windows-signed
           path: |
-            desktop/dist/*-Installer.exe
-            desktop/dist/updates/
+            desktop/dist/native/*-Installer.exe
+            desktop/dist/native/updates/
 
   macos:
     runs-on: macos-15
@@ -94,7 +94,7 @@ jobs:
           setup-python: false
           tools: 'tools_ifw,qt.tools.ifw.47'
       - run: npm ci --no-audit --no-fund
-      - run: python -m pip install -r desktop/requirements.txt
+      - run: python -m pip install -r desktop/native/requirements.txt
       - name: Sign, notarize, and package the application
         env:
           STUDIO_UPDATE_URL: ${{ vars.STUDIO_MACOS_UPDATE_URL }}
@@ -129,9 +129,9 @@ jobs:
             xcrun stapler validate "$bundle"
           }
           python desktop/build.py
-          notarize 'desktop/dist/Drawing Studio.app'
+          notarize 'desktop/dist/native/Drawing Studio.app'
           python desktop/build.py --installer-only --ifw-bin "$(dirname "$(command -v binarycreator)")"
-          installer="$(find desktop/dist -maxdepth 1 -name '*-Installer.app' -print -quit)"
+          installer="$(find desktop/dist/native -maxdepth 1 -name '*-Installer.app' -print -quit)"
           codesign --verify --deep --strict "$installer"
           notarize "$installer"
           ditto -c -k --keepParent "$installer" drawing-studio-macos-signed.zip
@@ -140,4 +140,4 @@ jobs:
           name: drawing-studio-macos-signed
           path: |
             drawing-studio-macos-signed.zip
-            desktop/dist/updates/
+            desktop/dist/native/updates/

@@ -144,7 +144,9 @@ function findSources() {
       step.name === `Install and smoke-test on ${platform}` && step.conclusion === 'success');
     const approvedFirstRelease = main && run.id === firstRelease.id && run.head_sha === firstRelease.commit;
     const passedBothInstalls = main && passedInstall('windows', 'Windows') && passedInstall('macos', 'macOS');
-    const releaseChecksPassed = approvedFirstRelease || passedBothInstalls || installerJobs.every(passed);
+    const verifiesPublicUpgrade = jobs.some(({ steps }) => steps?.some(({ name }) => name === 'Verify upgrade from the public release'));
+    const releaseChecksPassed = verifiesPublicUpgrade ? run.conclusion === 'success' && installerJobs.every(passed)
+      : approvedFirstRelease || passedBothInstalls || installerJobs.every(passed);
     if (!passed('rhino-plugin') && !releaseChecksPassed) continue;
     const { artifacts } = api(`actions/runs/${run.id}/artifacts?per_page=30`);
     const available = (name) => artifacts.some((item) => item.name === name && !item.expired);
