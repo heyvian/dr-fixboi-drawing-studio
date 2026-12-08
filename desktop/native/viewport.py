@@ -302,12 +302,30 @@ class SheetViewport(QWidget):
         self.sheet = None
         self.mouse = None
         self.factor = 1
-        self.offset = (0, 0)
+        self.drag_delta = QPointF()
+        self.pending_pan = QPointF()
         self.guide = None
         self.cut_outline = None
         self.handle_hits = []
         self.drag_handle = None
         self.setMinimumSize(270, 190)
+
+    def set_sheet(self, sheet):
+        self.sheet = sheet
+        self.pending_pan = QPointF()
+        if sheet is None:
+            self.mouse = self.drag_handle = None
+            self.drag_delta = QPointF()
+            self.handle_hits.clear()
+        self.update()
+
+    def preview_pan(self, dx, dy):
+        self.pending_pan += QPointF(dx, dy)
+        self.update()
+
+    def paper_origin(self):
+        return QPointF((self.width() - self.sheet.width * self.factor) / 2,
+                       (self.height() - self.sheet.height * self.factor) / 2)
 
     def paintEvent(self, _event):
         with QPainter(self) as painter:
@@ -317,64 +335,66 @@ class SheetViewport(QWidget):
                 return
             sheet = self.sheet
             self.factor = max(.01, min((self.width() - 46) / sheet.width, (self.height() - 40) / sheet.height))
-            left = (self.width() - sheet.width * self.factor) / 2 + self.offset[0]
-            top = (self.height() - sheet.height * self.factor) / 2 + self.offset[1]
-            painter.fillRect(QRectF(left + 5, top + 6, sheet.width * self.factor, sheet.height * self.factor),
+            origin = self.paper_origin()
+            movement = self.pending_pan + self.drag_delta / self.factor
+            painter.fillRect(QRectF(origin.x() + 5, origin.y() + 6, sheet.width * self.factor, sheet.height * self.factor),
                              QColor(53, 39, 63, 35))
-            painter.translate(left, top)
+            painter.translate(origin)
             painter.scale(self.factor, self.factor)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-            sheet.paint(painter)
+            sheet.paint(painter, artwork_offset=movement)
             if self.cut_outline is not None:
                 painter.save()
-                painter.setClipRect(QRectF(0, 0, sheet.width, sheet.height - 16))
+                painter.setClipRect(sheet.drawing_rect)
+                painter.translate(movement)
                 paint_cut_outline(painter, *self.cut_outline)
                 painter.restore()
             self.handle_hits = []
             if self.guide:
                 painter.resetTransform()
                 center, axes = self.guide
-                origin = QPointF(left + center[0] * self.factor, top + center[1] * self.factor)
+                centre = origin + (QPointF(*center) + movement) * self.factor
                 for command, vector, color in axes:
                     rate = np.linalg.norm(vector) * self.factor
                     if rate < .01:
                         continue
                     direction = np.asarray(vector) / np.linalg.norm(vector)
-                    tip = origin + QPointF(*(direction * 37))
+                    tip = centre + QPointF(*(direction * 37))
                     painter.setPen(QPen(QColor(color), 2))
                     painter.setBrush(QColor(color))
-                    painter.drawLine(origin, tip)
+                    painter.drawLine(centre, tip)
                     painter.drawEllipse(tip, 4, 4)
                     self.handle_hits.append((tip, command, direction, rate))
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.mouse = event.position()
-            self.drag_handle = next((item for item in self.handle_hits if (item[0] - self.mouse).manhattanLength() < 11), None)
+        if event.button() == Qt.MouseButton.LeftButton and self.sheet:
+            point = event.position()
+            self.drag_handle = next((item for item in self.handle_hits if (item[0] - point).manhattanLength() < 11), None)
+            if self.drag_handle is not None or self.sheet.drawing_rect.contains((point - self.paper_origin()) / self.factor):
+                self.mouse = point
 
     def mouseMoveEvent(self, event):
         if self.mouse is not None and self.drag_handle is None:
-            delta = event.position() - self.mouse
-            self.offset = delta.x(), delta.y()
+            self.drag_delta = event.position() - self.mouse
             self.update()
 
     def mouseReleaseEvent(self, event):
-        if self.mouse is not None:
-            dx, dy = self.offset
+        if event.button() == Qt.MouseButton.LeftButton and self.mouse is not None:
             movement = event.position() - self.mouse
             self.mouse = None
-            self.offset = (0, 0)
+            self.drag_delta = QPointF()
             if self.drag_handle is not None:
                 _, command, direction, rate = self.drag_handle
                 self.drag_handle = None
                 self.handle_moved.emit(command, float(np.dot(direction, [movement.x(), movement.y()]) / rate))
-            elif dx or dy:
-                self.moved.emit(dx / self.factor, dy / self.factor)
+            elif not movement.isNull():
+                self.moved.emit(movement.x() / self.factor, movement.y() / self.factor)
             self.update()
 
     def mouseDoubleClickEvent(self, event):
         self.mouse = None
         self.drag_handle = None
+        self.drag_delta = QPointF()
         if self.sheet:
             self.orbit.emit()
 

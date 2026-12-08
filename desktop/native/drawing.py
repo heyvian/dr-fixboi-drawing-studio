@@ -23,7 +23,11 @@ DEFAULT_WIDTHS = [0.2, 0.15, 0.1]
 
 
 def make_scene(model):
-    return Scene(*model.buffers(), len(model.objects))
+    clipped = [obj.clipped_strokes is not None for obj in model.objects]
+    strokes = [(i, obj.clipped_strokes) for i, obj in enumerate(model.objects) if clipped[i]]
+    points = np.concatenate([data for _, data in strokes]) if strokes else np.empty((0, 4, 3))
+    ids = np.repeat(np.asarray([i for i, _ in strokes], dtype=np.int32), [len(data) for _, data in strokes])
+    return Scene(*model.buffers(), len(model.objects), points, ids, clipped)
 
 
 def resolved_mesh(model, scene, quality):
@@ -386,7 +390,11 @@ class Sheet:
         if not path.isEmpty():
             self.layers.setdefault(layer, []).append(Mark(path, color, width))
 
-    def paint(self, painter, *, layers=None, paper=True, annotations=True):
+    @property
+    def drawing_rect(self):
+        return QRectF(8, 8, self.width - 16, self.height - 24)
+
+    def paint(self, painter, *, layers=None, paper=True, annotations=True, artwork_offset=None):
         if paper:
             painter.fillRect(QRectF(0, 0, self.width, self.height), self.paper)
         for name, marks in self.layers.items():
@@ -394,7 +402,9 @@ class Sheet:
                 continue
             painter.save()
             if name != "Title and scale":
-                painter.setClipRect(QRectF(8, 8, self.width - 16, self.height - 24))
+                painter.setClipRect(self.drawing_rect)
+                if artwork_offset is not None:
+                    painter.translate(artwork_offset)
             for mark in marks:
                 if mark.width:
                     pen = QPen(mark.color, mark.width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap, Qt.PenJoinStyle.RoundJoin)

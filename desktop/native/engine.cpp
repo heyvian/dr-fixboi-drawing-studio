@@ -68,6 +68,11 @@ struct Segment {
     int object;
 };
 
+struct MeshStroke {
+    Point a, b, first, second;
+    int object;
+};
+
 struct Cap {
     std::array<Point, 3> points;
     int object;
@@ -333,7 +338,9 @@ public:
 
 // Split only where a triangle actually meets the other surface. Infinite planes
 // are used to make convex pieces and each piece is classified by its centre.
-std::vector<Polygon> partition(const Triangle& face, const Surface& other) {
+using CutSegments = std::vector<std::array<Point, 2>>;
+
+std::vector<Polygon> partition(const Triangle& face, const Surface& other, CutSegments* cuts = nullptr) {
     const auto normal = (face[1] - face[0]).cross(face[2] - face[0]).unit();
     if (normal.dot(normal) == 0) return {};
     std::array<Plane, 3> boundary;
@@ -360,6 +367,11 @@ std::vector<Polygon> partition(const Triangle& face, const Surface& other) {
         for (const auto& side : boundary) if (!trim_line(a, b, side)) return;
         const auto axis = (b - a).cross(normal).unit();
         if (axis.dot(axis) == 0) return;
+        if (cuts) {
+            const auto middle = (a + b) * .5;
+            const auto probe = axis * (32 * epsilon);
+            if (other.contains(middle + probe) != other.contains(middle - probe)) cuts->push_back({a, b});
+        }
         const auto level = axis.dot(a);
         const auto coincides = [&](const auto& split) {
             const auto sign = axis.dot(split.normal);
@@ -386,9 +398,15 @@ std::vector<Polygon> partition(const Triangle& face, const Surface& other) {
     return pieces;
 }
 
-bool closed_mesh(const std::vector<Triangle>& triangles) {
+struct MeshEdge {
+    Point a, b, first, second{};
+    unsigned neighbours = 1;
+};
+
+std::vector<MeshEdge> mesh_edges(const std::vector<Triangle>& triangles) {
     std::unordered_map<PointKey, uint32_t, PointHash> vertices;
-    std::unordered_map<uint64_t, unsigned> edges;
+    std::unordered_map<uint64_t, size_t> adjacency;
+    std::vector<MeshEdge> edges;
     for (const auto& tri : triangles) {
         const auto normal = (tri[1] - tri[0]).cross(tri[2] - tri[0]).unit();
         if (normal.dot(normal) == 0) continue;
@@ -397,11 +415,17 @@ bool closed_mesh(const std::vector<Triangle>& triangles) {
             ids[i] = vertices.try_emplace(PointKey(tri[i]), uint32_t(vertices.size())).first->second;
         if (ids[0] == ids[1] || ids[1] == ids[2] || ids[2] == ids[0]) continue;
         for (size_t i = 0; i < ids.size(); ++i) {
-            const auto [low, high] = std::minmax(ids[i], ids[(i + 1) % 3]);
-            ++edges[uint64_t(low) << 32 | high];
+            const auto j = (i + 1) % 3;
+            const auto [low, high] = std::minmax(ids[i], ids[j]);
+            const auto [at, inserted] = adjacency.try_emplace(uint64_t(low) << 32 | high, edges.size());
+            if (inserted) edges.push_back({tri[i], tri[j], normal});
+            else {
+                auto& edge = edges[at->second];
+                if (edge.neighbours++ == 1) edge.second = normal;
+            }
         }
     }
-    return !edges.empty() && std::all_of(edges.begin(), edges.end(), [](const auto& edge) { return edge.second == 2; });
+    return edges;
 }
 
 template<size_t N>
@@ -426,31 +450,78 @@ Point centre(const Polygon& polygon) {
     return point * (1. / polygon.size());
 }
 
+template<typename Emit>
+void keep_line(const Surface& surface, Point a, Point b, bool keep_inside, const Emit& emit) {
+    if (!surface.bounds().overlaps(bounds_of(std::array{a, b}))) {
+        if (!keep_inside) emit(a, b);
+        return;
+    }
+    const auto delta = b - a;
+    auto hits = surface.crossings(a, b);
+    hits.insert(hits.begin(), 0);
+    hits.push_back(1);
+    for (size_t i = 1; i < hits.size(); ++i) {
+        const auto start = hits[i - 1], end = hits[i];
+        if (end - start > 1e-10 && surface.contains(a + delta * ((start + end) / 2)) == keep_inside)
+            emit(a + delta * start, a + delta * end);
+    }
+}
+
+using Trace = std::array<double, 12>;
+
+void append_trace(std::vector<Trace>& strokes, Point a, Point b, Point first = {}, Point second = {}) {
+    strokes.push_back({a.x, a.y, a.z, b.x, b.y, b.z, first.x, first.y, first.z,
+                       second.x, second.y, second.z});
+}
+
+void keep_mesh_edges(const std::vector<MeshEdge>& edges, const Surface& boundary, bool retain_inside,
+                     double crease, std::vector<Trace>& strokes) {
+    for (const auto& edge : edges) {
+        const double alignment = std::abs(edge.first.dot(edge.second));
+        const bool feature = edge.neighbours == 1 || alignment < crease;
+        if (!feature && alignment >= 1 - epsilon) continue;
+        keep_line(boundary, edge.a, edge.b, retain_inside, [&](Point a, Point b) {
+            if (feature) append_trace(strokes, a, b);
+            else append_trace(strokes, a, b, edge.first, edge.second);
+        });
+    }
+}
+
 class MeshClip {
     Surface cutter;
+    std::vector<MeshEdge> cutter_edges;
+
+    explicit MeshClip(const std::vector<Triangle>& triangles) : cutter(triangles), cutter_edges(mesh_edges(triangles)) {}
 
 public:
-    explicit MeshClip(const CoordinateArray& triangles) : cutter(coordinates<3>(triangles)) {}
+    explicit MeshClip(const CoordinateArray& triangles) : MeshClip(coordinates<3>(triangles)) {}
 
     py::tuple apply(const CoordinateArray& mesh, const CoordinateArray& wire, bool keep_inside) const {
         std::vector<std::array<double, 9>> triangles, caps;
         std::vector<Line> lines;
+        std::vector<Trace> strokes;
         {
             py::gil_scoped_release release;
             const auto source = coordinates<3>(mesh);
+            const auto edges = mesh_edges(source);
+            CutSegments intersections;
             for (const auto& face : source) {
                 if (!cutter.bounds().overlaps(bounds_of(face))) {
                     if (!keep_inside) append_triangle(triangles, face[0], face[1], face[2]);
                     continue;
                 }
-                for (const auto& piece : partition(face, cutter)) {
+                for (const auto& piece : partition(face, cutter, &intersections)) {
                     if (piece.size() < 3 || cutter.contains(centre(piece)) != keep_inside) continue;
                     for (size_t i = 1; i + 1 < piece.size(); ++i)
                         append_triangle(triangles, piece[0], piece[i], piece[i + 1]);
                 }
             }
-            if (closed_mesh(source)) {
+            keep_mesh_edges(edges, cutter, keep_inside, .9986, strokes);
+            for (const auto& [a, b] : intersections) append_trace(strokes, a, b);
+            if (!edges.empty() && std::all_of(edges.begin(), edges.end(), [](const auto& edge) { return edge.neighbours == 2; })) {
                 const Surface solid(source);
+                // Keep creases on the cutter. Shallow facets on round cutters only contribute silhouettes.
+                keep_mesh_edges(cutter_edges, solid, true, .94, strokes);
                 cutter.visit(solid.bounds(), [&](const auto& face) {
                     const auto shift = (face[1] - face[0]).cross(face[2] - face[0]).unit() * (32 * epsilon);
                     for (const auto& piece : partition(face, solid)) {
@@ -466,19 +537,12 @@ public:
                 });
             }
             for (const auto& line : coordinates<2>(wire)) {
-                const auto delta = line[1] - line[0];
-                auto hits = cutter.crossings(line[0], line[1]);
-                hits.insert(hits.begin(), 0);
-                hits.push_back(1);
-                for (size_t i = 1; i < hits.size(); ++i) {
-                    const auto a = hits[i - 1], b = hits[i];
-                    if (b - a < 1e-10 || cutter.contains(line[0] + delta * ((a + b) / 2)) != keep_inside) continue;
-                    const auto from = line[0] + delta * a, to = line[0] + delta * b;
+                keep_line(cutter, line[0], line[1], keep_inside, [&](Point from, Point to) {
                     lines.push_back({from.x, from.y, from.z, to.x, to.y, to.z});
-                }
+                });
             }
         }
-        return py::make_tuple(rows(triangles), rows(lines), rows(caps));
+        return py::make_tuple(rows(triangles), rows(lines), rows(caps), rows(strokes));
     }
 };
 
@@ -487,20 +551,25 @@ class Scene {
     std::vector<Face> faces;
     std::vector<Edge> edges;
     std::vector<Segment> curves;
+    std::vector<MeshStroke> clipped_strokes;
     std::vector<Cap> volume_caps;
     size_t object_count;
 
 public:
     Scene(const CoordinateArray& triangles, const IndexArray& triangle_objects,
           const CoordinateArray& lines, const IndexArray& line_objects,
-          const CoordinateArray& caps, const IndexArray& cap_objects, size_t objects)
+          const CoordinateArray& caps, const IndexArray& cap_objects, size_t objects,
+          const CoordinateArray& strokes, const IndexArray& stroke_objects,
+          const std::vector<bool>& clipped_objects)
         : object_count(objects) {
         if (triangles.ndim() != 3 || triangles.shape(1) != 3 || triangles.shape(2) != 3 ||
             lines.ndim() != 3 || lines.shape(1) != 2 || lines.shape(2) != 3 ||
             caps.ndim() != 3 || caps.shape(1) != 3 || caps.shape(2) != 3 ||
+            strokes.ndim() != 3 || strokes.shape(1) != 4 || strokes.shape(2) != 3 ||
             triangle_objects.ndim() != 1 || line_objects.ndim() != 1 || cap_objects.ndim() != 1 ||
             triangles.shape(0) != triangle_objects.size() || lines.shape(0) != line_objects.size() ||
-            caps.shape(0) != cap_objects.size())
+            caps.shape(0) != cap_objects.size() || strokes.shape(0) != stroke_objects.size() ||
+            stroke_objects.ndim() != 1 || clipped_objects.size() != object_count)
             throw std::invalid_argument("Unexpected shape for model geometry.");
         auto mesh = triangles.unchecked<3>();
         auto mesh_ids = triangle_objects.unchecked<1>();
@@ -508,6 +577,8 @@ public:
         auto wire_ids = line_objects.unchecked<1>();
         auto cap_mesh = caps.unchecked<3>();
         auto cap_ids = cap_objects.unchecked<1>();
+        auto trace_values = strokes.unchecked<3>();
+        auto trace_ids = stroke_objects.unchecked<1>();
         py::gil_scoped_release release;
         points.reserve(triangles.shape(0));
         faces.reserve(triangles.shape(0));
@@ -536,6 +607,9 @@ public:
             if (normal.dot(normal) < epsilon) continue;
             const int face = int(faces.size());
             faces.push_back({corners, normal, object});
+            // The clipped triangles supply surfaces for depth and fill. Their
+            // temporary seams are never used as drawing strokes.
+            if (clipped_objects[object]) continue;
             for (unsigned j = 0; j < corners.size(); ++j) {
                 const auto [low, high] = std::minmax(corners[j], corners[(j + 1) % corners.size()]);
                 const auto key = uint64_t(low) << 32 | high;
@@ -549,6 +623,15 @@ public:
             check_object(object);
             curves.push_back({{wire(i, 0, 0), wire(i, 0, 1), wire(i, 0, 2)},
                               {wire(i, 1, 0), wire(i, 1, 1), wire(i, 1, 2)}, object});
+        }
+        clipped_strokes.reserve(strokes.shape(0));
+        for (py::ssize_t i = 0; i < strokes.shape(0); ++i) {
+            const int object = trace_ids(i);
+            check_object(object);
+            auto point = [&](int j) {
+                return Point{trace_values(i, j, 0), trace_values(i, j, 1), trace_values(i, j, 2)};
+            };
+            clipped_strokes.push_back({point(0), point(1), point(2), point(3), object});
         }
         volume_caps.reserve(caps.shape(0));
         for (py::ssize_t i = 0; i < caps.shape(0); ++i) {
@@ -686,6 +769,10 @@ public:
                 auto a = camera.project(curve.a), b = camera.project(curve.b);
                 if (clip_line(a, b)) { bound(a); bound(b); }
             }
+            for (const auto& stroke : clipped_strokes) if (styles[stroke.object]) {
+                auto a = camera.project(stroke.a), b = camera.project(stroke.b);
+                if (clip_line(a, b)) { bound(a); bound(b); }
+            }
             const double margin = 8;
             if (xmin <= xmax && ymin <= ymax) {
                 auto aim = camera.project({target[0], target[1], target[2]});
@@ -698,7 +785,7 @@ public:
                 const double scale = 1000 / denominator;
                 if (centered || captured_height <= epsilon) aim = {(xmin + xmax) / 2, (ymin + ymax) / 2, 0};
                 const double origin_x = width / 2 - aim.x * scale + shift_x;
-                const double origin_y = ground ? height - 3 * margin - ymax * scale : (height - margin) / 2 - aim.y * scale + shift_y;
+                const double origin_y = (ground ? height - 3 * margin - ymax * scale : (height - margin) / 2 - aim.y * scale) + shift_y;
                 const bool captured_eye = perspective[6] > perspective[1] + epsilon;
                 const double focal_distance = captured_eye ? perspective[6] - perspective[1]
                     : (width - 2 * margin) * perspective[0] * std::max(fit, .001) / 36;
@@ -809,6 +896,12 @@ public:
                 }
                 for (const auto& curve : curves) if (styles[curve.object])
                     emit(camera.project(curve.a), camera.project(curve.b), curve.object, ink, depth);
+                for (const auto& stroke : clipped_strokes) {
+                    if (!styles[stroke.object]) continue;
+                    if (stroke.first.dot(stroke.first) > 0 &&
+                        (!outlines || stroke.first.dot(camera.back) * stroke.second.dot(camera.back) >= 0)) continue;
+                    emit(camera.project(stroke.a), camera.project(stroke.b), stroke.object, ink, depth);
+                }
                 std::vector<Line> visible;
                 for (const auto& curve : spatial_curves) {
                     const Point a = camera.project({curve[0], curve[1], curve[2]});
@@ -869,7 +962,8 @@ PYBIND11_MODULE(_drawing_engine, module) {
         .def("apply", &MeshClip::apply);
     py::class_<Scene>(module, "Scene")
         .def(py::init<const CoordinateArray&, const IndexArray&, const CoordinateArray&, const IndexArray&,
-                     const CoordinateArray&, const IndexArray&, size_t>())
+                     const CoordinateArray&, const IndexArray&, size_t, const CoordinateArray&,
+                     const IndexArray&, const std::vector<bool>&>())
         .def("render", &Scene::render)
         .def("object_wire", &Scene::object_wire)
         .def("pick", &Scene::pick);

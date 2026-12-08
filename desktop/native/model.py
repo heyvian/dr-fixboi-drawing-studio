@@ -48,6 +48,7 @@ class ModelObject:
     glazing: bool = False
     cad: object = None
     cut_faces: np.ndarray | None = None
+    clipped_strokes: np.ndarray | None = None
 
 
 @dataclass
