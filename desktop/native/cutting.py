@@ -101,6 +101,30 @@ def curve_pieces(lines, cutter, keep_inside):
     return np.asarray(result).reshape(-1, 2, 3)
 
 
+def cap_triangles(operation, cutter, shape, tolerance):
+    from OCP.BRep import BRep_Builder
+    from OCP.TopAbs import TopAbs_FACE
+    from OCP.TopExp import TopExp, TopExp_Explorer
+    from OCP.TopTools import TopTools_IndexedMapOfShape
+    from OCP.TopoDS import TopoDS_Compound
+
+    faces = TopTools_IndexedMapOfShape()
+    TopExp.MapShapes_s(shape, TopAbs_FACE, faces)
+    boundary = TopExp_Explorer(cutter, TopAbs_FACE)
+    used = set()
+    builder, caps = BRep_Builder(), TopoDS_Compound()
+    builder.MakeCompound(caps)
+    while boundary.More():
+        original = boundary.Current()
+        for changed in (original, *operation.Modified(original), *operation.Generated(original)):
+            index = faces.FindIndex(changed)
+            if index and index not in used:
+                used.add(index)
+                builder.Add(caps, faces.FindKey(index))
+        boundary.Next()
+    return tessellate(caps, tolerance) if used else None
+
+
 def clip_model(model, volumes, mode, quality):
     from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
     from OCP.TopAbs import TopAbs_FACE
@@ -151,6 +175,7 @@ def clip_model(model, volumes, mode, quality):
         try:
             lines = curve_pieces(obj.lines, cutter, keep_inside) if len(obj.lines) else obj.lines
             source = None
+            caps = None
             triangles = np.empty((0, 3, 3))
             if len(obj.triangles):
                 original = closed_solid(obj.cad.placed(model.units, model.datum)) if obj.cad and quality == "detail" else mesh_shape(obj.triangles)
@@ -161,10 +186,11 @@ def clip_model(model, volumes, mode, quality):
                 if not shape.IsNull() and TopExp_Explorer(shape, TopAbs_FACE).More():
                     tolerance = .004 if quality == "fast" else .0008 if quality == "medium" else .00025
                     triangles = tessellate(shape, tolerance)
+                    caps = cap_triangles(result, cutter, shape, tolerance)
                     if quality == "detail":
                         source = PlacedCadBody(shape)
             if len(triangles) or len(lines):
-                clipped.append(replace(obj, triangles=triangles, lines=lines, cad=source))
+                clipped.append(replace(obj, triangles=triangles, lines=lines, cad=source, cut_faces=caps))
         except (ValueError, RuntimeError) as error:
             warning.append(f"Could not clip {obj.name}. {error}")
             if not keep_inside:

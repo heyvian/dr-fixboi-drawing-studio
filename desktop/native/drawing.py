@@ -82,6 +82,13 @@ def camera_for(working):
     return {"az": az if heading is None else radians(90 + heading), "el": .57}
 
 
+def camera_axes(camera):
+    az, el = camera["az"], camera["el"]
+    right = np.asarray([sin(az), 0, -cos(az)])
+    back = np.asarray([cos(el) * cos(az), sin(el), cos(el) * sin(az)])
+    return right, np.cross(back, right), back
+
+
 def plane_equation(plane, storey):
     sign = -1 if plane.get("flip") else 1
     offset = plane["offset"]
@@ -148,17 +155,29 @@ def request(model, scene, manifest, working, *, floor_height=None, denominator=N
     if floor_height is not None:
         planes = [p for p in planes if p[1] == 0] + [[0, 1, 0, floor_height]]
         camera = {"az": camera["az"], "el": pi / 2}
-    perspective = [0, 0, .5, .5]
+    perspective = [0, 0, .5, .5, 0, 0, -float("inf")]
+    camera_fallback = False
     if floor_height is None and settings.get("view") == "aligned" and settings.get("sectionProjection") == "perspective":
         plane = cut_plane(settings)
         if plane:
             equation = plane_equation(plane, storey)
-            point = settings.get("sectionPoint", [.5, .5])
-            perspective = [float(settings.get("sectionLens", 35)), equation[3], *point]
+            perspective[:4] = [float(settings.get("sectionLens", 35)), equation[3],
+                               *settings.get("sectionPoint", [.5, .5])]
+            if settings.get("sectionOrigin") == "camera":
+                captured = settings.get("sectionCamera") or base
+                camera_fallback = True
+                if captured and all(key in captured for key in ("az", "el", "halfWidth", "target")):
+                    _, _, back = camera_axes(captured)
+                    eye = np.asarray(captured["target"]) + back * captured["halfWidth"] * perspective[0] / 18
+                    right, up, direction = camera_axes(camera)
+                    perspective[4:] = [eye @ right, -(eye @ up), eye @ direction]
+                    camera_fallback = perspective[6] <= perspective[1] + 1e-7
     hidden = set(working.get("hiddenLayers", ()))
     styles = [0 if obj.layer.key in hidden else 2 if obj.glazing and settings.get("glazing") else 1
               for obj in model.objects]
     exact, edges, warnings, curves, outlines, depth_curves = [], [], list(clipping_warnings), {}, {}, {}
+    if camera_fallback:
+        warnings.append("The camera is behind the cut or unavailable. Using the point on the sheet.")
     if planes and quality == "detail":
         for index, obj in enumerate(model.objects):
             if not obj.cad or not styles[index] or not len(obj.triangles):
@@ -361,6 +380,8 @@ def sheet_for(model, working, result, floor_label=""):
     denominator = round(result["denominator"])
     sheet = Sheet(width, height, QColor(pens.get("paper", "#ffffff")), title, denominator)
     mode = pens.get("mode", "distance")
+    treatment = settings.get("cutTreatment", "solid")
+    cut_color = QColor(settings.get("cutColor", "#000000"))
     colored = result["fills"]
     if len(colored):
         last = None
@@ -373,6 +394,25 @@ def sheet_for(model, working, result, floor_label=""):
                 last, path = color, QPainterPath()
             path.addPath(polygon_path([(x1, y1), (x2, y2), (x3, y3)]))
         sheet.add("Colour fills", path, last)
+
+    if treatment != "none" and len(result["cutSurfaces"]):
+        cut_path = QPainterPath()
+        cut_path.setFillRule(Qt.FillRule.WindingFill)
+        for triangle in result["cutSurfaces"].reshape(-1, 3, 2):
+            a, b, c = triangle
+            if (b[0] - a[0]) * (c[1] - a[1]) < (b[1] - a[1]) * (c[0] - a[0]):
+                b, c = c, b
+            cut_path.addPath(polygon_path((a, b, c)))
+        surface = cut_path.simplified()
+        if treatment == "solid":
+            sheet.add("Clipping object fill", surface, cut_color)
+        else:
+            loops = [[(point.x(), point.y()) for point in polygon] for polygon in surface.toSubpathPolygons()]
+            if loops:
+                spacing = settings.get("hatchSpacing", 2)
+                sheet.add("Clipping object hatch", hatch_path(loops, spacing, True), cut_color, min(widths))
+                if treatment == "crosshatch":
+                    sheet.add("Clipping object hatch", hatch_path(loops, spacing, False), cut_color, min(widths))
 
     ink = result["ink"]
     if len(ink):
@@ -413,8 +453,6 @@ def sheet_for(model, working, result, floor_label=""):
             paths.cubicTo(x2, y2, x3, y3, x4, y4)
         sheet.add(f"Pen 1 · {widths[0]:g} mm", paths, QColor(colors[0]), widths[0])
 
-    treatment = settings.get("cutTreatment", "solid")
-    cut_color = QColor(settings.get("cutColor", "#000000"))
     if treatment != "none":
         for loops in contours(result["cuts"]):
             if treatment == "solid":

@@ -15,7 +15,7 @@ from PySide6.QtCore import QCoreApplication
 from PySide6.QtTest import QTest
 
 import exports
-from drawing import make_scene, request
+from drawing import make_scene, request, sheet_for
 from model import open_model
 from project import Project
 
@@ -107,6 +107,11 @@ def self_test(report, Window, application):
         assert recessed["curves"]
         assert not np.array_equal(recessed["ink"], frame["ink"])
         assert np.allclose(recessed["cuts"], frame["cuts"])
+        camera_perspective = dict(perspective, settings=dict(perspective["settings"], sectionOrigin="camera",
+            sectionCamera={"az": 0, "el": pi / 2, "target": [1, 5, 0], "halfWidth": 3}))
+        camera_frame = request(window.model, window.scene, project.manifest, camera_perspective)
+        assert not camera_frame["warnings"] and not np.array_equal(camera_frame["ink"], recessed["ink"])
+        assert np.allclose(camera_frame["cuts"], recessed["cuts"])
         preview = request(window.model, window.scene, project.manifest, {**work, "geometryQuality": "fast"})
         assert len(preview["cuts"]) and preview["cadSections"] == 0 and not preview["curves"]
         # Compute the physical radius of the sphere's y=1 section after projection.
@@ -126,6 +131,13 @@ def self_test(report, Window, application):
         diameter = np.ptp(clipped["cuts"][:, :4].reshape(-1, 2), axis=0) * clipped["denominator"] / 1000
         assert np.allclose(diameter, 1, atol=.0015), diameter
         outcomes["curved_spheroid_clip"] = True
+        volume_case["settings"].update(view="axo", planes=[])
+        cap_view = request(window.model, window.scene, project.manifest, volume_case)
+        assert len(cap_view["cutSurfaces"]) and not cap_view["warnings"]
+        assert "Clipping object hatch" in sheet_for(window.model, volume_case, cap_view).layers
+        volume_case["settings"]["cutTreatment"] = "solid"
+        assert "Clipping object fill" in sheet_for(window.model, volume_case, cap_view).layers
+        outcomes["clipping_object_fills_and_hatches"] = True
         for source_index, target_index in ((0, 1), (1, 0)):
             geometry = window.model.objects[target_index].triangles
             position = ((geometry.min(axis=(0, 1)) + geometry.max(axis=(0, 1))) / 2).tolist()

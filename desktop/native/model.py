@@ -47,6 +47,7 @@ class ModelObject:
     color: tuple | None = None
     glazing: bool = False
     cad: object = None
+    cut_faces: np.ndarray | None = None
 
 
 @dataclass
@@ -74,12 +75,13 @@ class Model:
             return previous
 
         def collect(attr, shape):
-            arrays = [getattr(obj, attr) for obj in self.objects]
+            empty = np.empty((0, shape, 3))
+            arrays = [getattr(obj, attr) if getattr(obj, attr) is not None else empty for obj in self.objects]
             array = np.concatenate(arrays, axis=0) if arrays else np.empty((0, shape, 3))
             ids = np.repeat(np.arange(len(arrays), dtype=np.int32), [len(a) for a in arrays])
             return array, ids
 
-        self._buffers = (*collect("triangles", 3), *collect("lines", 2))
+        self._buffers = (*collect("triangles", 3), *collect("lines", 2), *collect("cut_faces", 3))
         return self._buffers
 
 

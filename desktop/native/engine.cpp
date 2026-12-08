@@ -68,6 +68,11 @@ struct Segment {
     int object;
 };
 
+struct Cap {
+    std::array<Point, 3> points;
+    int object;
+};
+
 struct PointKey {
     int64_t x, y, z;
     explicit PointKey(Point point)
@@ -131,6 +136,12 @@ class Depth {
     std::vector<float> values;
 
 public:
+    bool visible_at(Point p, double tolerance) const {
+        const int x = std::clamp(int(p.x * pixels), 0, width - 1);
+        const int y = std::clamp(int(p.y * pixels), 0, height - 1);
+        return values[size_t(y) * width + x] <= p.z + tolerance;
+    }
+
     Depth(double width_mm, double height_mm, bool detail)
         : Depth(width_mm, height_mm, std::min(detail ? 5.0 : 3.5,
                                              (detail ? 2300 : 1600) / std::max(width_mm, height_mm))) {}
@@ -185,9 +196,7 @@ public:
         };
         for (int i = 0; i <= steps; ++i) {
             const auto p = a + span * (double(i) / steps);
-            const int x = std::clamp(int(p.x * pixels), 0, width - 1);
-            const int y = std::clamp(int(p.y * pixels), 0, height - 1);
-            if (values[size_t(y) * width + x] <= p.z + depth_tolerance) {
+            if (visible_at(p, depth_tolerance)) {
                 if (start < 0) start = i;
             } else if (start >= 0) {
                 flush(i);
@@ -213,21 +222,27 @@ class Scene {
     std::vector<Face> faces;
     std::vector<Edge> edges;
     std::vector<Segment> curves;
+    std::vector<Cap> volume_caps;
     size_t object_count;
 
 public:
     Scene(const CoordinateArray& triangles, const IndexArray& triangle_objects,
-          const CoordinateArray& lines, const IndexArray& line_objects, size_t objects)
+          const CoordinateArray& lines, const IndexArray& line_objects,
+          const CoordinateArray& caps, const IndexArray& cap_objects, size_t objects)
         : object_count(objects) {
         if (triangles.ndim() != 3 || triangles.shape(1) != 3 || triangles.shape(2) != 3 ||
             lines.ndim() != 3 || lines.shape(1) != 2 || lines.shape(2) != 3 ||
-            triangle_objects.ndim() != 1 || line_objects.ndim() != 1 ||
-            triangles.shape(0) != triangle_objects.size() || lines.shape(0) != line_objects.size())
+            caps.ndim() != 3 || caps.shape(1) != 3 || caps.shape(2) != 3 ||
+            triangle_objects.ndim() != 1 || line_objects.ndim() != 1 || cap_objects.ndim() != 1 ||
+            triangles.shape(0) != triangle_objects.size() || lines.shape(0) != line_objects.size() ||
+            caps.shape(0) != cap_objects.size())
             throw std::invalid_argument("Unexpected shape for model geometry.");
         auto mesh = triangles.unchecked<3>();
         auto mesh_ids = triangle_objects.unchecked<1>();
         auto wire = lines.unchecked<3>();
         auto wire_ids = line_objects.unchecked<1>();
+        auto cap_mesh = caps.unchecked<3>();
+        auto cap_ids = cap_objects.unchecked<1>();
         py::gil_scoped_release release;
         points.reserve(triangles.shape(0));
         faces.reserve(triangles.shape(0));
@@ -270,6 +285,14 @@ public:
             curves.push_back({{wire(i, 0, 0), wire(i, 0, 1), wire(i, 0, 2)},
                               {wire(i, 1, 0), wire(i, 1, 1), wire(i, 1, 2)}, object});
         }
+        volume_caps.reserve(caps.shape(0));
+        for (py::ssize_t i = 0; i < caps.shape(0); ++i) {
+            const int object = cap_ids(i);
+            check_object(object);
+            volume_caps.push_back({{{{cap_mesh(i, 0, 0), cap_mesh(i, 0, 1), cap_mesh(i, 0, 2)},
+                                     {cap_mesh(i, 1, 0), cap_mesh(i, 1, 1), cap_mesh(i, 1, 2)},
+                                     {cap_mesh(i, 2, 0), cap_mesh(i, 2, 1), cap_mesh(i, 2, 2)}}}, object});
+        }
     }
 
     py::dict render(double azimuth, double elevation, double width, double height, double requested_scale,
@@ -279,7 +302,7 @@ public:
                     const std::vector<std::array<int, 2>>& cad_complete,
                     const std::vector<std::array<double, 8>>& cad_edges,
                     const std::vector<int>& analytic_objects, bool detail_depth,
-                    const std::array<double, 4>& perspective,
+                    const std::array<double, 7>& perspective,
                     const std::vector<std::array<double, 13>>& spatial_curves) const {
         if (styles.size() != object_count || !std::isfinite(azimuth) || !std::isfinite(elevation) ||
             !std::isfinite(width) || !std::isfinite(height) || width < 25 || height < 25 ||
@@ -299,6 +322,7 @@ public:
         std::vector<std::array<double, 6>> cuts;
         std::vector<std::array<double, 8>> fill;
         std::vector<std::array<double, 8>> depth_curves;
+        std::vector<std::array<double, 6>> cut_surfaces;
         std::array<double, 3> mapping{};
         double denominator = requested_scale, near = -std::numeric_limits<double>::infinity();
         double far = -near;
@@ -341,20 +365,21 @@ public:
             if (xmin <= xmax && ymin <= ymax) {
                 auto aim = camera.project({target[0], target[1], target[2]});
                 const double content_height = height - 3 * margin;
+                const double fit = std::max((xmax - xmin) / (width - 2 * margin), (ymax - ymin) / content_height);
                 if (!(denominator > 0)) {
-                    const double fit = captured_height > epsilon
-                        ? 2 * captured_height / content_height
-                        : std::max((xmax - xmin) / (width - 2 * margin), (ymax - ymin) / content_height);
-                    denominator = std::max(1.0, std::ceil(1000 * fit));
+                    const double limits = captured_height > epsilon ? 2 * captured_height / content_height : fit;
+                    denominator = std::max(1.0, std::ceil(1000 * limits));
                 }
                 const double scale = 1000 / denominator;
                 if (centered || captured_height <= epsilon) aim = {(xmin + xmax) / 2, (ymin + ymax) / 2, 0};
                 const double origin_x = width / 2 - aim.x * scale + shift_x;
                 const double origin_y = ground ? height - 3 * margin - ymax * scale : (height - margin) / 2 - aim.y * scale + shift_y;
-                const double focal_distance = perspective[0] > 0 ? (width - 2 * margin) * perspective[0] / (36 * scale) : 0;
-                const Page page{width, height, scale, origin_x, origin_y, focal_distance, perspective[1],
-                                (margin + perspective[2] * (width - 2 * margin) - origin_x) / scale,
-                                (margin + perspective[3] * content_height - origin_y) / scale};
+                const bool captured_eye = perspective[6] > perspective[1] + epsilon;
+                const double focal_distance = captured_eye ? perspective[6] - perspective[1]
+                    : (width - 2 * margin) * perspective[0] * std::max(fit, .001) / 36;
+                const double pivot_x = captured_eye ? perspective[4] : (width * perspective[2] - origin_x) / scale;
+                const double pivot_y = captured_eye ? perspective[5] : (height * perspective[3] - origin_y) / scale;
+                const Page page{width, height, scale, origin_x, origin_y, focal_distance, perspective[1], pivot_x, pivot_y};
                 mapping = {page.origin_x, page.origin_y, page.scale};
                 Depth depth(width, height, detail_depth);
                 auto mesh_depth = spatial_curves.empty() ? nullptr : std::make_unique<Depth>(width, height, detail_depth);
@@ -401,6 +426,38 @@ public:
                         b = page.map(b);
                         cuts.push_back({a.x, a.y, b.x, b.y, line[6], line[7]});
                     }
+                }
+                // Raster visibility selects the front portions of the clipping faces. Keep
+                // the result as polygons so a cut fill or hatch exports as editable vectors.
+                auto append_cut = [&](auto&& self, Point a, Point b, Point c, int level) -> void {
+                    const auto midpoint = (a + b + c) * (1.0 / 3);
+                    const double tolerance = 0.5 / scale;
+                    const bool center = depth.visible_at(midpoint, tolerance);
+                    const int visible = int(center) + int(depth.visible_at(a, tolerance)) +
+                        int(depth.visible_at(b, tolerance)) + int(depth.visible_at(c, tolerance));
+                    if (visible == 4 || (level == 3 && center)) {
+                        cut_surfaces.push_back({a.x, a.y, b.x, b.y, c.x, c.y});
+                    } else if (visible > 0 && level < 3) {
+                        const auto ab = (a + b) * .5, bc = (b + c) * .5, ca = (c + a) * .5;
+                        self(self, a, ab, ca, level + 1);
+                        self(self, ab, b, bc, level + 1);
+                        self(self, ca, bc, c, level + 1);
+                        self(self, ab, bc, ca, level + 1);
+                    }
+                };
+                for (const auto& cap : volume_caps) {
+                    if (styles[cap.object] != 1) continue;
+                    polygon.clear();
+                    for (const auto point : cap.points) polygon.push_back(camera.project(point));
+                    for (const auto& clip : projected_clips) {
+                        if (polygon.empty()) break;
+                        if (std::any_of(polygon.begin(), polygon.end(), [&](Point p) { return clip.distance(p) > epsilon; }))
+                            trim_polygon(polygon, spare, clip);
+                    }
+                    if (polygon.size() < 3) continue;
+                    const auto a = page.map(polygon[0]);
+                    for (size_t j = 2; j < polygon.size(); ++j)
+                        append_cut(append_cut, a, page.map(polygon[j - 1]), page.map(polygon[j]), 0);
                 }
                 const std::array<Plane, 4> crop{{{{-1, 0, 0}, -margin}, {{1, 0, 0}, width - margin},
                                                 {{0, -1, 0}, -margin}, {{0, 1, 0}, height - 2 * margin}}};
@@ -468,6 +525,7 @@ public:
         result["far"] = far;
         result["mapping"] = mapping;
         result["depthCurves"] = rows(depth_curves);
+        result["cutSurfaces"] = rows(cut_surfaces);
         return result;
     }
 };
@@ -476,6 +534,7 @@ public:
 PYBIND11_MODULE(_drawing_engine, module) {
     module.doc() = "Compiled Drawing Studio desktop geometry engine";
     py::class_<Scene>(module, "Scene")
-        .def(py::init<const CoordinateArray&, const IndexArray&, const CoordinateArray&, const IndexArray&, size_t>())
+        .def(py::init<const CoordinateArray&, const IndexArray&, const CoordinateArray&, const IndexArray&,
+                     const CoordinateArray&, const IndexArray&, size_t>())
         .def("render", &Scene::render);
 }

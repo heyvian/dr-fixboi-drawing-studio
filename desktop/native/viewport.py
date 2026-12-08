@@ -132,7 +132,7 @@ class Viewport(QOpenGLWidget):
                 if signature not in colors:
                     colors[signature] = object_color(obj, self.working).getRgbF()[:3]
             palette = np.asarray([colors[obj.color, obj.layer] for obj in self.model.objects], dtype=np.float32).reshape(-1, 3)
-            faces, face_ids, segments, line_ids = self.model.buffers()
+            faces, face_ids, segments, line_ids, _, _ = self.model.buffers()
             for positions, ids, vertices in ((faces, face_ids, 3), (segments, line_ids, 2)):
                 if hidden:
                     selected = visibility[ids]

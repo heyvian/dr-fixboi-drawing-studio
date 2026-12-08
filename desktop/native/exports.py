@@ -156,7 +156,7 @@ def psd(path, sheet, ppi=300, *, paper=True, annotations=True):
             sheet.paint(painter, layers={name}, paper=False)
         pixels = Image.frombytes("RGBA", dimensions, bytes(image.constBits()))
         group_name = ("Pen weights" if name.startswith(("Pen ", "Rhino print width")) else
-                      "Sections" if name.startswith("Section") else
+                      "Sections" if name.startswith(("Section", "Clipping object")) else
                       "Sheet annotations" if name == "Title and scale" else "Surfaces")
         if group_name not in groups:
             groups[group_name] = Group.new(document, group_name)

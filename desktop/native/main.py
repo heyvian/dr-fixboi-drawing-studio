@@ -527,6 +527,13 @@ class Window(QMainWindow):
         self.section_lens = numeric(8, 200, 1, 0)
         self.section_lens.valueChanged.connect(lambda value: self.setting("sectionLens", value))
         form.addRow("Lens (mm)", self.section_lens)
+        self.section_origin = combo({"sheet": "Point on sheet", "camera": "Captured 3D camera"})
+        self.section_origin.currentIndexChanged.connect(lambda:
+            self.setting("sectionOrigin", self.section_origin.currentData()))
+        form.addRow("Perspective origin", self.section_origin)
+        camera_button = QPushButton("Use current 3D camera")
+        camera_button.clicked.connect(self.capture_section_camera)
+        form.addRow(camera_button)
         self.section_origin_x = numeric(0, 100, 5, 0)
         self.section_origin_x.valueChanged.connect(lambda value: self.change_section_origin(0, value))
         form.addRow("Perspective origin X (%)", self.section_origin_x)
@@ -813,6 +820,7 @@ class Window(QMainWindow):
             self.storey.setValue(settings.get("storey", self.model.storey))
             select(self.section_projection, settings.get("sectionProjection", "orthographic"))
             self.section_lens.setValue(settings.get("sectionLens", 35))
+            select(self.section_origin, settings.get("sectionOrigin", "sheet"))
             point = settings.get("sectionPoint", [.5, .5])
             self.section_origin_x.setValue(point[0] * 100)
             self.section_origin_y.setValue(point[1] * 100)
@@ -1074,6 +1082,12 @@ class Window(QMainWindow):
     def change_section_origin(self, axis, value):
         if not self.syncing and self.project:
             self.project.settings.setdefault("sectionPoint", [.5, .5])[axis] = value / 100
+            self.queue_sheet()
+
+    def capture_section_camera(self):
+        if self.project:
+            self.project.settings.update(sectionCamera=self.viewport.camera_state(), sectionOrigin="camera")
+            self.sync_controls()
             self.queue_sheet()
 
     def set_plane_offset(self, value):
