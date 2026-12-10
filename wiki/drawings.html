@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Set up the sheet, cut the model, and export drawings for print or further editing." />
+  <title>Drawing workflows · Drawing Studio Wiki</title>
+  <link rel="icon" href="../src/assets/share/favicon.svg" />
+  <link rel="stylesheet" href="wiki.css" />
+</head>
+<body id="top">
+  <a class="skip" href="#main">Skip to guide</a>
+  <header class="masthead">
+    <div class="wrap bar">
+      <a class="brand" href="index.html"><img src="../src/assets/share/icon-192.png" width="36" height="36" alt="" /> Drawing Studio Wiki</a>
+      <a class="button" href="../index.html">Open the web app</a>
+    </div>
+    <div class="wrap hero">
+      <h1>Drawing workflows</h1>
+      <p>Set up the sheet, cut the model, and export drawings for print or further editing.</p>
+      <nav class="platforms" aria-label="Guides">
+        <a class="button" href="index.html">Web app</a>
+        <a class="button" href="desktop.html">Windows and macOS</a>
+        <a class="button" href="drawings.html" aria-current="page">Drawing workflows</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap layout" id="main">
+    <nav class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">On this page</h2>
+      <ul><li><a href="#sheet">Frame a drawing and set up paper</a></li><li><a href="#pens">Style the linework</a></li><li><a href="#cuts">Cut the model</a></li><li><a href="#saved-views">Save views and projects</a></li><li><a href="#export">Export or print the sheet</a></li><li><a href="#troubleshooting">Troubleshoot a drawing</a></li></ul>
+    </nav>
+    <article>
+        <section id="sheet">
+          <h2>Frame a drawing and set up paper</h2>
+<ol>
+            <li>Switch to <strong>Drawing Sheet</strong>. Choose <strong>Axonometric</strong>, <strong>Plan</strong>, <strong>Elevation</strong>, <strong>Cut</strong>, or <strong>Captured</strong>. Use <strong>View</strong> to choose a direction where available.</li>
+            <li>Choose a fixed <strong>Scale</strong> for printing. Use <strong>Fit</strong> to reframe the model. Drag the artwork to reposition it inside the sheet.</li>
+            <li>To orbit within the sheet's view, double-click the sheet or choose <strong>Orbit view</strong>. Adjust the camera and apply the view, or cancel to keep the previous framing.</li>
+            <li>In <strong>Paper</strong>, choose the size and orientation. Sizes include Letter, Tabloid, A4 through A0, and custom sizes.</li>
+            <li>In <strong>Paper</strong>, set the <strong>Sheet title</strong>, <strong>View title</strong>, sheet number, and revision. Clear <strong>View title</strong> to restore the automatic name. Use the <strong>North arrow</strong> and <strong>Scale bar</strong> checkboxes to control the markers.</li>
+          </ol>
+<figure class="figure"><a href="images/paper.webp"><img src="images/paper.webp" alt="Web Drawing Sheet with the Paper inspector showing paper size, orientation, titles, and sheet markers" loading="lazy" /></a><figcaption>Paper contains both the page setup and the title block fields.</figcaption></figure>
+        </section>
+        <section id="pens">
+          <h2>Style the linework</h2>
+<ol>
+            <li>Open <strong>Properties → Pens</strong>. Choose the assignment method to sort weights by camera distance, give layers their own weights, or emphasize outlines and details.</li>
+            <li>Set each pen's width and colour. Pen widths are in millimetres on paper and stay fixed when you change the drawing scale.</li>
+            <li>Toggle <strong>Key outlines</strong> or <strong>Overall silhouette</strong> if you need additional emphasis. Use the <strong>Model layers</strong> checkboxes to hide clutter and the swatches to change layer colours.</li>
+          </ol>
+<figure class="figure"><a href="images/pens.webp"><img src="images/pens.webp" alt="Pens inspector showing weight assignment and separate line widths and colour swatches for each pen" loading="lazy" /></a><figcaption>The line sample beside each pen previews its width and colour.</figcaption></figure>
+        </section>
+        <section id="cuts">
+          <h2>Cut the model</h2>
+<h3>Clipping planes for plans and sections</h3>
+          <ol>
+            <li>Open <strong>Properties → Cuts</strong>. On the web, choose <strong>Add plane</strong> under Clipping planes. On desktop, choose <strong>Objects → Shape → Plane → Add object</strong>.</li>
+            <li>Choose <strong>Horizontal</strong> for a plan or <strong>Vertical</strong> for a section. Set the offset and, for a vertical plane, the angle. Drag the plane's guide or handle where available.</li>
+            <li>Use <strong>Flip kept side</strong> if the wrong half is visible. Use <strong>Align view to plane</strong> for a head-on drawing. A section perspective can look beyond a vertical cut into the remaining model.</li>
+          </ol>
+          <h3>Clipping objects for cutaways</h3>
+          <ol>
+            <li>Under <strong>Clipping objects</strong>, choose <strong>Box</strong> (Rectangular prism on desktop), <strong>Spheroid</strong>, or <strong>Model object</strong>, then <strong>Add object</strong>. For a model object, pick an available closed source object. Drawing Studio hides that object while it acts as a cutter.</li>
+            <li>With <strong>Cuts</strong> open, select the cutter and use its on-sheet handle or the position and size fields to place it. Drag an axis handle to move along that axis.</li>
+            <li>Choose the keep mode. <strong>Outside</strong> removes geometry inside any cutter. <strong>Inside</strong> keeps geometry inside at least one cutter. All clipping objects share this mode. Each plane has its own kept side.</li>
+          </ol>
+<figure class="figure"><a href="images/cuts.webp"><img src="images/cuts.webp" alt="The Optics Building on a drawing sheet with a clipping box, its colored movement handles, and the Cuts inspector visible" loading="lazy" /></a><figcaption>Use the coloured movement handles and the fields in Cuts to place the selected box.</figcaption></figure>
+          <h3>Fill or hatch the exposed faces</h3>
+          <ol>
+            <li>In <strong>Cuts</strong>, open <strong>Cut solids</strong> on the web or <strong>Fill and hatch</strong> on desktop.</li>
+            <li>Choose a solid fill, diagonal hatch, crosshatch, or an outline-only treatment. Set the cut colour and, for a hatch, the spacing in printed millimetres.</li>
+          </ol>
+        </section>
+        <section id="saved-views">
+          <h2>Save views and projects</h2>
+<ol>
+            <li>After setting up a sheet, choose <strong>Save as…</strong> or <strong>Save view…</strong> in the <strong>Project browser</strong>. Name the view after its purpose, such as “Level 02 plan” or “Lobby section.”</li>
+            <li>Double-click the saved view or choose <strong>Open view</strong> to restore it. After editing, choose <strong>Update</strong> to write the changes back to that view.</li>
+            <li>Use <strong>File → Save project…</strong> to store the model and those views together in a <code>.fixboi</code> file. The file travels between the web, Windows, and macOS apps.</li>
+          </ol>
+        </section>
+        <section id="export">
+          <h2>Export or print the sheet</h2>
+<ol>
+            <li>With the drawing visible, choose <strong>Export…</strong>. Select the output format and review the sheet size and scale.</li>
+            <li>For Bluebeam or a print-ready document, choose <strong>PDF</strong> and save the vector PDF. For a physical printer, use <strong>Print</strong>. Select <strong>Actual size</strong> or <strong>100%</strong> in the print dialog to preserve scale.</li>
+            <li>For Illustrator, export <strong>SVG</strong> to get editable vector linework. The Illustrator layer script is available under <strong>Downloads</strong> on the web app. In Illustrator, open the SVG and run the script from <strong>File → Scripts → Other Script…</strong> to make named layers.</li>
+            <li>For Photoshop, export <strong>PSD</strong> for named pixel layers. Choose a lower resolution if a large sheet reaches the export size limit.</li>
+            <li>To print a floor set, choose <strong>Plan</strong>, set the storey height in <strong>Cuts</strong>, and select <strong>One sheet per floor</strong> in PDF or Print where offered. Review the floor selection and shared scale before exporting.</li>
+          </ol>
+<figure class="figure"><a href="images/export.webp"><img src="images/export.webp" alt="Export and print dialog with the PDF tab selected and the Save PDF action visible" loading="lazy" /></a><figcaption>The PDF option saves directly to a file. The Print tab opens the printer workflow.</figcaption></figure>
+        </section>
+        <section id="troubleshooting">
+          <h2>Troubleshoot a drawing</h2>
+<dl class="definition">
+            <dt>A sheet is blank after a cut</dt><dd>Check the kept side, the cutter's size and position, and which model layers are visible. Choose <strong>Fit</strong> to see the remaining geometry.</dd>
+            <dt>A model opens at the wrong size</dt><dd>Check <strong>File → File details…</strong> for source units and model dimensions. Confirm the units in the authoring app before you print to scale.</dd>
+            <dt>A Rhino surface appears as edges in the browser</dt><dd>Generate a render mesh in Rhino, save, and reopen or replace the model. The desktop apps can also read supported B-rep surfaces directly.</dd>
+            <dt>A drawing takes a long time</dt><dd>Hide layers you don't need. With a Rhino model on desktop, try <strong>Fast</strong> under <strong>View</strong> while adjusting the drawing and switch quality for final output.</dd>
+          </dl>
+        </section>
+    </article>
+  </main>
+  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio on GitHub</a></div></footer>
+</body>
+</html>

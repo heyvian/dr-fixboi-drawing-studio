@@ -47,7 +47,7 @@ async function build() {
   const feedback = feedbackOrigin();
   await mkdir(path.join(site, 'tools'), { recursive: true });
   await Promise.all([
-    ...['site.webmanifest', 'src', 'tools/Poly-Nation-SVG-to-Layers.jsx'].map((name) =>
+    ...['site.webmanifest', 'src', 'wiki', 'tools/Poly-Nation-SVG-to-Layers.jsx'].map((name) =>
       cp(path.join(root, name), path.join(site, name), { recursive: true })),
     copyPackageFiles('rhino3dm', ['rhino3dm.module.min.js', 'rhino3dm.wasm', 'README.md']),
     copyPackageFiles('web-ifc', ['web-ifc-api.js', 'web-ifc.wasm', 'LICENSE.md']),

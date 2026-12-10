@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Install Drawing Studio, set up your desktop workspace, and keep your Rhino model up to date." />
+  <title>Windows and macOS · Drawing Studio Wiki</title>
+  <link rel="icon" href="../src/assets/share/favicon.svg" />
+  <link rel="stylesheet" href="wiki.css" />
+</head>
+<body id="top">
+  <a class="skip" href="#main">Skip to guide</a>
+  <header class="masthead">
+    <div class="wrap bar">
+      <a class="brand" href="index.html"><img src="../src/assets/share/icon-192.png" width="36" height="36" alt="" /> Drawing Studio Wiki</a>
+      <a class="button" href="../index.html">Open the web app</a>
+    </div>
+    <div class="wrap hero">
+      <h1>Windows and macOS</h1>
+      <p>Install Drawing Studio, set up your desktop workspace, and keep your Rhino model up to date.</p>
+      <nav class="platforms" aria-label="Guides">
+        <a class="button" href="index.html">Web app</a>
+        <a class="button" href="desktop.html" aria-current="page">Windows and macOS</a>
+        <a class="button" href="drawings.html">Drawing workflows</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap layout" id="main">
+    <nav class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">On this page</h2>
+      <ul><li><a href="#install">Install and update the desktop app</a></li><li><a href="#first-drawing">Open a model and make a sheet</a></li><li><a href="#import">Model formats and drawing quality</a></li><li><a href="#rhino-link">Update a Rhino model</a></li><li><a href="#feedback">Request a feature or report a bug</a></li></ul>
+    </nav>
+    <article>
+        <section id="install">
+          <h2>Install and update the desktop app</h2>
+<ol>
+            <li>Open the web app and choose <strong>Downloads</strong>. Choose <strong>Windows</strong> for a Windows x64 PC or <strong>macOS</strong> for an Apple Silicon Mac. You can download the installers without signing in.</li>
+            <li>On Windows, run the downloaded setup <code>.exe</code>. On macOS, unzip the download, open the setup app, and follow the installer prompts.</li>
+            <li>Launch <strong>Drawing Studio</strong>. The app checks for updates at startup. To check again, choose <strong>Help → Check for updates…</strong> and follow the updater prompts.</li>
+          </ol>
+          <p>On macOS, look for <strong>File</strong> and <strong>Help</strong> in the system menu bar.</p>
+        </section>
+        <section id="first-drawing">
+          <h2>Open a model and make a sheet</h2>
+<ol>
+            <li>Choose <strong>File → Load sample</strong> to follow the examples, or <strong>File → Open model or project…</strong> for your own file. You can also drop a file onto the workspace.</li>
+            <li>In <strong>3D Model</strong>, drag to orbit, Shift-drag to pan, and scroll to zoom. Double-click geometry to pick your orbit centre. Choose <strong>Capture to sheet</strong> to bring that framing into <strong>Drawing Sheet</strong>.</li>
+            <li>In the right-hand <strong>Properties</strong> panel, use <strong>Paper</strong> for sheet size and titles. The <a href="drawings.html#sheet">drawing workflows guide</a> covers the rest of sheet setup and export.</li>
+            <li>Use <strong>File → Save project…</strong> to save a <code>.fixboi</code> file. You can open it in the web app or on either desktop platform.</li>
+          </ol>
+<figure class="figure"><a href="images/native-paper.webp"><img src="images/native-paper.webp" alt="Native Drawing Sheet workspace with a preview of The Optics Building and the Paper inspector open" loading="lazy" /></a><figcaption>The native sheet workspace places project views and model layers on the left and properties on the right.</figcaption></figure>
+        </section>
+        <section id="import">
+          <h2>Model formats and drawing quality</h2>
+<p>Open Rhino <code>.3dm</code>, Revit IFC exports, OBJ, and glTF <code>.glb</code> or <code>.gltf</code>. For other authoring tools, choose a mesh export such as GLB or OBJ. See the <a href="index.html#import">format-by-format instructions</a>. On desktop, keep any glTF companion files next to the <code>.gltf</code>.</p>
+          <p>For supported Rhino B-reps, the native engine can use original CAD surfaces. In Drawing Sheet, check <strong>Properties → View</strong> for the geometry quality setting.</p>
+          <dl class="definition">
+            <dt>Fast · Saved mesh</dt><dd>Use saved mesh geometry. Start here for quick layout and framing work on a large file.</dd>
+            <dt>Medium · Refined mesh</dt><dd>Use a finer mesh for supported CAD bodies when you want a smoother projection.</dd>
+            <dt>Detail · CAD surfaces</dt><dd>Use supported CAD surfaces for higher-detail drawing and cuts. Allow longer generation time on complex models.</dd>
+          </dl>
+        </section>
+        <section id="rhino-link">
+          <h2>Update a Rhino model</h2>
+<ol>
+            <li>Open a local <code>.3dm</code>. Drawing Studio watches the original file. When you save in Rhino, choose <strong>Update model</strong> in Drawing Studio.</li>
+            <li>If you opened a <code>.fixboi</code> project instead, use <strong>File → Link Rhino file…</strong> to select the local Rhino source. Turn on <strong>Update linked Rhino model automatically</strong> if you want it to refresh on each save.</li>
+            <li>To swap to a revised file manually, use <strong>File → Replace Rhino model…</strong>. Keep the Rhino coordinates consistent, then save the project with the new model.</li>
+          </ol>
+          <h3>Live Link for Rhino 8.21 and newer</h3>
+          <ol>
+            <li>Download the Rhino Live Link preview from the web app's <strong>Downloads</strong>. In Rhino, run <code>PlugInManager</code> and install the <code>.rhp</code>. If Rhino for Windows uses .NET Framework, switch to .NET Core and restart Rhino.</li>
+            <li>Run <code>DrawingStudioLiveLink</code> in Rhino and choose a new local <code>.3dm</code> filename. Rhino writes a separate snapshot as you edit.</li>
+            <li>In Drawing Studio, link that snapshot and enable automatic updates. Run <code>DrawingStudioStopLiveLink</code> in Rhino when you're finished.</li>
+          </ol>
+        </section>
+        <section id="feedback">
+          <h2>Request a feature or report a bug</h2>
+<p>Open <strong>Help → Send feedback…</strong>. If you're reporting a drawing problem, include the app version from <strong>Help → About Drawing Studio</strong> and tell us which OS you're using.</p>
+
+          <ol>
+            <li>Choose <strong>Feature request</strong> or <strong>Bug report</strong> and write a short title.</li>
+            <li>For a feature, describe the task you're trying to do, what's slowing you down, and how you'd like it to work. For a bug, describe what happened, the steps that reproduce it, and what you expected.</li>
+            <li>Attach screenshots of the relevant controls or result. Review screenshots and any included diagnostics before sending. Reports are public on GitHub.</li>
+            <li>If the form offers <strong>Connect GitHub</strong>, complete the GitHub sign-in and choose <strong>Send report</strong> in Drawing Studio. If it offers <strong>Open GitHub form</strong>, finish posting there and attach your screenshots in GitHub.</li>
+          </ol>
+        </section>
+    </article>
+  </main>
+  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio on GitHub</a></div></footer>
+</body>
+</html>
