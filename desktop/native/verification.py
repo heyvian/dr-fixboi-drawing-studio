@@ -288,8 +288,19 @@ def self_test(report, Window, application, project_in=None, project_out=None):
         window.show_mode("draw")
         wait_for(lambda: window.current_sheet is not None)
         assert window.current_sheet.title.endswith("Native B-rep test")
-        window.tabs.setCurrentIndex(1)
-        window.titles[3].setFocus()
+        search = window.settings_search
+        search.focus_query()
+        search.query.setText("crosshatch")
+        treatment = window.cut_treatment.currentData()
+        QTest.keyClick(search.query, Qt.Key.Key_Return)
+        assert window.tabs.currentWidget() is window.cut_tabs and window.cut_tabs.currentIndex() == 1
+        assert window.cut_treatment.currentData() == treatment
+        window.cut_tabs.setCurrentIndex(0)
+        search.focus_query()
+        search.query.setText("view title")
+        QTest.keyClick(search.query, Qt.Key.Key_Return)
+        assert window.tabs.currentIndex() == 1 and window.focusWidget() is window.titles[3]
+        outcomes["settings_search"] = True
         QTest.keyClicks(window.titles[3], " edited")
         assert window.current_sheet.title.endswith("Native B-rep test edited")
         svg_file, pdf_file, psd_file = (temp / ("test." + extension) for extension in ("svg", "pdf", "psd"))

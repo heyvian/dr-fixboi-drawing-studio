@@ -31,7 +31,7 @@
   scrollbar-gutter: stable;
 }
 .project-browser { border-inline-end: 1px solid #a394ac; }
-.drawing-controls.workspace-inspector { border-inline-start: 1px solid #a394ac; box-shadow: none; }
+.drawing-controls.workspace-inspector { border-inline-start: 1px solid #a394ac; box-shadow: none; scroll-padding-top: 46px; }
 .project-browser .dock-title, .drawing-controls .dock-title {
   margin: 0;
   padding: 11px 14px;
@@ -44,6 +44,42 @@
   text-transform: uppercase;
   border-inline-start: 3px solid #cfc0dc;
 }
+.settings-search {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 7px 10px;
+  background: #f4f0ec;
+  border-bottom: 1px solid #c8bccc;
+}
+.settings-search input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 31px;
+  padding-inline: 8px;
+  font: inherit;
+  color: #2b2034;
+  background: #fffdfa;
+  border: 1px solid #a394ac;
+  border-radius: 3px;
+}
+.settings-matches {
+  max-height: min(18rem, 40vh);
+  overflow-y: auto;
+  margin-top: 5px;
+  background: #fffdfa;
+  border: 1px solid #aa9bb0;
+}
+.settings-matches [role='option'] {
+  display: grid;
+  gap: 2px;
+  padding: 6px 9px;
+  border-bottom: 1px solid #dfd5e0;
+  cursor: pointer;
+}
+.settings-matches [aria-selected='true'] { background: #503271; color: #fffdfa; }
+.settings-matches small { font-size: .8em; }
+.settings-search p { margin: 5px 0 0; font-size: .85em; }
 .project-group {
   border-bottom: 1px solid #b9aebd;
   padding: 0 12px 12px;

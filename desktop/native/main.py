@@ -10,8 +10,8 @@ import sys
 from uuid import uuid4
 
 import numpy as np
-from PySide6.QtCore import QEvent, QSettings, QTimer, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QPainter, QPalette, QPen, QPixmap, QSurfaceFormat
+from PySide6.QtCore import QEvent, QSettings, QTimer, Qt, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QKeySequence, QPainter, QPalette, QPen, QPixmap, QSurfaceFormat
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
     QFileDialog, QFormLayout, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
@@ -32,6 +32,7 @@ from feedback_dialog import FeedbackDialog
 from model import open_model, read_model
 from project import MODEL_EXTENSIONS
 from progress import DrawingProgress
+from settings_search import SettingsSearch
 from updater import Updates
 from viewport import SheetViewport, Viewport
 from workspace_style import ColourSwatch, PenSample, WORKSPACE_STYLE, action_style, icon, theme
@@ -363,6 +364,8 @@ class Window(QMainWindow):
         inspector = QVBoxLayout(right)
         inspector.setContentsMargins(0, 0, 0, 0)
         inspector.addWidget(self.section("PROPERTIES"))
+        self.settings_search = SettingsSearch(self)
+        inspector.addWidget(self.settings_search)
         self.tabs = QTabWidget()
         self.tabs.currentChanged.connect(lambda: self.sync_guide())
         inspector.addWidget(self.tabs, 1)
@@ -370,6 +373,7 @@ class Window(QMainWindow):
         split.setSizes([224, 849, 343])
         split.setStretchFactor(1, 1)
         self.make_inspector()
+        self.index_settings()
         self.banner = QWidget()
         banner_layout = QHBoxLayout(self.banner)
         banner_layout.setContentsMargins(12, 3, 12, 4)
@@ -400,6 +404,8 @@ class Window(QMainWindow):
         self.details_action = self.action(file, "File details…", self.file_details)
         self.action(file, "Quit Drawing Studio", self.close, QKeySequence.StandardKey.Quit)
         help_menu = self.help_button.menu()
+        self.action(help_menu, "User guide", lambda: QDesktopServices.openUrl(QUrl(
+            "https://heyvian.github.io/dr-fixboi-drawing-studio/wiki/desktop.html")))
         self.action(help_menu, "Send feedback…", self.feedback)
         self.action(help_menu, "Check for updates…", lambda: self.updates.check(manual=True))
         self.action(help_menu, "About Drawing Studio", lambda:
@@ -440,9 +446,9 @@ class Window(QMainWindow):
         self.paper_size = combo(PAPER_LABELS)
         self.paper_size.currentIndexChanged.connect(lambda: self.setting("paper", self.paper_size.currentData()))
         page_setup.addRow("Paper size", self.paper_size)
-        custom = command_button("Custom paper size…", "add")
-        custom.clicked.connect(self.custom_paper)
-        page_setup.addRow(custom)
+        self.custom_paper_button = command_button("Custom paper size…", "add")
+        self.custom_paper_button.clicked.connect(self.custom_paper)
+        page_setup.addRow(self.custom_paper_button)
         self.orientation = combo({"landscape": "Landscape", "portrait": "Portrait"})
         self.orientation.currentIndexChanged.connect(lambda: self.setting("orientation", self.orientation.currentData()))
         page_setup.addRow("Orientation", self.orientation)
@@ -524,9 +530,9 @@ class Window(QMainWindow):
         form.setRowVisible(self.volume_source, False)
         self.volume_kind.currentIndexChanged.connect(lambda _index, layout=form:
             layout.setRowVisible(self.volume_source, self.volume_kind.currentData() == "model"))
-        add_object = command_button("Add object", "add")
-        add_object.clicked.connect(self.add_cut_object)
-        form.addRow(add_object)
+        self.add_object_button = command_button("Add object", "add")
+        self.add_object_button.clicked.connect(self.add_cut_object)
+        form.addRow(self.add_object_button)
         selected = QWidget()
         row = QHBoxLayout(selected)
         row.setContentsMargins(0, 0, 0, 0)
@@ -638,6 +644,78 @@ class Window(QMainWindow):
         self.storey.valueChanged.connect(lambda value: self.setting("storey", value))
         form.addRow("Storey height (m)", self.storey)
         self.cut_treatment.currentIndexChanged.connect(self.update_cut_fields)
+
+    def index_settings(self):
+        search = self.settings_search
+        search.add("View", ((self.tabs, 0),), [
+            ("Direction", self.heading, "orientation camera compass azimuth"),
+            ("Rendering", self.render_mode, "linework shaded flat model colours"),
+            ("Drawing quality", self.quality, "geometry mode fast medium detail mesh B-rep CAD solids"),
+            ("See through glazing", self.glazing, "glass transparency", self.render_mode,
+             "Available when the model contains glazing."),
+        ])
+        search.add("Paper", ((self.tabs, 1),), [
+            ("Paper size", self.paper_size, "sheet format letter tabloid A4 A3 A2 A1 A0"),
+            ("Custom paper size", self.custom_paper_button, "page dimensions width height"),
+            ("Page orientation", self.orientation, "portrait landscape"),
+            ("Paper colour", self.paper_ink, "page background"),
+            ("Sheet title", self.titles[0], "name title block"),
+            ("Sheet number", self.titles[1], "page number title block"),
+            ("Revision", self.titles[2], "title block revision number"),
+            ("View title", self.titles[3], "drawing name label title block"),
+            ("North arrow", self.showNorthArrow, "compass annotation"),
+            ("Scale bar", self.showScaleBar, "ruler graphic annotation"),
+        ])
+        search.add("Pens", ((self.tabs, 2),), [
+            ("Line weight assignment", self.pen_mode, "stroke thickness print weights camera distance Rhino layers"),
+            ("Number of pens", self.pen_count, "line widths line weights"),
+            ("Key outlines", self.outlines, "edge emphasis"),
+            ("Overall silhouette", self.silhouette, "edge emphasis profile outer outline"),
+        ])
+        search.add("Pens", ((self.tabs, 2),), [
+            (f"Pen {index + 1} {prop}", control, terms, self.pen_count,
+             f"Add pen {index + 1} to edit this setting.")
+            for index, (width, colour) in enumerate(zip(self.pen_widths, self.pen_colors))
+            for prop, control, terms in (("width", width, "line weight thickness millimetres"),
+                                         ("colour", colour, "ink black stroke"))
+        ])
+        cut_panels = ((self.tabs, 3), (self.cut_tabs, 0))
+        search.add("Cuts › Objects", cut_panels, [
+            ("Clipping object shape", self.volume_kind, "cutter plane spheroid sphere box rectangular prism model object"),
+            ("Add clipping object", self.add_object_button, "new plane section volume cutter"),
+            ("Clipping source object", self.volume_source, "closed mesh cutter", self.volume_kind,
+             "Choose Model object to select a source."),
+            ("Clipping object keep mode", self.volume_mode, "inside outside include exclude union", self.volume_kind,
+             "Add or select a clipping volume to choose what to keep."),
+            ("Clipping plane orientation", self.axis, "horizontal vertical section", self.volume_kind,
+             "Add or select a plane to change its orientation."),
+            ("Clipping plane angle", self.angle, "rotate plane degrees", self.volume_kind,
+             "Select a vertical plane to change its angle."),
+            ("Clipping plane offset", self.offset, "move cut position", self.volume_kind,
+             "Add or select a plane to set its offset."),
+            ("Flip kept side", self.flip, "reverse clipping plane inside outside", self.volume_kind,
+             "Add or select a plane to flip its kept side."),
+            ("Section projection", self.section_projection, "perspective orthographic", self.volume_kind,
+             "Add or select a plane to adjust section projection."),
+            ("Perspective lens", self.section_lens, "focal length mm", self.section_projection,
+             "Choose Section perspective to adjust the lens."),
+            ("Perspective origin", self.section_origin, "camera point on sheet", self.section_projection,
+             "Choose Section perspective to adjust its origin."),
+            ("Storey height", self.storey, "floor levels plan set"),
+        ])
+        search.add("Cuts › Objects", cut_panels, [
+            (f"Clipping object {name}", control, terms, self.volume_kind,
+             "Add or select a clipping volume to edit its dimensions or position.")
+            for name, control, terms in zip(("X position", "Y position", "Z position", "width", "depth", "height"),
+                                            self.volume_values, ("move axis",) * 3 + ("resize size",) * 3)
+        ])
+        search.add("Cuts › Fill and hatch", ((self.tabs, 3), (self.cut_tabs, 1)), [
+            ("Cut fill and hatch", self.cut_treatment, "cut solids poche treatment pattern crosshatch diagonal solid"),
+            ("Cut colour", self.cut_ink, "ink fill hatch colour"),
+            ("Hatch spacing", self.hatch_spacing, "interval distance millimetres pattern", self.cut_treatment,
+             "Choose a hatch treatment to set the spacing."),
+        ])
+        search.add("Drawing Sheet › Toolbar", (), [("Drawing scale", self.scale, "ratio print match view 1:50 1:100 auto fit")])
 
     def update_cut_fields(self):
         treatment = self.cut_treatment.currentData()
