@@ -149,6 +149,15 @@ summary::marker { color: var(--accent); }
   color: var(--ink);
 }
 .file-menu-panel button { text-align: start; }
+.file-menu-link {
+  display: block;
+  padding: 5px 8px;
+  border: 1px solid var(--control-border);
+  color: var(--ink);
+  font-size: 13px;
+  text-decoration: none;
+}
+.file-menu-link:hover, .file-menu-link:focus-visible { text-decoration: underline; }
 .app-header .file-menu-panel button:not(.primary), .app-header .file-menu-panel select {
   border: 1px solid var(--control-border);
   background: var(--paper);

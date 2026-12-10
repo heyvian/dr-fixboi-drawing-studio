@@ -6,6 +6,8 @@ The Optics Building uses the supplied `val.obj` shell as a starting point, with 
 
 ## Use
 
+[Drawing Studio Wiki](https://heyvian.github.io/dr-fixboi-drawing-studio/wiki/) has illustrated guides for the web app, Windows and macOS, and the drawing and export workflows.
+
 Run `npm ci && npm run serve` and visit http://127.0.0.1:8080. The command builds the static site, including the compiled visibility pass and model readers. Opening `index.html` directly also works in browsers that allow local files. The Windows x64 and Apple Silicon apps use Qt Widgets and a C++ drawing engine. `.fixboi` projects travel between the web and desktop apps. [Desktop build and signing instructions](desktop/README.md)
 
 Use **Downloads** in the web header to find the Windows and macOS installers. To send a bug report or feature request with screenshots, choose **Help → Send feedback…** on desktop or **File → Send feedback…** on the web. [Feedback service and approval setup](feedback/README.md)
