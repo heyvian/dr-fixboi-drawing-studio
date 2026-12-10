@@ -87,7 +87,7 @@
         <span class="registration-mark" aria-hidden="true"></span>
         <div>
           <h1 aria-label="Dr. FixBoi®’s Drawing Studio">Dr. FixBoi<sup>®</sup>’s</h1>
-          <p class="sub">Drawing studio <span class="app-version" id="appVersion">V3.1.1</span></p>
+          <p class="sub">Drawing studio <span class="app-version" id="appVersion">V3.2.0</span></p>
         </div>
       </div>
     </header>
@@ -250,6 +250,12 @@
 
         <aside class="drawing-controls workspace-inspector" id="drawingControls" aria-label="Properties" inert>
           <h2 class="dock-title" id="drawingsTitle" tabindex="-1">Properties</h2>
+          <div class="settings-search" id="settingsSearch">
+            <input type="search" id="settingsQuery" role="combobox" placeholder="Search settings…" aria-label="Search settings"
+              aria-expanded="false" aria-autocomplete="list" aria-controls="settingsMatches" aria-keyshortcuts="Control+K Meta+K" autocomplete="off" />
+            <div id="settingsMatches" class="settings-matches" role="listbox" aria-label="Matching settings" hidden></div>
+            <p id="settingsMessage" role="status" hidden></p>
+          </div>
           <div class="nav-only" id="modelInspector">
             <div class="inspector-tabs" role="tablist" aria-label="Model properties">
               <button type="button" id="cameraTab" role="tab" aria-selected="true" aria-controls="cameraProperties">Camera</button>
@@ -871,6 +877,7 @@
     <script src="src/js/drawing-export.js"></script>
     <script src="src/js/drawing-psd.js"></script>
     <script src="src/js/workspace.js"></script>
+    <script src="src/js/settings-search.js"></script>
     <script src="src/js/sheet-export-ui.js"></script>
     <script src="src/js/drawing-volume-ui.js"></script>
     <script src="src/js/drawing-ui.js"></script>

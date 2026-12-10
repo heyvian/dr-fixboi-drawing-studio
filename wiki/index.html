@@ -28,7 +28,7 @@
   <main class="wrap layout" id="main">
     <nav class="toc" aria-labelledby="toc-title">
       <h2 id="toc-title">On this page</h2>
-      <ul><li><a href="#first-drawing">Make your first drawing</a></li><li><a href="#import">Open a model</a></li><li><a href="#save-and-link">Save and update your model</a></li><li><a href="#feedback">Request a feature or report a bug</a></li></ul>
+      <ul><li><a href="#first-drawing">Make your first drawing</a></li><li><a href="#import">Open a model</a></li><li><a href="#settings-search">Find a setting</a></li><li><a href="#save-and-link">Save and update your model</a></li><li><a href="#feedback">Request a feature or report a bug</a></li></ul>
     </nav>
     <article>
         <section id="first-drawing">
@@ -53,6 +53,15 @@
             <dt>Maya, Blender, SketchUp, and other mesh tools · <code>.glb</code>, <code>.gltf</code>, <code>.obj</code></dt><dd>Export or convert the model to one of these formats. A self-contained GLB keeps geometry in one file. For a web glTF import with external buffers, select the <code>.gltf</code> and its <code>.bin</code> files together. OBJ uses Z-up and assumes metres until you choose different model units.</dd>
           </dl>
           <p>Drawing Studio uses static geometry for the drawings. Check the model's orientation and physical dimensions before setting a print scale.</p>
+        </section>
+        <section id="settings-search">
+          <h2>Find a setting</h2>
+          <ol>
+            <li>With a model open in the full drawing editor, click <strong>Search settings…</strong> below <strong>Properties</strong>. You can also press <kbd>Ctrl</kbd>+<kbd>K</kbd> on Windows or <kbd>Command</kbd>+<kbd>K</kbd> on Mac.</li>
+            <li>Enter the setting's name or a term like <strong>A1</strong>, <strong>line weight</strong>, or <strong>cut fill</strong>.</li>
+            <li>Click a result or use the arrow keys and press <kbd>Enter</kbd>. The app opens the relevant workspace and tab and focuses the control.</li>
+          </ol>
+          <figure class="figure"><a href="images/web-settings-search.webp"><img src="images/web-settings-search.webp" width="278" height="274" alt="Properties search on the web with cut fill entered and a result under Drawing Sheet and Cuts" loading="lazy" /></a><figcaption>Each match shows where its control is located.</figcaption></figure>
         </section>
         <section id="save-and-link">
           <h2>Save and update your model</h2>

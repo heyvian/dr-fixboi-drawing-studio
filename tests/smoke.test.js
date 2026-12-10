@@ -1178,6 +1178,26 @@ const { version } = require('../package.json');
     await glazingPage.close();
   }
 
+  const settingsPage = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  try {
+    await settingsPage.goto(appUrl);
+    await settingsPage.click('#loadSampleZone');
+    await settingsPage.locator('#navStage').waitFor();
+    const query = settingsPage.getByRole('combobox', { name: 'Search settings' });
+    await query.fill('A1');
+    await query.press('Enter');
+    assert.strictEqual(await settingsPage.locator(':focus').getAttribute('id'), 'drawingPaper');
+    assert.strictEqual(await settingsPage.inputValue('#drawingPaper'), 'letter', 'search does not change paper size');
+    await query.fill('cut fill');
+    await query.press('Enter');
+    assert.match(await settingsPage.locator('#settingsMessage').textContent(), /Add a cut/);
+    await query.fill('crease angle');
+    await settingsPage.locator('#settingsMatches').getByRole('option', { name: /3D Model/ }).click();
+    assert.strictEqual(await settingsPage.locator(':focus').getAttribute('id'), 'navCreaseAngle');
+  } finally {
+    await settingsPage.close();
+  }
+
   assert.deepStrictEqual(errors, []);
   await browser.close();
   console.log('smoke test passed');
