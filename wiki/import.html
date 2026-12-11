@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Choose the right format, prepare the source file, and check its geometry and units before you draw." />
+  <title>Import models · Drawing Studio</title>
+  <link rel="icon" href="../src/assets/share/favicon.svg" />
+  <link rel="stylesheet" href="wiki.css" />
+</head>
+<body id="top">
+  <a class="skip" href="#main">Skip to guide</a>
+  <header class="masthead">
+    <div class="wrap bar">
+      <a class="brand" href="index.html"><img src="../src/assets/share/icon-192.png" width="36" height="36" alt="" /> Drawing Studio Wiki</a>
+      <a class="button" href="../index.html">Open Drawing Studio</a>
+    </div>
+    <div class="wrap hero">
+      <h1>Import models</h1>
+      <p>Choose the right format, prepare the source file, and check its geometry and units before you draw.</p>
+      <form class="manual-search" role="search" action="search.html" method="get">
+        <label class="sr-only" for="manual-query">Search the manual</label>
+        <input id="manual-query" name="q" type="search" placeholder="Search the manual…" autocomplete="off" required />
+        <button type="submit" class="button">Search</button>
+      </form>
+      <nav class="platforms" aria-label="Manual navigation"><a class="button" href="index.html">Contents</a>
+        <a class="button" href="web.html">Web app</a>
+        <a class="button" href="desktop.html">Windows and macOS</a>
+        <a class="button" href="first-drawing.html">Tutorial</a></nav>
+    </div>
+  </header>
+  <main class="wrap layout" id="main" tabindex="-1">
+    <nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">On this page</h2><ul><li><a href="#formats">Which file should I open?</a></li>
+        <li><a href="#rhino">Prepare and open a Rhino model</a></li>
+        <li><a href="#exchange">Prepare IFC, glTF, and OBJ files</a></li>
+        <li><a href="#verify">Check the import before drawing</a></li></ul></nav>
+    <article>
+
+        <section id="formats">
+          <h2>Which file should I open?</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Source file comparison"><table><thead><tr><th scope="col">Source file</th><th scope="col">Typical source</th><th scope="col">What Drawing Studio reads</th></tr></thead>
+<tbody>
+<tr><th scope="row"><code>.3dm</code></th><td>Rhino</td><td>Model-space geometry and supported layers, materials, blocks, and object colours. The web and desktop handle original CAD geometry differently.</td></tr>
+<tr><th scope="row"><code>.ifc</code></th><td>Revit or another BIM tool</td><td>Geometry from an IFC export at the physical scale in the file. Layers are grouped by IFC class.</td></tr>
+<tr><th scope="row"><code>.glb</code> / <code>.gltf</code></th><td>Maya, Blender, SketchUp, or another modeler through an export or converter</td><td>Static meshes and base colours. Use GLB for a single portable file.</td></tr>
+<tr><th scope="row"><code>.obj</code></th><td>Mesh exchange</td><td>Vertices, faces, lines, and object or group names. OBJ uses Z-up and defaults to metres.</td></tr>
+<tr><th scope="row"><code>.fixboi</code></th><td>Saved Drawing Studio project</td><td>The embedded source model together with its working drawing, named views, and project settings.</td></tr></tbody></table></div>
+
+<p>For native authoring files from Revit, Maya, Blender, or SketchUp, export one of the listed exchange formats first. Keep the authoring file for model edits and the Drawing Studio project for drawing setup.</p>
+        </section>
+        <section id="rhino">
+          <h2>Prepare and open a Rhino model</h2>
+<ol>
+  <li>In Rhino, check the model units and move any distant reference objects you do not need into hidden layers. Use clear layer names for materials and components you want to control in the drawing.</li>
+  <li>For web import, make sure surface objects have saved render meshes. In Rhino, run <strong>Render</strong> to generate render meshes or use <strong>Mesh</strong> to create explicit mesh geometry, then save the file. If you create separate meshes, hide duplicate source surfaces before export.</li>
+  <li>Open the <code>.3dm</code> and check <strong>File → File details…</strong>. If a roof or wall appears as edges only in the browser, check whether its render mesh is saved. Desktop can use original surfaces and trims for supported B-reps.</li>
+  <li>Check that the model is right way up. Rhino <strong>Z</strong> is up and <strong>+Y</strong> is plan north. The app centres the model with the lowest point at the ground datum.</li>
+</ol>
+
+<div class="table-scroll" tabindex="0" role="region" aria-label="Rhino content comparison"><table><thead><tr><th scope="col">Rhino content</th><th scope="col">What to expect</th></tr></thead>
+<tbody>
+<tr><th scope="row">Mesh and extrusion</th><td>Normally draws as faces and visible edges. Desktop can use supported extrusion B-reps in Detail.</td></tr>
+<tr><th scope="row">B-rep surfaces and polysurfaces</th><td>Web uses the saved render mesh. A B-rep missing a mesh can appear as edges with a warning. Desktop reads original CAD geometry where supported.</td></tr>
+<tr><th scope="row">Curves and polylines</th><td>Appear as linework. Check the drawn-edge visibility settings if curves are missing.</td></tr>
+<tr><th scope="row">Blocks</th><td>Visible instances expand into their constituent geometry with supported layer and colour inheritance.</td></tr>
+<tr><th scope="row">Hidden objects or layers</th><td>The importer can skip hidden geometry. Unhide the required objects in Rhino, resave, and import the revision.</td></tr></tbody></table></div>
+        </section>
+        <section id="exchange">
+          <h2>Prepare IFC, glTF, and OBJ files</h2>
+<h3>IFC from a BIM tool</h3>
+<ol>
+  <li>Export an IFC from the authoring app. Check the exported model scope so it includes the parts of the building needed for the drawing.</li>
+  <li>Open the <code>.ifc</code>. Check model height and turn IFC class layers on or off to isolate structural elements. Use source material colours where available, or set colours in <strong>Model layers</strong>.</li>
+</ol>
+<h3>GLB or glTF from a mesh tool</h3>
+<ol>
+  <li>Choose <strong>GLB</strong> in the exporter when it is available. If you have <code>.gltf</code> with accompanying <code>.bin</code> files, keep the sidecar filenames intact.</li>
+  <li>On the web, select or drop the <code>.gltf</code> and its <code>.bin</code> files together. On desktop, keep the referenced companion files in their relative locations beside the model before opening it.</li>
+  <li>Export the pose and mesh detail you want printed. Drawing Studio generates drawings from static geometry and material base colours. Textures, animation, skinning, and morphs have limited or no effect on the drawing. Standard glTF is interpreted with Y-up and metres.</li>
+</ol>
+<h3>OBJ from a mesh tool</h3>
+<ol>
+  <li>Export with <strong>Z up</strong>. Group geometry by useful parts so you can control visibility after import.</li>
+  <li>Export in metres if you can. OBJ generally carries no unit declaration. If your OBJ uses centimetres or millimetres, use <strong>File → Model units</strong> on the web or re-export at the right scale for desktop.</li>
+</ol>
+        </section>
+        <section id="verify">
+          <h2>Check the import before drawing</h2>
+<ol>
+  <li>Open <strong>File → File details…</strong> and confirm the file name, expected physical model height, units, and warnings. A model 1000 times too tall often means millimetres were interpreted as metres.</li>
+  <li>In <strong>3D Model</strong>, use <strong>Zoom extents</strong> on the web or <strong>Fit</strong> on desktop and view the model in both <strong>Plan</strong> and <strong>Elevation</strong>. This helps catch a sideways import or distant geometry.</li>
+  <li>Check that the layer controls can isolate the building elements you need. Hide fine details for a quick initial drawing.</li>
+  <li>Make a first sheet and save a <code>.fixboi</code> before you start configuring multiple cuts or viewpoints.</li>
+</ol>
+
+<figure class="figure compact-figure"><a href="images/file-details.webp"><img src="images/file-details.webp" width="544" height="150" alt="File details dialog showing layer count, triangle count, height, and units for The Optics Building" loading="lazy" /></a><figcaption>File details is the first check when a model comes in at an unexpected size.</figcaption></figure>
+        </section>
+<nav class="related" aria-label="Related guides"><h2>Related guides</h2><ul><li><a href="navigate.html">Navigate and capture views</a></li>
+<li><a href="projects.html">Save, share, and update projects</a></li>
+<li><a href="troubleshooting.html">Troubleshoot a drawing</a></li></ul></nav>
+    </article>
+  </main>
+  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="index.html">Manual contents</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
+</body>
+</html>

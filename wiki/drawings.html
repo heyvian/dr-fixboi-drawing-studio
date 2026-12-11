@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="description" content="Set up the sheet, cut the model, and export drawings for print or further editing." />
-  <title>Drawing workflows · Drawing Studio Wiki</title>
+  <meta name="description" content="Set the physical paper size and scale, tune the linework, and add sheet information." />
+  <title>Set up and style sheets · Drawing Studio</title>
   <link rel="icon" href="../src/assets/share/favicon.svg" />
   <link rel="stylesheet" href="wiki.css" />
 </head>
@@ -13,95 +13,101 @@
   <header class="masthead">
     <div class="wrap bar">
       <a class="brand" href="index.html"><img src="../src/assets/share/icon-192.png" width="36" height="36" alt="" /> Drawing Studio Wiki</a>
-      <a class="button" href="../index.html">Open the web app</a>
+      <a class="button" href="../index.html">Open Drawing Studio</a>
     </div>
     <div class="wrap hero">
-      <h1>Drawing workflows</h1>
-      <p>Set up the sheet, cut the model, and export drawings for print or further editing.</p>
-      <nav class="platforms" aria-label="Guides">
-        <a class="button" href="index.html">Web app</a>
+      <h1>Set up and style sheets</h1>
+      <p>Set the physical paper size and scale, tune the linework, and add sheet information.</p>
+      <form class="manual-search" role="search" action="search.html" method="get">
+        <label class="sr-only" for="manual-query">Search the manual</label>
+        <input id="manual-query" name="q" type="search" placeholder="Search the manual…" autocomplete="off" required />
+        <button type="submit" class="button">Search</button>
+      </form>
+      <nav class="platforms" aria-label="Manual navigation"><a class="button" href="index.html">Contents</a>
+        <a class="button" href="web.html">Web app</a>
         <a class="button" href="desktop.html">Windows and macOS</a>
-        <a class="button" href="drawings.html" aria-current="page">Drawing workflows</a>
-      </nav>
+        <a class="button" href="first-drawing.html">Tutorial</a></nav>
     </div>
   </header>
-  <main class="wrap layout" id="main">
-    <nav class="toc" aria-labelledby="toc-title">
-      <h2 id="toc-title">On this page</h2>
-      <ul><li><a href="#sheet">Frame a drawing and set up paper</a></li><li><a href="#pens">Style the linework</a></li><li><a href="#cuts">Cut the model</a></li><li><a href="#saved-views">Save views and projects</a></li><li><a href="#export">Export or print the sheet</a></li><li><a href="#troubleshooting">Troubleshoot a drawing</a></li></ul>
-    </nav>
+  <main class="wrap layout" id="main" tabindex="-1">
+    <nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">On this page</h2><ul><li><a href="#sheet">Choose the right projection</a></li>
+        <li><a href="#paper">Set the paper and title block</a></li>
+        <li><a href="#scale">Set scale and placement</a></li>
+        <li><a href="#pens">Set pen weights and edge emphasis</a></li>
+        <li><a href="#layers">Control model layers and rendering</a></li></ul></nav>
     <article>
+
         <section id="sheet">
-          <h2>Frame a drawing and set up paper</h2>
+          <h2>Choose the right projection</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Projection comparison"><table><thead><tr><th scope="col">Projection</th><th scope="col">What it shows</th><th scope="col">Use it for</th></tr></thead>
+<tbody>
+<tr><th scope="row">Axonometric</th><td>A parallel angled view with height and depth visible.</td><td>Describing the overall building or an angled cutaway.</td></tr>
+<tr><th scope="row">Plan</th><td>A top-down drawing, with an optional horizontal clipping plane.</td><td>Floor plans, roof plans, and floor sets.</td></tr>
+<tr><th scope="row">Elevation</th><td>A straight exterior view from the selected direction.</td><td>Showing a façade and comparing vertical dimensions.</td></tr>
+<tr><th scope="row">Cut</th><td>The drawing aligned to the selected clipping plane, after you choose Align view to plane.</td><td>Showing interior construction and room relationships.</td></tr>
+<tr><th scope="row">Captured</th><td>The direction and framing captured from 3D Model or applied in Orbit view.</td><td>A controlled viewpoint for a specific drawing or detail.</td></tr></tbody></table></div>
+
+<p>Use <strong>Properties → View</strong> for orientation and rendering. The compass or direction control depends on the app and projection. If <strong>Cut</strong> is unavailable, add a clipping plane and select <strong>Align view to plane</strong>.</p>
+        </section>
+        <section id="paper">
+          <h2>Set the paper and title block</h2>
 <ol>
-            <li>Switch to <strong>Drawing Sheet</strong>. Choose <strong>Axonometric</strong>, <strong>Plan</strong>, <strong>Elevation</strong>, <strong>Cut</strong>, or <strong>Captured</strong>. Use <strong>View</strong> to choose a direction where available.</li>
-            <li>Choose a fixed <strong>Scale</strong> for printing. Use <strong>Fit</strong> to reframe the model. Drag the artwork to reposition it inside the sheet.</li>
-            <li>To orbit within the sheet's view, double-click the sheet or choose <strong>Orbit view</strong>. Adjust the camera and apply the view, or cancel to keep the previous framing.</li>
-            <li>In <strong>Paper</strong>, choose the size and orientation. Sizes include Letter, Tabloid, A4 through A0, and custom sizes.</li>
-            <li>In <strong>Paper</strong>, set the <strong>Sheet title</strong>, <strong>View title</strong>, sheet number, and revision. Clear <strong>View title</strong> to restore the automatic name. Use the <strong>North arrow</strong> and <strong>Scale bar</strong> checkboxes to control the markers.</li>
-          </ol>
-<figure class="figure"><a href="images/paper.webp"><img src="images/paper.webp" alt="Web Drawing Sheet with the Paper inspector showing paper size, orientation, titles, and sheet markers" loading="lazy" /></a><figcaption>Paper contains both the page setup and the title block fields.</figcaption></figure>
+  <li>Open <strong>Properties → Paper</strong>. Choose <strong>Paper size</strong>, <strong>Orientation</strong>, and, if you need a coloured output, <strong>Paper colour</strong>.</li>
+  <li>Under <strong>Title block</strong>, enter the <strong>Sheet title</strong>, <strong>View title</strong>, <strong>Sheet no.</strong>, and <strong>Revision</strong>. The sheet title can carry the project name; the view title can describe the specific drawing. Leave <strong>View title</strong> blank to use the projection name.</li>
+  <li>Use <strong>North arrow</strong> and <strong>Scale bar</strong> to show or hide each marker. Use your own project annotations downstream if the sheet needs office-specific title graphics.</li>
+  <li>For a special sheet size, choose <strong>Custom size…</strong> in the web paper list or <strong>Custom paper size…</strong> on desktop. Give it a distinct name and confirm the width, height, and units before saving it.</li>
+</ol>
+
+<figure class="figure "><a href="images/paper.webp"><img src="images/paper.webp" width="1430" height="930" alt="Paper inspector with the sheet size, orientation, title block, and north arrow and scale bar toggles" loading="lazy" /></a><figcaption>The Paper inspector controls the physical output size and the title block.</figcaption></figure>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Paper comparison"><table><thead><tr><th scope="col">Paper</th><th scope="col">Short × long edge</th></tr></thead>
+<tbody>
+<tr><th scope="row">Letter</th><td>8.5 × 11 in</td></tr>
+<tr><th scope="row">Tabloid</th><td>11 × 17 in</td></tr>
+<tr><th scope="row">A4</th><td>210 × 297 mm</td></tr>
+<tr><th scope="row">A3</th><td>297 × 420 mm</td></tr>
+<tr><th scope="row">A2</th><td>420 × 594 mm</td></tr>
+<tr><th scope="row">A1</th><td>594 × 841 mm</td></tr>
+<tr><th scope="row">A0</th><td>841 × 1189 mm</td></tr></tbody></table></div>
+        </section>
+        <section id="scale">
+          <h2>Set scale and placement</h2>
+<ol>
+  <li>Use <strong>Fit</strong> first if you want the full drawing framed on the selected paper. For a captured drawing, use the auto or match-view choice when you want the framing from 3D.</li>
+  <li>Choose a fixed scale, such as <strong>1:100</strong> or <strong>1:500</strong>, for measured output. At 1:100, one metre in the model prints as 10 mm on the page. At 1:500 it prints as 2 mm.</li>
+  <li>Drag the artwork inside the sheet to place it. On the web, use the arrow keys with the sheet focused for smaller adjustments. <strong>Center</strong> recentres the artwork on the web. <strong>Ground</strong> aligns the applicable axonometric, elevation, or section to the ground datum.</li>
+  <li>Look at the scale in the toolbar and the sheet footer after adjusting fit, projection, or paper. Export a PDF and check paper size before sending a drawing to print.</li>
+</ol>
+<p class="note"><strong>Use a fixed scale for coordination.</strong> When several sheets should have the same scale, check the ratio on each saved view. For a floor set, use the export dialog’s shared-scale option or specify a fixed ratio before exporting.</p>
         </section>
         <section id="pens">
-          <h2>Style the linework</h2>
+          <h2>Set pen weights and edge emphasis</h2>
 <ol>
-            <li>Open <strong>Properties → Pens</strong>. Choose the assignment method to sort weights by camera distance, give layers their own weights, or emphasize outlines and details.</li>
-            <li>Set each pen's width and colour. Pen widths are in millimetres on paper and stay fixed when you change the drawing scale.</li>
-            <li>Toggle <strong>Key outlines</strong> or <strong>Overall silhouette</strong> if you need additional emphasis. Use the <strong>Model layers</strong> checkboxes to hide clutter and the swatches to change layer colours.</li>
-          </ol>
-<figure class="figure"><a href="images/pens.webp"><img src="images/pens.webp" alt="Pens inspector showing weight assignment and separate line widths and colour swatches for each pen" loading="lazy" /></a><figcaption>The line sample beside each pen previews its width and colour.</figcaption></figure>
+  <li>In <strong>Properties → Pens</strong>, choose how to assign widths. <strong>Camera distance</strong> groups linework by depth. <strong>Layers</strong> groups by layer assignments. <strong>Outlines and detail</strong> organizes linework by edge treatment. Use <strong>Rhino print widths by layer</strong> where supported if the source already uses Rhino print widths.</li>
+  <li>Choose the number of pens, their widths, and colours. Widths are measured in printed millimetres. Start with 0.20, 0.15, and 0.10 mm and inspect the result in a PDF at the actual paper size.</li>
+  <li>In the web distance panel, adjust boundaries to place the pen transitions. <strong>Space evenly</strong> resets them. In a layer setup, check assignments after you replace a source model.</li>
+  <li>Turn on <strong>Key outlines</strong> or <strong>Overall silhouette</strong> if the visible outlines need emphasis. Both start off. The web panel also offers edge toggles such as <strong>Curves and wire edges</strong>, <strong>Open edges</strong>, and <strong>Creases</strong>.</li>
+</ol>
+<p>For a detailed walk-through of each control with close-up screenshots, see <a href="linework.html">Style linework and pens</a>.</p>
+<p>For Rhino layer print widths, an explicit width is read from the layer. On the web, a Rhino layer set to <strong>Default</strong> uses 0.25 mm and <strong>No print</strong> layers are omitted in that assignment mode.</p>
         </section>
-        <section id="cuts">
-          <h2>Cut the model</h2>
-<h3>Clipping planes for plans and sections</h3>
-          <ol>
-            <li>Open <strong>Properties → Cuts</strong>. On the web, choose <strong>Add plane</strong> under Clipping planes. On desktop, choose <strong>Objects → Shape → Plane → Add object</strong>.</li>
-            <li>Choose <strong>Horizontal</strong> for a plan or <strong>Vertical</strong> for a section. Set the offset and, for a vertical plane, the angle. Drag the plane's guide or handle where available.</li>
-            <li>Use <strong>Flip kept side</strong> if the wrong half is visible. Use <strong>Align view to plane</strong> for a head-on drawing. A section perspective can look beyond a vertical cut into the remaining model.</li>
-          </ol>
-          <h3>Clipping objects for cutaways</h3>
-          <ol>
-            <li>Under <strong>Clipping objects</strong>, choose <strong>Box</strong> (Rectangular prism on desktop), <strong>Spheroid</strong>, or <strong>Model object</strong>, then <strong>Add object</strong>. For a model object, pick an available closed source object. Drawing Studio hides that object while it acts as a cutter.</li>
-            <li>With <strong>Cuts</strong> open, select the cutter and use its on-sheet handle or the position and size fields to place it. Drag an axis handle to move along that axis.</li>
-            <li>Choose the keep mode. <strong>Outside</strong> removes geometry inside any cutter. <strong>Inside</strong> keeps geometry inside at least one cutter. All clipping objects share this mode. Each plane has its own kept side.</li>
-          </ol>
-<figure class="figure"><a href="images/cuts.webp"><img src="images/cuts.webp" alt="The Optics Building on a drawing sheet with a clipping box, its colored movement handles, and the Cuts inspector visible" loading="lazy" /></a><figcaption>Use the coloured movement handles and the fields in Cuts to place the selected box.</figcaption></figure>
-          <h3>Fill or hatch the exposed faces</h3>
-          <ol>
-            <li>In <strong>Cuts</strong>, open <strong>Cut solids</strong> on the web or <strong>Fill and hatch</strong> on desktop.</li>
-            <li>Choose a solid fill, diagonal hatch, crosshatch, or an outline-only treatment. Set the cut colour and, for a hatch, the spacing in printed millimetres.</li>
-          </ol>
-        </section>
-        <section id="saved-views">
-          <h2>Save views and projects</h2>
+        <section id="layers">
+          <h2>Control model layers and rendering</h2>
 <ol>
-            <li>After setting up a sheet, choose <strong>Save as…</strong> or <strong>Save view…</strong> in the <strong>Project browser</strong>. Name the view after its purpose, such as “Level 02 plan” or “Lobby section.”</li>
-            <li>Double-click the saved view or choose <strong>Open view</strong> to restore it. After editing, choose <strong>Update</strong> to write the changes back to that view.</li>
-            <li>Use <strong>File → Save project…</strong> to store the model and those views together in a <code>.fixboi</code> file. The file travels between the web, Windows, and macOS apps.</li>
-          </ol>
+  <li>In <strong>Model layers</strong>, untick a layer to leave it out. This is useful for furniture, context, and imported linework you only want on some views.</li>
+  <li>Choose the layer colour swatch to set a display colour. On the web, the original swatch helps you compare and reset the override. Explicit object or material colours can take precedence over inherited layer colours.</li>
+  <li>Under <strong>View → Rendering</strong>, choose linework, shaded or hybrid colours, or flat colours. Use linework for clean pen tests and shade or fill when the export needs material or layer colour.</li>
+  <li>If available, turn on <strong>See through glazing</strong> to reveal geometry behind the recognized glazing. The control depends on glass materials or glazing layers in the imported model.</li>
+</ol>
+<p>Use <strong>Paper → Check sheet contrast</strong> on the web to review visible ink against the paper. Also check shaded areas visually, since model shading changes local contrast.</p>
         </section>
-        <section id="export">
-          <h2>Export or print the sheet</h2>
-<ol>
-            <li>With the drawing visible, choose <strong>Export…</strong>. Select the output format and review the sheet size and scale.</li>
-            <li>For Bluebeam or a print-ready document, choose <strong>PDF</strong> and save the vector PDF. For a physical printer, use <strong>Print</strong>. Select <strong>Actual size</strong> or <strong>100%</strong> in the print dialog to preserve scale.</li>
-            <li>For Illustrator, export <strong>SVG</strong> to get editable vector linework. The Illustrator layer script is available under <strong>Downloads</strong> on the web app. In Illustrator, open the SVG and run the script from <strong>File → Scripts → Other Script…</strong> to make named layers.</li>
-            <li>For Photoshop, export <strong>PSD</strong> for named pixel layers. Choose a lower resolution if a large sheet reaches the export size limit.</li>
-            <li>To print a floor set, choose <strong>Plan</strong>, set the storey height in <strong>Cuts</strong>, and select <strong>One sheet per floor</strong> in PDF or Print where offered. Review the floor selection and shared scale before exporting.</li>
-          </ol>
-<figure class="figure"><a href="images/export.webp"><img src="images/export.webp" alt="Export and print dialog with the PDF tab selected and the Save PDF action visible" loading="lazy" /></a><figcaption>The PDF option saves directly to a file. The Print tab opens the printer workflow.</figcaption></figure>
-        </section>
-        <section id="troubleshooting">
-          <h2>Troubleshoot a drawing</h2>
-<dl class="definition">
-            <dt>A sheet is blank after a cut</dt><dd>Check the kept side, the cutter's size and position, and which model layers are visible. Choose <strong>Fit</strong> to see the remaining geometry.</dd>
-            <dt>A model opens at the wrong size</dt><dd>Check <strong>File → File details…</strong> for source units and model dimensions. Confirm the units in the authoring app before you print to scale.</dd>
-            <dt>A Rhino surface appears as edges in the browser</dt><dd>Generate a render mesh in Rhino, save, and reopen or replace the model. The desktop apps can also read supported B-rep surfaces directly.</dd>
-            <dt>A drawing takes a long time</dt><dd>Hide layers you don't need. With a Rhino model on desktop, try <strong>Fast</strong> under <strong>View</strong> while adjusting the drawing and switch quality for final output.</dd>
-          </dl>
-        </section>
+<nav class="related" aria-label="Related guides"><h2>Related guides</h2><ul><li id="navigate"><a href="navigate.html">Navigate and capture views</a></li>
+<li id="linework"><a href="linework.html">Style linework and pens</a></li>
+<li id="cuts"><a href="cuts.html">Create cuts and cutaways</a></li>
+<li id="saved-views"><a href="projects.html">Save, share, and update projects</a></li>
+<li id="export"><a href="exports.html">Export and print</a></li>
+<li id="troubleshooting"><a href="troubleshooting.html">Troubleshoot a drawing</a></li></ul></nav>
     </article>
   </main>
-  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio on GitHub</a></div></footer>
+  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="index.html">Manual contents</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
 </body>
 </html>
