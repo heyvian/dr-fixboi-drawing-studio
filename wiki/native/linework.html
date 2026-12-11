@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Choose weight assignments and use pens, outlines, and layer visibility." />
+  <title>Style linework and pens · Drawing Studio Native guide</title>
+  <link rel="icon" href="../../src/assets/share/favicon.svg" />
+  <link rel="stylesheet" href="../wiki.css" />
+</head>
+<body id="top" data-manual-edition="native">
+  <a class="skip" href="#main">Skip to guide</a>
+  <header class="masthead">
+    <div class="wrap bar">
+      <a class="brand" href="../index.html"><img src="../../src/assets/share/icon-192.png" width="36" height="36" alt="" /> Drawing Studio Wiki</a>
+      <a class="button" href="../desktop.html#install">Install or update</a>
+    </div>
+    <div class="wrap hero">
+      <h1>Style linework and pens</h1>
+      <p>Choose weight assignments and use pens, outlines, and layer visibility.</p>
+      <nav class="platforms edition-nav" aria-label="Guide edition">
+        <a class="button edition-switch" href="../linework.html" data-edition="web"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="../icons.svg#web"></use></svg> Web</a> <a class="button edition-switch" href="../native/linework.html" data-edition="native" aria-current="true"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="../icons.svg#native"></use></svg> Native</a> <a class="button" href="../desktop.html">Native contents</a>
+      </nav>
+      <form class="manual-search" role="search" action="search.html" method="get">
+        <label class="sr-only" for="manual-query">Search the native guide</label>
+        <input id="manual-query" name="q" type="search" placeholder="Search the native guide…" autocomplete="off" required />
+        <button type="submit" class="button">Search</button>
+      </form>
+    </div>
+  </header>
+  <main class="wrap layout" id="main" tabindex="-1">
+<nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">On this page</h2><ul>
+        <li><a href="#assignment">Choose how to assign line weights</a></li>
+        <li><a href="#widths">Set the pen count, widths and colours</a></li>
+        <li><a href="#edge-emphasis">Give the outside and key edges emphasis</a></li>
+        <li><a href="#quality">Choose a drawing quality for the linework</a></li>
+      </ul></nav>
+    <article>
+        <section id="assignment">
+          <h2>Choose how to assign line weights</h2>
+<ol>
+  <li>Open <strong>Properties → Pens</strong> and find <strong>Line weights → Assignment</strong>.</li>
+  <li>Use <strong>Camera distance</strong> to let nearby and distant strokes use different pens. Use <strong>Layers</strong> to read the model’s saved layer pen assignments.</li>
+  <li>Choose <strong>Outlines and detail</strong> for a middle regular stroke weight and turn on edge emphasis as needed. Choose <strong>Rhino print widths by layer</strong> to use available plot weights from the source Rhino model.</li>
+</ol>
+<figure class="figure compact-figure"><a href="../images/native-pens.webp"><img src="../images/native-pens.webp" width="686" height="720" alt="Native Pens tab with Assignment, Line weights, and Edge emphasis groups" loading="lazy" /></a><figcaption>The native Pens tab puts assignment and pen rows above the edge-emphasis switches.</figcaption></figure>
+        </section>
+        <section id="widths">
+          <h2>Set the pen count, widths and colours</h2>
+<ol>
+  <li>Set <strong>Number of pens</strong> from one to five. For a three-pen drawing, start with <strong>0.20 mm</strong>, <strong>0.15 mm</strong> and <strong>0.10 mm</strong>.</li>
+  <li>Use the width field on each pen row. The value is a printed width in millimetres, so changing model scale leaves that stroke width the same on paper.</li>
+  <li>Click the swatch at the end of a row to change its colour. The line preview updates when you change the width or colour.</li>
+  <li>Export a PDF and inspect it at the intended paper size. Reduce the detail pen or hide cluttered layers if closely spaced lines merge.</li>
+</ol>
+        </section>
+        <section id="edge-emphasis">
+          <h2>Give the outside and key edges emphasis</h2>
+<ol>
+  <li>In <strong>Pens → Edge emphasis</strong>, turn on <strong>Overall silhouette</strong> to emphasize the outside profile.</li>
+  <li>Turn on <strong>Key outlines</strong> to make important visible boundaries easier to distinguish within the model.</li>
+  <li>Switch each on and off separately. Compare the effect on the roof outline, floor edges, and façade details before using both together.</li>
+</ol>
+<p>Use <strong>Model layers</strong> to hide geometry that should leave the drawing. Use its colour swatches for inherited surface colours. Use the pen swatches when you mean to change strokes.</p>
+        </section>
+        <section id="quality">
+          <h2>Choose a drawing quality for the linework</h2>
+<p>For a large model, start with <strong>View → Drawing quality → Fast · Saved mesh</strong> while placing the drawing. Try <strong>Medium · Refined mesh</strong> or <strong>Detail · CAD surfaces</strong> before export. Detail uses original surfaces and trims for supported Rhino B-reps. A source mesh keeps its polygonal geometry.</p>
+        </section>
+<nav class="related" aria-label="Related guides"><h2>Related guides</h2><ul>
+<li><a href="drawings.html">Set up and style sheets</a></li>
+<li><a href="cuts.html">Create cuts and cutaways</a></li>
+<li><a href="exports.html">Export and print</a></li>
+<li><a href="troubleshooting.html">Troubleshoot a drawing</a></li></ul></nav>
+    </article>
+  </main>
+  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="../desktop.html">Native contents</a><a href="../index.html">Choose an edition</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
+</body>
+</html>

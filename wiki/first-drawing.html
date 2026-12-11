@@ -4,42 +4,42 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="description" content="Use The Optics Building to make an overview, a studio plan, and a section perspective, then package the drawing set." />
-  <title>Make a three-sheet set · Drawing Studio</title>
+  <title>Make a three-sheet set · Drawing Studio Web guide</title>
   <link rel="icon" href="../src/assets/share/favicon.svg" />
   <link rel="stylesheet" href="wiki.css" />
 </head>
-<body id="top">
+<body id="top" data-manual-edition="web">
   <a class="skip" href="#main">Skip to guide</a>
   <header class="masthead">
     <div class="wrap bar">
       <a class="brand" href="index.html"><img src="../src/assets/share/icon-192.png" width="36" height="36" alt="" /> Drawing Studio Wiki</a>
-      <a class="button" href="../index.html">Open Drawing Studio</a>
+      <a class="button" href="../index.html">Open the web app</a>
     </div>
     <div class="wrap hero">
       <h1>Make a three-sheet set</h1>
       <p>Use The Optics Building to make an overview, a studio plan, and a section perspective, then package the drawing set.</p>
+      <nav class="platforms edition-nav" aria-label="Guide edition">
+        <a class="button edition-switch" href="first-drawing.html" data-edition="web" aria-current="true"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#web"></use></svg> Web</a> <a class="button edition-switch" href="native/first-drawing.html" data-edition="native"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#native"></use></svg> Native</a> <a class="button" href="web.html">Web contents</a>
+      </nav>
       <form class="manual-search" role="search" action="search.html" method="get">
-        <label class="sr-only" for="manual-query">Search the manual</label>
-        <input id="manual-query" name="q" type="search" placeholder="Search the manual…" autocomplete="off" required />
+        <label class="sr-only" for="manual-query">Search the web guide</label>
+        <input id="manual-query" name="q" type="search" placeholder="Search the web guide…" autocomplete="off" required />
         <button type="submit" class="button">Search</button>
       </form>
-      <nav class="platforms" aria-label="Manual navigation"><a class="button" href="index.html">Contents</a>
-        <a class="button" href="web.html">Web app</a>
-        <a class="button" href="desktop.html">Windows and macOS</a>
-        <a class="button" href="first-drawing.html" aria-current="page">Tutorial</a></nav>
     </div>
   </header>
   <main class="wrap layout" id="main" tabindex="-1">
-    <nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">On this page</h2><ul><li><a href="#exercise">What you will make</a></li>
+<nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">On this page</h2><ul>
+        <li><a href="#exercise">What you will make</a></li>
         <li><a href="#overview">1. Set up an overview sheet</a></li>
         <li><a href="#plan">2. Slice a studio plan</a></li>
         <li><a href="#section">3. Make a section perspective</a></li>
-        <li><a href="#save-and-export">4. Export a sheet and save the project</a></li></ul></nav>
+        <li><a href="#save-and-export">4. Export a sheet and save the project</a></li>
+      </ul></nav>
     <article>
-
-        <section id="exercise">
+<section id="exercise">
           <h2>What you will make</h2>
-<p>Use the built-in <strong>Optics Building</strong> to make three saved views in one project. Use the same paper for all three drawings so you can compare how each projection reads. The screenshots show the web workspace. Desktop uses the same drawing sequence with the control differences called out below.</p>
+<p>Use the built-in <strong>Optics Building</strong> to make three saved views in one project. Use the same paper for all three drawings so you can compare how each projection reads.</p>
 
 <div class="table-scroll" tabindex="0" role="region" aria-label="Sheet comparison"><table><thead><tr><th scope="col">Sheet</th><th scope="col">Projection</th><th scope="col">View name</th></tr></thead>
 <tbody>
@@ -54,7 +54,7 @@
   <li>Open <strong>Drawing Sheet</strong> and select <strong>Axonometric</strong>. To choose a different direction, use <strong>Properties → View</strong>. For this exercise, the default view works.</li>
   <li>In <strong>Paper</strong>, choose <strong>A3</strong> and <strong>Landscape</strong>. Set <strong>View title</strong> to <strong>Building overview</strong> and <strong>Sheet no.</strong> to <strong>A-001</strong>.</li>
   <li>Choose <strong>Fit</strong> to frame the whole building, then choose <strong>1:500</strong> in the scale control. If you need to make space around the building, try 1:1000 or drag the drawing on the sheet.</li>
-  <li>In the Project browser, click <strong>Save as…</strong> on the web or <strong>Save view…</strong> on desktop. Name the view <strong>01 Building overview</strong> and confirm.</li>
+  <li>In the Project browser, click <strong>Save as…</strong>. Name the view <strong>01 Building overview</strong> and confirm.</li>
 </ol>
 <p class="note"><strong>Check your result.</strong> The exterior should fit inside the paper margins. The sheet title and view title appear in the footer. The saved view is listed at the left.</p>
 
@@ -63,10 +63,10 @@
         <section id="plan">
           <h2>2. Slice a studio plan</h2>
 <ol>
-  <li>Choose <strong>Plan</strong>, then open <strong>Cuts</strong>. On the web, choose <strong>Add plane</strong>. On desktop, select <strong>Objects → Shape → Plane</strong> and choose <strong>Add object</strong>.</li>
-  <li>Choose <strong>Horizontal</strong> and enter <strong>5 m</strong> in <strong>Offset</strong>. On the web, leave <strong>Horizontal datum</strong> at <strong>Project datum</strong> for this exercise.</li>
+  <li>Choose <strong>Plan</strong>, then open <strong>Cuts</strong>. Click <strong>Add plane</strong> under <strong>Clipping planes</strong>.</li>
+  <li>Choose <strong>Horizontal</strong> and enter <strong>5 m</strong> in <strong>Offset</strong>. Leave <strong>Horizontal datum</strong> at <strong>Project datum</strong> for this exercise.</li>
   <li>Choose <strong>Align view to plane</strong>. If you see the roof where you expect rooms, use <strong>Flip kept side</strong> and check the result. Choose <strong>Fit</strong> if only a small piece is visible.</li>
-  <li>Under <strong>Cut solids</strong> on the web or <strong>Fill and hatch</strong> on desktop, select <strong>Diagonal hatch</strong>. Use the <strong>Model layers</strong> checkboxes to turn off details such as Paper, supplies and study models if the plan is crowded.</li>
+  <li>Under <strong>Cut solids</strong>, select <strong>Diagonal hatch</strong>. Use the <strong>Model layers</strong> checkboxes to turn off details such as Paper, supplies and study models if the plan is crowded.</li>
   <li>In <strong>Paper</strong>, set <strong>View title</strong> to <strong>Studio plan</strong> and <strong>Sheet no.</strong> to <strong>A-002</strong>. Save a new view as <strong>02 Studio plan</strong>.</li>
 </ol>
 <p class="note"><strong>Check your result.</strong> Look through the horizontal cut into the studios. At the scale you chose, you should be able to distinguish the outer walls from furniture and loose items.</p>
@@ -77,7 +77,7 @@
           <h2>3. Make a section perspective</h2>
 <ol>
   <li>With the studio plan saved, return to the plane in <strong>Cuts</strong>. Set <strong>Orientation</strong> to <strong>Vertical</strong>, <strong>Angle</strong> to <strong>168°</strong>, and <strong>Offset</strong> to <strong>0 m</strong>.</li>
-  <li>Choose <strong>Align view to plane</strong>. Under <strong>Section projection</strong>, select <strong>Section perspective</strong>. Start with the <strong>35 mm</strong> lens and <strong>Point on sheet</strong> as the perspective origin.</li>
+  <li>Choose <strong>Align view to plane</strong>. Under <strong>Section projection</strong>, first select <strong>Orthographic</strong> to check the straight section, then select <strong>Section perspective</strong>. See the <a href="cuts.html#projection-comparison">projection comparison</a>. Start with the <strong>35 mm</strong> lens and <strong>Point on sheet</strong> as the perspective origin.</li>
   <li>If the core blocks the studio floors, try <strong>Flip kept side</strong> or move the plane a few metres. Keep the hatch or choose <strong>Solid fill</strong> for a bold profile.</li>
   <li>Change the <strong>View title</strong> to <strong>Studio section perspective</strong> and <strong>Sheet no.</strong> to <strong>A-003</strong>. Save a new view as <strong>03 Section perspective</strong>.</li>
   <li>Open <strong>02 Studio plan</strong> from the Project browser to confirm the plan still has its saved horizontal plane. Open <strong>03 Section perspective</strong> again to return to the vertical cut.</li>
@@ -100,6 +100,6 @@
 <li><a href="projects.html">Save, share, and update projects</a></li></ul></nav>
     </article>
   </main>
-  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="index.html">Manual contents</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
+  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="web.html">Web contents</a><a href="index.html">Choose an edition</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
 </body>
 </html>

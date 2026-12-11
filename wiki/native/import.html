@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Prepare geometry, open your model, and check units and warnings." />
+  <title>Import models · Drawing Studio Native guide</title>
+  <link rel="icon" href="../../src/assets/share/favicon.svg" />
+  <link rel="stylesheet" href="../wiki.css" />
+</head>
+<body id="top" data-manual-edition="native">
+  <a class="skip" href="#main">Skip to guide</a>
+  <header class="masthead">
+    <div class="wrap bar">
+      <a class="brand" href="../index.html"><img src="../../src/assets/share/icon-192.png" width="36" height="36" alt="" /> Drawing Studio Wiki</a>
+      <a class="button" href="../desktop.html#install">Install or update</a>
+    </div>
+    <div class="wrap hero">
+      <h1>Import models</h1>
+      <p>Prepare geometry, open your model, and check units and warnings.</p>
+      <nav class="platforms edition-nav" aria-label="Guide edition">
+        <a class="button edition-switch" href="../import.html" data-edition="web"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="../icons.svg#web"></use></svg> Web</a> <a class="button edition-switch" href="../native/import.html" data-edition="native" aria-current="true"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="../icons.svg#native"></use></svg> Native</a> <a class="button" href="../desktop.html">Native contents</a>
+      </nav>
+      <form class="manual-search" role="search" action="search.html" method="get">
+        <label class="sr-only" for="manual-query">Search the native guide</label>
+        <input id="manual-query" name="q" type="search" placeholder="Search the native guide…" autocomplete="off" required />
+        <button type="submit" class="button">Search</button>
+      </form>
+    </div>
+  </header>
+  <main class="wrap layout" id="main" tabindex="-1">
+<nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">On this page</h2><ul>
+        <li><a href="#formats">Open the right format</a></li>
+        <li><a href="#open">Open and inspect the model</a></li>
+        <li><a href="#rhino">Choose Rhino drawing quality</a></li>
+      </ul></nav>
+    <article>
+        <section id="formats">
+          <h2>Open the right format</h2>
+<ul>
+  <li><strong>Rhino .3dm.</strong> Use a Rhino model with the intended layers visible. Drawing Studio reads original supported surfaces and trims, saved render meshes, and curves.</li>
+  <li><strong>IFC.</strong> Export from your BIM tool, then open the IFC. Geometry is read at the file’s physical scale and grouped by IFC class.</li>
+  <li><strong>GLB or glTF.</strong> Export static geometry. A GLB is a single file. With glTF, keep the referenced sidecars in their original relative locations before opening the model.</li>
+  <li><strong>OBJ.</strong> Export Z-up and in metres. Group useful model components before exporting so they are easier to control in the drawing.</li>
+  <li><strong>FIXBOI.</strong> Choose <strong>Open project…</strong> to restore a Drawing Studio model with saved views, paper settings, and cuts.</li>
+</ul>
+<p>To bring in a Maya, SketchUp, or Blender design, export a supported mesh format such as GLB or OBJ from the authoring workflow.</p>
+        </section>
+        <section id="open">
+          <h2>Open and inspect the model</h2>
+<ol>
+  <li>Choose <strong>File → Open model or project…</strong> and select the model in the system file chooser. You can also drop a supported file onto the app window.</li>
+  <li>Open <strong>File → File details…</strong> to check model height, warnings, and the triangle count. In <strong>3D Model</strong>, use <strong>Fit</strong> to frame the whole file, then check <strong>Plan</strong> and <strong>Elevation</strong>.</li>
+  <li>Toggle layers in the Project browser to isolate the geometry you need. If reference geometry was hidden in the saved source, show it there and reopen the revised file.</li>
+  <li>If the geometry comes in sideways or at an unexpected size, correct the axis and units in your authoring app and export again.</li>
+</ol>
+        </section>
+        <section id="rhino">
+          <h2>Choose Rhino drawing quality</h2>
+<ol>
+  <li>Open <strong>Drawing Sheet → View</strong> and choose <strong>Drawing quality</strong>.</li>
+  <li>Start with <strong>Fast · Saved mesh</strong> for placement and quick drawings. Compare <strong>Medium · Refined mesh</strong> when small details need finer edges.</li>
+  <li>Choose <strong>Detail · CAD surfaces</strong> when accurate sections or silhouettes matter. Supported B-reps can use their original surfaces and trims. A mesh-only source retains its polygonal geometry.</li>
+  <li>For a Rhino revision, choose <strong>File → Replace Rhino model…</strong> from your working project. Verify scale, layer visibility, and any saved cuts after the new geometry loads.</li>
+</ol>
+        </section>
+<nav class="related" aria-label="Related guides"><h2>Related guides</h2><ul>
+<li><a href="navigate.html">Navigate and capture views</a></li>
+<li><a href="projects.html">Save, share, and update projects</a></li>
+<li><a href="troubleshooting.html">Troubleshoot a drawing</a></li></ul></nav>
+    </article>
+  </main>
+  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="../desktop.html">Native contents</a><a href="../index.html">Choose an edition</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
+</body>
+</html>

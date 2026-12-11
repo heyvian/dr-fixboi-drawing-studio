@@ -4,42 +4,42 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="description" content="Send a reproducible report or describe a workflow you want Drawing Studio to support." />
-  <title>Report bugs and request features · Drawing Studio</title>
+  <title>Report bugs and request features · Drawing Studio Web guide</title>
   <link rel="icon" href="../src/assets/share/favicon.svg" />
   <link rel="stylesheet" href="wiki.css" />
 </head>
-<body id="top">
+<body id="top" data-manual-edition="web">
   <a class="skip" href="#main">Skip to guide</a>
   <header class="masthead">
     <div class="wrap bar">
       <a class="brand" href="index.html"><img src="../src/assets/share/icon-192.png" width="36" height="36" alt="" /> Drawing Studio Wiki</a>
-      <a class="button" href="../index.html">Open Drawing Studio</a>
+      <a class="button" href="../index.html">Open the web app</a>
     </div>
     <div class="wrap hero">
       <h1>Report bugs and request features</h1>
       <p>Send a reproducible report or describe a workflow you want Drawing Studio to support.</p>
+      <nav class="platforms edition-nav" aria-label="Guide edition">
+        <a class="button edition-switch" href="feedback.html" data-edition="web" aria-current="true"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#web"></use></svg> Web</a> <a class="button edition-switch" href="native/feedback.html" data-edition="native"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#native"></use></svg> Native</a> <a class="button" href="web.html">Web contents</a>
+      </nav>
       <form class="manual-search" role="search" action="search.html" method="get">
-        <label class="sr-only" for="manual-query">Search the manual</label>
-        <input id="manual-query" name="q" type="search" placeholder="Search the manual…" autocomplete="off" required />
+        <label class="sr-only" for="manual-query">Search the web guide</label>
+        <input id="manual-query" name="q" type="search" placeholder="Search the web guide…" autocomplete="off" required />
         <button type="submit" class="button">Search</button>
       </form>
-      <nav class="platforms" aria-label="Manual navigation"><a class="button" href="index.html">Contents</a>
-        <a class="button" href="web.html">Web app</a>
-        <a class="button" href="desktop.html">Windows and macOS</a>
-        <a class="button" href="first-drawing.html">Tutorial</a></nav>
     </div>
   </header>
   <main class="wrap layout" id="main" tabindex="-1">
-    <nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">On this page</h2><ul><li><a href="#submit">Send feedback from Drawing Studio</a></li>
+<nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">On this page</h2><ul>
+        <li><a href="#submit">Send feedback from Drawing Studio</a></li>
         <li><a href="#bug">Write a reproducible bug report</a></li>
         <li><a href="#feature">Describe a feature request</a></li>
-        <li><a href="#attachments">Attach screenshots and follow the issue</a></li></ul></nav>
+        <li><a href="#attachments">Attach screenshots and follow the issue</a></li>
+      </ul></nav>
     <article>
-
-        <section id="submit">
+<section id="submit">
           <h2>Send feedback from Drawing Studio</h2>
 <ol>
-  <li>On the web, choose <strong>File → Send feedback…</strong>. On Windows or macOS, choose <strong>Help → Send feedback…</strong>.</li>
+  <li>Choose <strong>File → Send feedback…</strong>.</li>
   <li>Choose <strong>Bug report</strong> or <strong>Feature request</strong>. Add a title, description, and screenshots. For a bug, fill in the steps and the expected result when the form offers those fields.</li>
   <li>Review the screenshots and any diagnostics. The issue is public on GitHub. Crop out private project information, filenames, client details, and personal information before posting.</li>
   <li>If the form offers <strong>Connect GitHub</strong>, complete sign-in and the device code instructions, then go back to Drawing Studio. Choose <strong>Send request</strong> or <strong>Send report</strong>.</li>
@@ -51,10 +51,10 @@
         <section id="bug">
           <h2>Write a reproducible bug report</h2>
 <h3>Title</h3>
-<p>“Windows · PDF at 1:100 exports at a different scale” is easier to investigate than “Export broken.” Name the control or output and describe the incorrect result.</p>
+<p>“Web · PDF at 1:100 exports at a different scale” is easier to investigate than “Export broken.” Name the control or output and describe the incorrect result.</p>
 <h3>Description and steps</h3>
 <ol>
-  <li>Include your version and operating system. On desktop, find it in <strong>Help → About Drawing Studio</strong>. On the web, use the version in the header and add your browser name.</li>
+  <li>Include the version in the Drawing Studio header, your browser name, and operating system.</li>
   <li>Start the steps from a known point. For example, “Load sample, switch to Plan, choose A3 and 1:100, then choose Export → PDF → Save PDF.”</li>
   <li>Describe what happened and what should have happened. Include the visible error text, exact dimensions, or any repeatable settings.</li>
   <li>If the issue only happens with a certain model or model type, say so. Try reproducing it with the sample or a small non-confidential model you can describe publicly.</li>
@@ -76,9 +76,9 @@
         </section>
 <nav class="related" aria-label="Related guides"><h2>Related guides</h2><ul><li><a href="troubleshooting.html">Troubleshoot a drawing</a></li>
 <li><a href="web.html">Web app</a></li>
-<li><a href="desktop.html">Windows and macOS</a></li></ul></nav>
+</ul></nav>
     </article>
   </main>
-  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="index.html">Manual contents</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
+  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="web.html">Web contents</a><a href="index.html">Choose an edition</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
 </body>
 </html>

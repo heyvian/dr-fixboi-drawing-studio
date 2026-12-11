@@ -4,45 +4,46 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="description" content="Make plans, sections, and volume cutaways. Control what stays visible and how exposed faces print." />
-  <title>Create cuts and cutaways · Drawing Studio</title>
+  <title>Create cuts and cutaways · Drawing Studio Web guide</title>
   <link rel="icon" href="../src/assets/share/favicon.svg" />
   <link rel="stylesheet" href="wiki.css" />
 </head>
-<body id="top">
+<body id="top" data-manual-edition="web">
   <a class="skip" href="#main">Skip to guide</a>
   <header class="masthead">
     <div class="wrap bar">
       <a class="brand" href="index.html"><img src="../src/assets/share/icon-192.png" width="36" height="36" alt="" /> Drawing Studio Wiki</a>
-      <a class="button" href="../index.html">Open Drawing Studio</a>
+      <a class="button" href="../index.html">Open the web app</a>
     </div>
     <div class="wrap hero">
       <h1>Create cuts and cutaways</h1>
       <p>Make plans, sections, and volume cutaways. Control what stays visible and how exposed faces print.</p>
+      <nav class="platforms edition-nav" aria-label="Guide edition">
+        <a class="button edition-switch" href="cuts.html" data-edition="web" aria-current="true"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#web"></use></svg> Web</a> <a class="button edition-switch" href="native/cuts.html" data-edition="native"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#native"></use></svg> Native</a> <a class="button" href="web.html">Web contents</a>
+      </nav>
       <form class="manual-search" role="search" action="search.html" method="get">
-        <label class="sr-only" for="manual-query">Search the manual</label>
-        <input id="manual-query" name="q" type="search" placeholder="Search the manual…" autocomplete="off" required />
+        <label class="sr-only" for="manual-query">Search the web guide</label>
+        <input id="manual-query" name="q" type="search" placeholder="Search the web guide…" autocomplete="off" required />
         <button type="submit" class="button">Search</button>
       </form>
-      <nav class="platforms" aria-label="Manual navigation"><a class="button" href="index.html">Contents</a>
-        <a class="button" href="web.html">Web app</a>
-        <a class="button" href="desktop.html">Windows and macOS</a>
-        <a class="button" href="first-drawing.html">Tutorial</a></nav>
     </div>
   </header>
   <main class="wrap layout" id="main" tabindex="-1">
-    <nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">On this page</h2><ul><li><a href="#which-cut">Choose a plane or a clipping object</a></li>
-        <li><a href="#find-controls">Find the cut controls in your app</a></li>
+<nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">On this page</h2><ul>
+        <li><a href="#which-cut">Choose a plane or a clipping object</a></li>
+        <li><a href="#find-controls">Find the cut controls</a></li>
         <li><a href="#planes">Create and place a clipping plane</a></li>
         <li><a href="#horizontal">Place a horizontal floor-plan cut</a></li>
         <li><a href="#vertical">Place a vertical section through selected rooms</a></li>
+        <li><a href="#projection-comparison">Compare orthographic and section perspective</a></li>
         <li><a href="#perspective">Show depth behind a cut</a></li>
         <li><a href="#volumes">Cut with a box, spheroid, or model object</a></li>
         <li><a href="#volume-exercises">Try a façade opening and a rounded cutaway</a></li>
         <li><a href="#model-cutter">Reuse a closed object from the imported model</a></li>
-        <li><a href="#hatches">Fill or hatch the exposed faces</a></li></ul></nav>
+        <li><a href="#hatches">Fill or hatch the exposed faces</a></li>
+      </ul></nav>
     <article>
-
-        <section id="which-cut">
+<section id="which-cut">
           <h2>Choose a plane or a clipping object</h2>
 <div class="table-scroll" tabindex="0" role="region" aria-label="Tool comparison"><table><thead><tr><th scope="col">Tool</th><th scope="col">What you can make</th><th scope="col">Example</th></tr></thead>
 <tbody>
@@ -53,18 +54,15 @@
 <tr><th scope="row">Model object</th><td>A cut shaped by an eligible closed imported object.</td><td>Use a closed volume drawn in Rhino to coordinate the cut with the design.</td></tr></tbody></table></div>
         </section>
         <section id="find-controls">
-          <h2>Find the cut controls in your app</h2>
-<p><strong>Web.</strong> In <strong>Drawing Sheet → Cuts</strong>, use <strong>Clipping planes</strong> for horizontal or vertical cuts, <strong>Clipping objects</strong> for volume cutters, and <strong>Cut solids</strong> for the appearance of exposed material.</p>
-<p><strong>Desktop.</strong> Use <strong>Cuts → Objects</strong> to add and select any cutter, including a plane. Select the cutter to see its position, size, or plane angle. The neighbouring <strong>Fill and hatch</strong> tab controls the printed cut faces.</p>
-
-<figure class="figure compact-figure"><a href="images/cut-native-tabs.webp"><img src="images/cut-native-tabs.webp" width="341" height="575" alt="Native Cuts inspector with the Objects and Fill and hatch tabs and a selected plane" loading="lazy" /></a><figcaption>The desktop Objects tab keeps planes and volumes in one cutter list.</figcaption></figure>
-        </section>
+          <h2>Find the cut controls</h2>
+<p>In <strong>Drawing Sheet → Cuts</strong>, use <strong>Clipping planes</strong> for horizontal or vertical cuts, <strong>Clipping objects</strong> for volume cutters, and <strong>Cut solids</strong> for the appearance of exposed material.</p>
+</section>
         <section id="planes">
           <h2>Create and place a clipping plane</h2>
 <ol>
-  <li>Open <strong>Drawing Sheet → Cuts</strong>. On the web, choose <strong>Add plane</strong> under <strong>Clipping planes</strong>. On desktop, choose <strong>Objects → Shape → Plane → Add object</strong>.</li>
+  <li>Open <strong>Drawing Sheet → Cuts</strong>. Choose <strong>Add plane</strong> under <strong>Clipping planes</strong>.</li>
   <li>Choose <strong>Horizontal</strong> or <strong>Vertical</strong>. Set the offset in model metres. For a vertical plane, adjust <strong>Angle</strong> to rotate the cut in plan.</li>
-  <li>Use the offset field or slider for an exact distance. With the plane selected, use its on-sheet movement guide to move it interactively. On the web, an edge-on plane can expose a highlighted cut line you can drag. Use the centre or zero control to bring the offset back to zero.</li>
+  <li>Use the offset field or slider for an exact distance. With the plane selected, use its on-sheet movement guide to move it interactively. On the web, an edge-on plane can expose a highlighted cut line you can drag. Use the centre control to bring the offset back to zero.</li>
   <li>Choose <strong>Flip kept side</strong> if the drawing retains the side you meant to remove. Choose <strong>Align view to plane</strong> to face the cut directly. Leave the standard axonometric or captured view selected if you want a cutaway viewed at an angle.</li>
   <li>Select the appropriate plane from the Cuts list if you have more than one. Remove a plane from the list when you no longer want it affecting this drawing.</li>
 </ol>
@@ -93,12 +91,16 @@
 </ol>
 <p><strong>Check your result.</strong> Cut slabs and walls should read more strongly than the building behind them. For depth beyond the cut, continue to the perspective walkthrough.</p>
         </section>
+        <section id="projection-comparison">
+          <h2>Compare orthographic and section perspective</h2>
+<div class="figure-pair projection-compare"><figure class="figure "><a href="images/web-orthographic.webp"><img src="images/web-orthographic.webp" width="395" height="520" alt="Orthographic section through The Optics Building at 1:500. Parallel edges at the cut and behind it remain parallel." loading="lazy" /></a><figcaption><strong>Orthographic.</strong> Parallel projection keeps the view straight through the cut. Use it when you want to compare profiles or dimensions.</figcaption></figure><figure class="figure "><a href="images/web-perspective.webp"><img src="images/web-perspective.webp" width="395" height="520" alt="Perspective section through the same plane at 1:500 with an 18 mm lens. Edges beyond the cut converge toward the view centre." loading="lazy" /></a><figcaption><strong>Section perspective.</strong> Deeper floors and walls recede toward the perspective origin. Use it to show how interior spaces connect.</figcaption></figure></div><p class="note">Both details are cropped from A3 sheets at 1:500 with the same vertical plane. Look at the rooms beside the dark centre core. The background edges stay parallel in the orthographic view and converge in the perspective view.</p>
+        </section>
         <section id="perspective">
           <h2>Show depth behind a cut</h2>
 <ol>
   <li>Choose a clipping plane and <strong>Align view to plane</strong>. Under <strong>Section projection</strong>, choose <strong>Section perspective</strong>. The web app also offers a plan perspective for aligned horizontal cuts.</li>
   <li>Start with a <strong>35 mm</strong> lens. Adjust focal length to see how much of the space opens up. A shorter lens widens the apparent view behind the plane.</li>
-  <li>Use <strong>Point on sheet</strong> to place the perspective origin on the page. On the web, choose <strong>Pick on sheet</strong> and click the target, or use <strong>Sheet centre</strong> to reset it. On desktop, use the origin percentage fields where shown.</li>
+  <li>Use <strong>Point on sheet</strong> to place the perspective origin on the page. Choose <strong>Pick on sheet</strong> and click the target, or use <strong>Sheet centre</strong> to reset it.</li>
   <li>To use your camera from 3D Model, choose the 3D or captured camera origin option and select <strong>Use current 3D camera</strong>. If the captured eye is on the wrong side, change the camera position or set the origin from the sheet.</li>
   <li>On the web, adjust <strong>Lighten beyond cut</strong> to make receding surfaces quieter. Check the linework at the face of the cut and save the view once it reads clearly.</li>
 </ol>
@@ -108,7 +110,7 @@
         <section id="volumes">
           <h2>Cut with a box, spheroid, or model object</h2>
 <ol>
-  <li>In <strong>Cuts → Clipping objects</strong> on the web or <strong>Cuts → Objects</strong> on desktop, choose <strong>Box</strong> (called <strong>Rectangular prism</strong> on desktop), <strong>Spheroid</strong>, or <strong>Model object</strong>.</li>
+  <li>In <strong>Cuts → Clipping objects</strong>, choose <strong>Box</strong>, <strong>Spheroid</strong>, or <strong>Model object</strong>.</li>
   <li>For <strong>Model object</strong>, pick a closed source object in the list before choosing <strong>Add object</strong>. Use a closed solid or watertight mesh in your authoring app if the desired object is missing from the list. An object used as a cutter is hidden from ordinary drawing geometry.</li>
   <li>Keep <strong>Cuts</strong> open and select the cutter. Drag an axis handle to move along that axis. On the web, the centre handle moves it freely and the outer handle resizes it. Use position and size fields for specific dimensions.</li>
   <li>Choose the keep mode. <strong>Outside every volume</strong> removes the combined volume and is the starting choice for new clipping objects. <strong>Inside any volume</strong> shows geometry inside at least one cutter. The volumes share one keep mode. Each clipping plane still has its own kept side.</li>
@@ -121,7 +123,7 @@
           <h2>Try a façade opening and a rounded cutaway</h2>
 <h3>Make a rectangular opening</h3>
 <ol>
-  <li>Open the sample in an axonometric view, add a <strong>Box</strong> or <strong>Rectangular prism</strong>, and use <strong>Outside every volume</strong>.</li>
+  <li>Open the sample in an axonometric view, add a <strong>Box</strong>, and use <strong>Outside every volume</strong>.</li>
   <li>With the guide visible, move the box until it crosses the façade you want to peel away. If nothing changes, move it deeper. If the entire storey disappears, reduce the box depth.</li>
   <li>Set the box height so it crosses a few floors. Switch to another tab briefly and inspect the cut without the editing guide.</li>
 </ol>
@@ -146,14 +148,14 @@
         <section id="hatches">
           <h2>Fill or hatch the exposed faces</h2>
 <ol>
-  <li>With a cut visible, open <strong>Cut solids</strong> on the web or <strong>Cuts → Fill and hatch</strong> on desktop.</li>
+  <li>With a cut visible, open <strong>Cut solids</strong>.</li>
   <li>Choose <strong>Solid fill</strong>, <strong>Diagonal hatch</strong>, <strong>Crosshatch</strong>, or the outline-only option. Set the <strong>Cut colour</strong>.</li>
   <li>For hatches, set spacing in printed millimetres. Try 2 mm as a first pass. Use a looser hatch if the fill merges into black at the printed scale.</li>
   <li>Open your PDF or SVG after exporting. A cut should distinguish the solid material from openings and the lighter geometry beyond it. Illustrator can edit the exported hatch strokes and fill layers.</li>
 </ol>
 <p>If there is no fill where you expected one, check that the cutter intersects a closed body, that the cut faces are visible in this projection, and that a fill or hatch treatment is selected. An open surface can give an edge without enclosing a fill.</p>
 
-<div class="figure-pair"><figure class="figure "><a href="images/cut-hatch-fields.webp"><img src="images/cut-hatch-fields.webp" width="510" height="294" alt="Web Cut solids panel with treatment, cut colour and hatch spacing" loading="lazy" /></a><figcaption>Web Cut solids controls.</figcaption></figure><figure class="figure "><a href="images/cut-native-hatch.webp"><img src="images/cut-native-hatch.webp" width="341" height="225" alt="Native Fill and hatch tab with exposed cut faces settings" loading="lazy" /></a><figcaption>Desktop Fill and hatch controls.</figcaption></figure></div>
+<figure class="figure "><a href="images/cut-hatch-fields.webp"><img src="images/cut-hatch-fields.webp" width="510" height="294" alt="Web Cut solids panel with treatment, cut colour and hatch spacing" loading="lazy" /></a><figcaption>Cut solids controls.</figcaption></figure>
         </section>
 <nav class="related" aria-label="Related guides"><h2>Related guides</h2><ul><li><a href="first-drawing.html">Make a three-sheet set</a></li>
 <li><a href="drawings.html">Set up and style sheets</a></li>
@@ -161,6 +163,6 @@
 <li><a href="exports.html">Export and print</a></li></ul></nav>
     </article>
   </main>
-  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="index.html">Manual contents</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
+  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="web.html">Web contents</a><a href="index.html">Choose an edition</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
 </body>
 </html>

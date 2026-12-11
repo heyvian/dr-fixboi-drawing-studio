@@ -4,52 +4,52 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="description" content="Walk through pen weights, assignment, depth bands, drawn edges, outlines and layer grouping." />
-  <title>Style linework and pens · Drawing Studio</title>
+  <title>Style linework and pens · Drawing Studio Web guide</title>
   <link rel="icon" href="../src/assets/share/favicon.svg" />
   <link rel="stylesheet" href="wiki.css" />
 </head>
-<body id="top">
+<body id="top" data-manual-edition="web">
   <a class="skip" href="#main">Skip to guide</a>
   <header class="masthead">
     <div class="wrap bar">
       <a class="brand" href="index.html"><img src="../src/assets/share/icon-192.png" width="36" height="36" alt="" /> Drawing Studio Wiki</a>
-      <a class="button" href="../index.html">Open Drawing Studio</a>
+      <a class="button" href="../index.html">Open the web app</a>
     </div>
     <div class="wrap hero">
       <h1>Style linework and pens</h1>
       <p>Walk through pen weights, assignment, depth bands, drawn edges, outlines and layer grouping.</p>
+      <nav class="platforms edition-nav" aria-label="Guide edition">
+        <a class="button edition-switch" href="linework.html" data-edition="web" aria-current="true"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#web"></use></svg> Web</a> <a class="button edition-switch" href="native/linework.html" data-edition="native"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#native"></use></svg> Native</a> <a class="button" href="web.html">Web contents</a>
+      </nav>
       <form class="manual-search" role="search" action="search.html" method="get">
-        <label class="sr-only" for="manual-query">Search the manual</label>
-        <input id="manual-query" name="q" type="search" placeholder="Search the manual…" autocomplete="off" required />
+        <label class="sr-only" for="manual-query">Search the web guide</label>
+        <input id="manual-query" name="q" type="search" placeholder="Search the web guide…" autocomplete="off" required />
         <button type="submit" class="button">Search</button>
       </form>
-      <nav class="platforms" aria-label="Manual navigation"><a class="button" href="index.html">Contents</a>
-        <a class="button" href="web.html">Web app</a>
-        <a class="button" href="desktop.html">Windows and macOS</a>
-        <a class="button" href="first-drawing.html">Tutorial</a></nav>
     </div>
   </header>
   <main class="wrap layout" id="main" tabindex="-1">
-    <nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">On this page</h2><ul><li><a href="#assignment">Weight assignment</a></li>
+<nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">On this page</h2><ul>
+        <li><a href="#assignment">Weight assignment</a></li>
         <li><a href="#widths">Number of pens, widths, and colours</a></li>
         <li><a href="#depth">Pen ranges by depth</a></li>
         <li><a href="#edge-types">Drawn edges</a></li>
         <li><a href="#emphasis">Silhouette, key outlines, and ground line</a></li>
-        <li><a href="#grouping">Outlines follow and layer visibility</a></li></ul></nav>
+        <li><a href="#grouping">Outlines follow and layer visibility</a></li>
+      </ul></nav>
     <article>
-
-        <section id="assignment">
+<section id="assignment">
           <h2>Weight assignment</h2>
-<p>Open <strong>Drawing Sheet → Properties → Pens</strong>. Start with <strong>Weight assignment</strong> on the web or <strong>Assignment</strong> on desktop. It determines which visible stroke uses each pen.</p>
+<p>Open <strong>Drawing Sheet → Properties → Pens</strong>. Start with <strong>Weight assignment</strong>. It determines which visible stroke uses each pen.</p>
 
 <div class="table-scroll" tabindex="0" role="region" aria-label="Assignment comparison"><table><thead><tr><th scope="col">Assignment</th><th scope="col">How lines are grouped</th><th scope="col">A good first use</th></tr></thead>
 <tbody>
 <tr><th scope="row">Camera distance</th><td>Lines are grouped by how near or far they are. The first depth band uses Pen 1. Rotate the view and a stroke can move to another band.</td><td>Make a section perspective read from sharp foreground to quieter background.</td></tr>
-<tr><th scope="row">Layers</th><td>A model layer uses its assigned pen. The web Pens inspector shows a pen selector for each imported layer. Desktop reads layer assignments saved with the project.</td><td>Keep the structure heavier than furniture across a coordinated series of views.</td></tr>
-<tr><th scope="row">Outlines and detail</th><td>Regular linework uses a middle weight on desktop. On the web, profile and detail strokes can use different weights. Edge-emphasis controls add visible outlines where applicable.</td><td>Give an axonometric a clear edge and keep façade detail light.</td></tr>
+<tr><th scope="row">Layers</th><td>A model layer uses its assigned pen. The web Pens inspector shows a pen selector for each imported layer.</td><td>Keep the structure heavier than furniture across a coordinated series of views.</td></tr>
+<tr><th scope="row">Outlines and detail</th><td>Profile and detail strokes can use different weights. Edge-emphasis controls add visible outlines where applicable.</td><td>Give an axonometric a clear edge and keep façade detail light.</td></tr>
 <tr><th scope="row">Rhino Print Width by layer</th><td>The imported Rhino layer print width supplies the pen weight where supported. Confirm the result against a test export.</td><td>Apply width standards already present in the Rhino Layers panel.</td></tr></tbody></table></div>
 
-<p><strong>Try it.</strong> In the Optics Building sample, open an axonometric and choose <strong>Layers</strong>. On the web, set <strong>Floor slabs</strong> to Pen 1 and <strong>Studio furniture</strong> to Pen 3 in the layer assignments. Switch back to <strong>Camera distance</strong> and compare what changes. Save both views if you want to compare them later.</p>
+<p><strong>Try it.</strong> In the Optics Building sample, open an axonometric and choose <strong>Layers</strong>. Set <strong>Floor slabs</strong> to Pen 1 and <strong>Studio furniture</strong> to Pen 3 in the layer assignments. Switch back to <strong>Camera distance</strong> and compare what changes. Save both views if you want to compare them later.</p>
 
 <figure class="figure compact-figure"><a href="images/linework-layers.webp"><img src="images/linework-layers.webp" width="474" height="936" alt="Per-layer pen selectors for Floor slabs, Core, Glazing and other model layers in the web Pens inspector" loading="lazy" /></a><figcaption>In Layers mode, the web inspector puts a pen selector beside each named layer.</figcaption></figure>
         </section>
@@ -58,7 +58,7 @@
 <ol>
   <li>Set <strong>Number of pens</strong>. Start with three to establish a heavy, middle, and light weight. A single pen is useful for checking geometry before styling.</li>
   <li>Enter the <strong>Width (mm)</strong> for each pen. Try <strong>0.20 mm</strong> for primary edges, <strong>0.15 mm</strong> for secondary edges, and <strong>0.10 mm</strong> for detail. The stroke widths remain fixed on paper when the model scale changes.</li>
-  <li>Click a pen’s colour swatch. On the web, <strong>Set all pen colours</strong> gives every pen the same colour, useful for resetting to black. On desktop, click an individual pen swatch to open its colour picker.</li>
+  <li>Click a pen’s colour swatch. <strong>Set all pen colours</strong> gives every pen the same colour, useful for resetting to black.</li>
   <li>Export a PDF and view or print it at actual size. If closely spaced lines merge, thin the pen assigned to those edges or hide layers that are too small to read at this scale.</li>
 </ol>
 <p><strong>Try it.</strong> Keep all three pens black. Compare a 1:100 sheet to a 1:500 sheet. The geometry shrinks on the second page, while a 0.20 mm stroke still prints at 0.20 mm. Tight façade or furniture details may need a lighter pen at 1:500.</p>
@@ -72,7 +72,7 @@
   <li>With three pens, look for two boundary controls. The first boundary is where Pen 1 hands over to Pen 2. The second is where Pen 2 hands over to Pen 3.</li>
   <li>Drag a boundary or type its percentage. Try <strong>20%</strong> and <strong>65%</strong>. The foreground 0–20% uses Pen 1, the next 20–65% uses Pen 2, and the rest uses Pen 3.</li>
   <li>Move the first boundary toward 0% to reserve the heavy pen for a thinner foreground slice. Move it away from 0% to apply the heavy pen to more of the model.</li>
-  <li>Choose <strong>Space evenly</strong> to restore even ranges. Desktop applies its default depth bands or the boundaries stored in a compatible project.</li>
+  <li>Choose <strong>Space evenly</strong> to restore even ranges.</li>
 </ol>
 
 <figure class="figure compact-figure"><a href="images/linework-distance.webp"><img src="images/linework-distance.webp" width="474" height="734" alt="Pen ranges by depth panel with a three-band diagram, two percentage boundaries and Space evenly" loading="lazy" /></a><figcaption>Three pens give you two transitions. The bar shows how much of the model’s depth each range covers.</figcaption></figure>
@@ -95,8 +95,8 @@
 <ol>
   <li><strong>Overall silhouette.</strong> Adds emphasis to the visible outside edge of the model. Enable it when the whole building needs a clearer boundary against an empty or lightly drawn background.</li>
   <li><strong>Key outlines.</strong> Emphasizes visible boundaries within the model, such as the edges where the façade meets the roof or a nearby component. On the web, use <strong>Outlines follow</strong> to control how the geometry is grouped.</li>
-  <li><strong>Ground line.</strong> In the web Pens panel, enable this to draw a baseline at the model’s ground in an elevation or a vertical section. Set its width and colour separately. This is distinct from the <strong>Ground</strong> toolbar command, which repositions the drawing.</li>
-  <li>On the web, open the width and colour controls for each enabled emphasis stroke. Start near <strong>0.20 mm</strong> and check the output. In the desktop <strong>Edge emphasis</strong> group, use the <strong>Key outlines</strong> and <strong>Overall silhouette</strong> checkboxes. Both start off.</li>
+  <li><strong>Ground line.</strong> Enable this to draw a baseline at the model’s ground in an elevation or a vertical section. Set its width and colour separately. This is distinct from the <strong>Ground</strong> toolbar command, which repositions the drawing.</li>
+  <li>Open the width and colour controls for each enabled emphasis stroke. Start near <strong>0.20 mm</strong> and check the output. Both start off.</li>
 </ol>
 
 <div class="figure-pair"><figure class="figure "><a href="images/linework-before.webp"><img src="images/linework-before.webp" width="676" height="1116" alt="Sample building linework with key outlines and overall silhouette turned off" loading="lazy" /></a><figcaption>Both emphasis options off.</figcaption></figure><figure class="figure "><a href="images/linework-after.webp"><img src="images/linework-after.webp" width="676" height="1116" alt="The same sample building view with additional outline and silhouette strokes" loading="lazy" /></a><figcaption>Both emphasis options on.</figcaption></figure></div>
@@ -117,6 +117,6 @@
 <li><a href="troubleshooting.html">Troubleshoot a drawing</a></li></ul></nav>
     </article>
   </main>
-  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="index.html">Manual contents</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
+  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="web.html">Web contents</a><a href="index.html">Choose an edition</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
 </body>
 </html>

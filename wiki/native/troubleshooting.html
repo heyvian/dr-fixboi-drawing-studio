@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Find fixes for import, framing, clipping, and output problems." />
+  <title>Troubleshoot a drawing · Drawing Studio Native guide</title>
+  <link rel="icon" href="../../src/assets/share/favicon.svg" />
+  <link rel="stylesheet" href="../wiki.css" />
+</head>
+<body id="top" data-manual-edition="native">
+  <a class="skip" href="#main">Skip to guide</a>
+  <header class="masthead">
+    <div class="wrap bar">
+      <a class="brand" href="../index.html"><img src="../../src/assets/share/icon-192.png" width="36" height="36" alt="" /> Drawing Studio Wiki</a>
+      <a class="button" href="../desktop.html#install">Install or update</a>
+    </div>
+    <div class="wrap hero">
+      <h1>Troubleshoot a drawing</h1>
+      <p>Find fixes for import, framing, clipping, and output problems.</p>
+      <nav class="platforms edition-nav" aria-label="Guide edition">
+        <a class="button edition-switch" href="../troubleshooting.html" data-edition="web"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="../icons.svg#web"></use></svg> Web</a> <a class="button edition-switch" href="../native/troubleshooting.html" data-edition="native" aria-current="true"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="../icons.svg#native"></use></svg> Native</a> <a class="button" href="../desktop.html">Native contents</a>
+      </nav>
+      <form class="manual-search" role="search" action="search.html" method="get">
+        <label class="sr-only" for="manual-query">Search the native guide</label>
+        <input id="manual-query" name="q" type="search" placeholder="Search the native guide…" autocomplete="off" required />
+        <button type="submit" class="button">Search</button>
+      </form>
+    </div>
+  </header>
+  <main class="wrap layout" id="main" tabindex="-1">
+<nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">On this page</h2><ul>
+        <li><a href="#open">Check the imported model</a></li>
+        <li><a href="#sheet">Fix a blank, clipped, or crowded sheet</a></li>
+        <li><a href="#exports">Fix an unexpected export or save</a></li>
+        <li><a href="#desktop">Check installation and updates</a></li>
+      </ul></nav>
+    <article>
+        <section id="open">
+          <h2>Check the imported model</h2>
+<ul>
+  <li><strong>File will not open.</strong> Check the extension in <a href="import.html#formats">native import formats</a>. For glTF, leave the sidecar buffers in the locations referenced by the file.</li>
+  <li><strong>Missing layers.</strong> Check whether the geometry was visible when exported. In the app, use <strong>Project browser → Model layers</strong> to verify its visibility.</li>
+  <li><strong>Unexpected units.</strong> Compare the height in <strong>File details…</strong> to the expected size. Correct units or scale in the authoring app and import again.</li>
+  <li><strong>Rhino edges look coarse.</strong> In <strong>Properties → View</strong>, try <strong>Drawing quality → Detail · CAD surfaces</strong> for supported Rhino objects.</li>
+</ul>
+        </section>
+        <section id="sheet">
+          <h2>Fix a blank, clipped, or crowded sheet</h2>
+<ol>
+  <li>Click <strong>Fit</strong> to frame the sheet contents. For a visual check, switch to Axonometric and temporarily remove an unintended cutter.</li>
+  <li>For a plane, inspect <strong>Plane position</strong> and try <strong>Flip kept side</strong>. For a volume, verify its size and centre, then check the shared <strong>Keep</strong> mode.</li>
+  <li>If lines are too dense, hide small-detail layers and compare <strong>View → Rendering</strong> or the width values under <strong>Pens</strong>. For long rendering times, place the drawing in Fast quality before moving to Detail.</li>
+</ol>
+        </section>
+        <section id="exports">
+          <h2>Fix an unexpected export or save</h2>
+<ul>
+  <li><strong>Wrong size in print.</strong> Check drawing scale and paper first, then use 100% print scaling. Use the PDF tab for a measured export.</li>
+  <li><strong>High PSD resolution unavailable.</strong> Try a lower resolution or smaller sheet. Keep a vector PDF if you need a scalable copy.</li>
+  <li><strong>The sample will not save as a project.</strong> Saving the built-in Optics Building as a <code>.fixboi</code> can fail in V3.2.0. Export the tutorial views as PDFs. Include your app version and steps in a <a href="feedback.html">feedback report</a> if the same problem occurs with an imported model.</li>
+</ul>
+        </section>
+        <section id="desktop">
+          <h2>Check installation and updates</h2>
+<p>Download the current installer for your platform from <strong>Downloads</strong> on the app site. On macOS, extract the ZIP before opening setup. In the app, choose <strong>Help → Check for updates…</strong>. Save your project before applying an update so the app can close while the installer replaces files.</p>
+<p>If the updater does not restart Drawing Studio, open it from the installed location and check <strong>Help → About Drawing Studio</strong> for the version.</p>
+        </section>
+<nav class="related" aria-label="Related guides"><h2>Related guides</h2><ul>
+<li><a href="import.html">Import models</a></li>
+<li><a href="cuts.html">Create cuts and cutaways</a></li>
+<li><a href="exports.html">Export and print</a></li>
+<li><a href="feedback.html">Report bugs and request features</a></li></ul></nav>
+    </article>
+  </main>
+  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="../desktop.html">Native contents</a><a href="../index.html">Choose an edition</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
+</body>
+</html>

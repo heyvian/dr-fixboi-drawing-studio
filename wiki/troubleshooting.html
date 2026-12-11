@@ -4,55 +4,55 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="description" content="Work through common import, framing, clipping, performance, and printing problems." />
-  <title>Troubleshoot a drawing · Drawing Studio</title>
+  <title>Troubleshoot a drawing · Drawing Studio Web guide</title>
   <link rel="icon" href="../src/assets/share/favicon.svg" />
   <link rel="stylesheet" href="wiki.css" />
 </head>
-<body id="top">
+<body id="top" data-manual-edition="web">
   <a class="skip" href="#main">Skip to guide</a>
   <header class="masthead">
     <div class="wrap bar">
       <a class="brand" href="index.html"><img src="../src/assets/share/icon-192.png" width="36" height="36" alt="" /> Drawing Studio Wiki</a>
-      <a class="button" href="../index.html">Open Drawing Studio</a>
+      <a class="button" href="../index.html">Open the web app</a>
     </div>
     <div class="wrap hero">
       <h1>Troubleshoot a drawing</h1>
       <p>Work through common import, framing, clipping, performance, and printing problems.</p>
+      <nav class="platforms edition-nav" aria-label="Guide edition">
+        <a class="button edition-switch" href="troubleshooting.html" data-edition="web" aria-current="true"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#web"></use></svg> Web</a> <a class="button edition-switch" href="native/troubleshooting.html" data-edition="native"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#native"></use></svg> Native</a> <a class="button" href="web.html">Web contents</a>
+      </nav>
       <form class="manual-search" role="search" action="search.html" method="get">
-        <label class="sr-only" for="manual-query">Search the manual</label>
-        <input id="manual-query" name="q" type="search" placeholder="Search the manual…" autocomplete="off" required />
+        <label class="sr-only" for="manual-query">Search the web guide</label>
+        <input id="manual-query" name="q" type="search" placeholder="Search the web guide…" autocomplete="off" required />
         <button type="submit" class="button">Search</button>
       </form>
-      <nav class="platforms" aria-label="Manual navigation"><a class="button" href="index.html">Contents</a>
-        <a class="button" href="web.html">Web app</a>
-        <a class="button" href="desktop.html">Windows and macOS</a>
-        <a class="button" href="first-drawing.html">Tutorial</a></nav>
     </div>
   </header>
   <main class="wrap layout" id="main" tabindex="-1">
-    <nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">On this page</h2><ul><li><a href="#open">The model will not open or looks incomplete</a></li>
+<nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">On this page</h2><ul>
+        <li><a href="#open">The model will not open or looks incomplete</a></li>
         <li><a href="#sheet">The sheet is blank or framed incorrectly</a></li>
         <li><a href="#cuts">A cut shows the wrong side or no hatch</a></li>
         <li><a href="#linework">The drawing is crowded, jagged, or slow</a></li>
         <li><a href="#output">The file exports or prints unexpectedly</a></li>
-        <li><a href="#desktop">Installation, upgrades, and Rhino refresh</a></li></ul></nav>
+        <li><a href="#rhino-refresh">Get a linked Rhino model to refresh</a></li>
+      </ul></nav>
     <article>
-
-        <section id="open">
+<section id="open">
           <h2>The model will not open or looks incomplete</h2>
 <h3>The file picker will not select my model</h3>
 <p>Check its extension against the <a href="import.html#formats">supported format list</a>. A Revit, Maya, or SketchUp project needs an exchange file such as IFC, GLB, or OBJ. Confirm that your download or export finished.</p>
 <h3>glTF asks for a missing file</h3>
-<p>Use a self-contained <code>.glb</code> if your tool can export one. With <code>.gltf</code>, keep the original <code>.bin</code> names. Select the <code>.gltf</code> and buffers together on the web. Keep the companion files beside the model in their original relative layout on desktop.</p>
+<p>Use a self-contained <code>.glb</code> if your tool can export one. With <code>.gltf</code>, keep the original <code>.bin</code> names. Select the <code>.gltf</code> and buffers together.</p>
 <h3>Rhino surfaces appear as wire edges</h3>
-<p>Open <strong>File → File details…</strong> and look for warnings about render meshes. Generate or save render meshes in Rhino and replace or reopen the revised model. On desktop, try <strong>View → Drawing quality → Detail</strong> with a supported B-rep.</p>
+<p>Open <strong>File → File details…</strong> and look for warnings about render meshes. Generate or save render meshes in Rhino and replace or reopen the revised model.</p>
 <h3>The model is sideways, tiny, or huge</h3>
-<p>Compare the expected building height to <strong>File details</strong>. For OBJ, check that the exporter uses Z-up and the intended units. On the web, change <strong>File → Model units</strong> if the file used another unit. On desktop, correct the units or export scale in the source tool.</p>
+<p>Compare the expected building height to <strong>File details</strong>. For OBJ, check that the exporter uses Z-up and the intended units. Change <strong>File → Model units</strong> if the file used another unit.</p>
         </section>
         <section id="sheet">
           <h2>The sheet is blank or framed incorrectly</h2>
 <ol>
-  <li>Switch to <strong>3D Model</strong> to confirm geometry was imported, then use <strong>Zoom extents</strong> on the web or <strong>Fit</strong> on desktop.</li>
+  <li>Switch to <strong>3D Model</strong> to confirm geometry was imported, then use <strong>Zoom extents</strong>.</li>
   <li>Check that the needed <strong>Model layers</strong> are enabled. A saved view can restore a different layer selection.</li>
   <li>In <strong>Drawing Sheet</strong>, choose <strong>Fit</strong>, check the ratio, and try <strong>Axonometric</strong> to diagnose what is visible. If opening <strong>Captured</strong>, return to 3D to deliberately recapture it with the model in frame.</li>
   <li>Check <strong>Cuts</strong> for planes or volumes that intersect the model incorrectly. Use <strong>Flip kept side</strong> for a plane, or compare inside and outside for volumes.</li>
@@ -74,9 +74,9 @@
           <h2>The drawing is crowded, jagged, or slow</h2>
 <ul>
   <li><strong>Fine lines merge into bands.</strong> Proof the PDF at actual size. Hide fine-detail layers, reduce the pen width assigned to them, or use a larger drawing scale.</li>
-  <li><strong>Extra strokes on a curved mesh.</strong> On the web, turn off <strong>Creases</strong> or raise the <strong>Crease angle</strong>. If the curve itself is visibly faceted, export a finer source mesh or use native Detail with supported Rhino CAD surfaces.</li>
+  <li><strong>Extra strokes on a curved mesh.</strong> On the web, turn off <strong>Creases</strong> or raise the <strong>Crease angle</strong>. If the curve itself is visibly faceted, export a finer source mesh.</li>
   <li><strong>Outline is too strong.</strong> Turn off <strong>Key outlines</strong> and <strong>Overall silhouette</strong> separately and compare. On the web, also check <strong>Outlines follow</strong> and use layer grouping where it reads more clearly.</li>
-  <li><strong>Long drawing times.</strong> Hide context or furniture you are not using and try one cut before combining several. On desktop, choose <strong>Fast</strong> for placement and reserve <strong>Detail</strong> for output. The triangle count under File details helps identify dense models.</li>
+  <li><strong>Long drawing times.</strong> Hide context or furniture you are not using and try one cut before combining several. The triangle count under File details helps identify dense models.</li>
 </ul>
 <p>Use the <a href="linework.html">linework walkthrough</a> to isolate which stroke type you are seeing.</p>
         </section>
@@ -90,14 +90,9 @@
   <li><strong>Printer dialog is unavailable.</strong> Save a PDF first. Open it in a PDF reader and choose paper, scale, and the printer there.</li>
 </ul>
         </section>
-        <section id="desktop">
-          <h2>Installation, upgrades, and Rhino refresh</h2>
-<h3>I downloaded the wrong installer</h3>
-<p>Go back to <strong>Downloads</strong> in the web app. Use the Windows x64 setup executable or the Apple Silicon macOS ZIP for the intended computer. Extract the macOS ZIP before opening setup.</p>
-<h3>The updater cannot replace files or Drawing Studio stays closed</h3>
-<p>Save your project, let the app close for the update, and check that another Drawing Studio window is not open. Relaunch Drawing Studio from its installed location and check <strong>Help → About Drawing Studio</strong>. If it is still on the old version, use <strong>Help → Check for updates…</strong> or download the current setup package.</p>
-<h3>Rhino edits are missing</h3>
-<p>For ordinary file watching, save the linked file in Rhino. With Live Link, look for Rhino’s snapshot message and check that Drawing Studio is linked to that snapshot path. Use <strong>Update model</strong> if automatic updates are off. Grant the browser access to the linked file again if needed.</p>
+                <section id="rhino-refresh">
+          <h2>Get a linked Rhino model to refresh</h2>
+<p>Save the source file in Rhino. Check that the browser has access to the linked file and use <strong>Update model</strong> when prompted. With Rhino Live Link, confirm that Rhino is publishing and that Drawing Studio points to the snapshot path. See the <a href="projects.html#live-link">Live Link steps</a>.</p>
         </section>
 <nav class="related" aria-label="Related guides"><h2>Related guides</h2><ul><li><a href="import.html">Import models</a></li>
 <li><a href="cuts.html">Create cuts and cutaways</a></li>
@@ -105,6 +100,6 @@
 <li><a href="feedback.html">Report bugs and request features</a></li></ul></nav>
     </article>
   </main>
-  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="index.html">Manual contents</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
+  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="web.html">Web contents</a><a href="index.html">Choose an edition</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
 </body>
 </html>

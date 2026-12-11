@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Place clipping planes and volumes, compare section projections, and style cut faces." />
+  <title>Create cuts and cutaways · Drawing Studio Native guide</title>
+  <link rel="icon" href="../../src/assets/share/favicon.svg" />
+  <link rel="stylesheet" href="../wiki.css" />
+</head>
+<body id="top" data-manual-edition="native">
+  <a class="skip" href="#main">Skip to guide</a>
+  <header class="masthead">
+    <div class="wrap bar">
+      <a class="brand" href="../index.html"><img src="../../src/assets/share/icon-192.png" width="36" height="36" alt="" /> Drawing Studio Wiki</a>
+      <a class="button" href="../desktop.html#install">Install or update</a>
+    </div>
+    <div class="wrap hero">
+      <h1>Create cuts and cutaways</h1>
+      <p>Place clipping planes and volumes, compare section projections, and style cut faces.</p>
+      <nav class="platforms edition-nav" aria-label="Guide edition">
+        <a class="button edition-switch" href="../cuts.html" data-edition="web"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="../icons.svg#web"></use></svg> Web</a> <a class="button edition-switch" href="../native/cuts.html" data-edition="native" aria-current="true"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="../icons.svg#native"></use></svg> Native</a> <a class="button" href="../desktop.html">Native contents</a>
+      </nav>
+      <form class="manual-search" role="search" action="search.html" method="get">
+        <label class="sr-only" for="manual-query">Search the native guide</label>
+        <input id="manual-query" name="q" type="search" placeholder="Search the native guide…" autocomplete="off" required />
+        <button type="submit" class="button">Search</button>
+      </form>
+    </div>
+  </header>
+  <main class="wrap layout" id="main" tabindex="-1">
+<nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">On this page</h2><ul>
+        <li><a href="#find-controls">Find Objects and Fill and hatch</a></li>
+        <li><a href="#planes">Add and position a clipping plane</a></li>
+        <li><a href="#horizontal">Cut a horizontal floor plan</a></li>
+        <li><a href="#vertical">Place a vertical section</a></li>
+        <li><a href="#projection-comparison">Compare orthographic and section perspective</a></li>
+        <li><a href="#perspective">Set up a section perspective</a></li>
+        <li><a href="#volumes">Create and edit clipping volumes</a></li>
+        <li><a href="#hatches">Add a solid fill or hatch</a></li>
+      </ul></nav>
+    <article>
+        <section id="find-controls">
+          <h2>Find Objects and Fill and hatch</h2>
+<p>Open <strong>Drawing Sheet → Properties → Cuts</strong>. The <strong>Objects</strong> tab contains the <strong>Shape</strong> list, the <strong>Add object</strong> button, and the selected cutter. Planes and volumes appear in that same list. The <strong>Fill and hatch</strong> tab sets the treatment of exposed material.</p>
+<figure class="figure compact-figure"><a href="../images/cut-native-tabs.webp"><img src="../images/cut-native-tabs.webp" width="341" height="575" alt="Native Cuts inspector with one plane selected in the Objects tab" loading="lazy" /></a><figcaption>The native Objects tab contains the plane controls and the Section view group.</figcaption></figure>
+        </section>
+        <section id="planes">
+          <h2>Add and position a clipping plane</h2>
+<ol>
+  <li>In <strong>Cuts → Objects</strong>, select <strong>Plane</strong> in the Shape list and click <strong>Add object</strong>.</li>
+  <li>Under <strong>Plane position</strong>, select <strong>Horizontal</strong> or <strong>Vertical</strong>. Enter an <strong>Offset (m)</strong> or drag its slider. <strong>Zero</strong> returns the plane to zero offset.</li>
+  <li>For a vertical plane, set <strong>Angle (°)</strong> to turn it. Use the selected plane’s on-sheet guide to adjust its position interactively.</li>
+  <li>Use <strong>Flip kept side</strong> to choose which side remains visible. Click <strong>Align view to plane</strong> for a drawing oriented to the cut.</li>
+</ol>
+        </section>
+        <section id="horizontal">
+          <h2>Cut a horizontal floor plan</h2>
+<ol>
+  <li>Set <strong>Orientation</strong> to <strong>Horizontal</strong>. For a floor at elevation 7 m, try an <strong>Offset</strong> of 8.2 m to cut 1.2 m above that floor.</li>
+  <li>Click <strong>Align view to plane</strong>. If you see ceiling or roof geometry instead of rooms, use <strong>Flip kept side</strong>.</li>
+  <li>Apply a treatment in <strong>Fill and hatch</strong>. Save the plan using <strong>Save view…</strong> before changing the offset for a different level.</li>
+</ol>
+<figure class="figure "><a href="../images/native-plan.webp"><img src="../images/native-plan.webp" width="1680" height="1128" alt="Native Drawing Sheet with the sample floor plan and horizontal plane controls" loading="lazy" /></a><figcaption>The native tutorial uses a 5 m horizontal cut through the Optics Building.</figcaption></figure>
+        </section>
+        <section id="vertical">
+          <h2>Place a vertical section</h2>
+<ol>
+  <li>Set the plane to <strong>Vertical</strong>. Use <strong>Plan</strong> to see where the plane crosses the footprint.</li>
+  <li>Set the <strong>Angle</strong> and <strong>Offset</strong> until the guide passes through the rooms or circulation you want to show. Click <strong>Align view to plane</strong>.</li>
+  <li>Use <strong>Orthographic</strong> in the <strong>Section projection</strong> list when you need a parallel section. Fit the drawing, choose a fixed scale, and save the view before trying perspective.</li>
+</ol>
+        </section>
+        <section id="projection-comparison">
+          <h2>Compare orthographic and section perspective</h2>
+<div class="figure-pair projection-compare"><figure class="figure "><a href="../images/native-orthographic.webp"><img src="../images/native-orthographic.webp" width="365" height="545" alt="Orthographic section through The Optics Building at 1:500. Parallel edges at the cut and behind it remain parallel." loading="lazy" /></a><figcaption><strong>Orthographic.</strong> Parallel projection keeps the view straight through the cut. Use it when you want to compare profiles or dimensions.</figcaption></figure><figure class="figure "><a href="../images/native-perspective.webp"><img src="../images/native-perspective.webp" width="365" height="545" alt="Perspective section through the same plane at 1:500 with an 18 mm lens. Edges beyond the cut converge toward the view centre." loading="lazy" /></a><figcaption><strong>Section perspective.</strong> Deeper floors and walls recede toward the perspective origin. Use it to show how interior spaces connect.</figcaption></figure></div><p class="note">Both details are cropped from A3 sheets at 1:500 with the same vertical plane. Look at the rooms beside the dark centre core. The background edges stay parallel in the orthographic view and converge in the perspective view.</p>
+        </section>
+        <section id="perspective">
+          <h2>Set up a section perspective</h2>
+<ol>
+  <li>In <strong>Cuts → Objects</strong>, select the plane and choose <strong>Align view to plane</strong>. Scroll to the <strong>Section view</strong> group and choose <strong>Section perspective</strong>.</li>
+  <li>Use <strong>Lens (mm)</strong> to control how wide the view behind the cut feels. Try 18 mm to see more convergence, or 35 mm for a quieter effect.</li>
+  <li>Choose <strong>Point on sheet</strong> for an explicit perspective origin. The <strong>X (%)</strong> and <strong>Y (%)</strong> fields let you place it on the page. Use 50% for both to centre it.</li>
+  <li>Choose <strong>Captured 3D camera</strong> and click <strong>Use current 3D camera</strong> to use your model viewpoint. Save a named view if you want to keep both the straight section and the perspective.</li>
+</ol>
+        </section>
+        <section id="volumes">
+          <h2>Create and edit clipping volumes</h2>
+<ol>
+  <li>Choose <strong>Rectangular prism</strong> or <strong>Spheroid</strong> in the Shape list and click <strong>Add object</strong>.</li>
+  <li>In <strong>Volume position and size</strong>, change the X, Y and Z position and the width, depth and height. You can also drag an axis handle in the drawing while the volume is selected.</li>
+  <li>Choose <strong>Outside every volume</strong> to cut away the combined volume, or <strong>Inside any volume</strong> to keep the geometry inside one or more cutters. All volume cutters share the selected keep mode.</li>
+  <li>For a custom shape, choose <strong>Model object</strong>, select an eligible closed object in the source list and click <strong>Add object</strong>. Drawing Studio uses that object as a cutter and omits it as ordinary geometry.</li>
+</ol>
+        </section>
+        <section id="hatches">
+          <h2>Add a solid fill or hatch</h2>
+<ol>
+  <li>With an active cut, open <strong>Cuts → Fill and hatch</strong>.</li>
+  <li>Choose <strong>Outline only</strong>, <strong>Solid fill</strong>, <strong>Diagonal hatch</strong>, or <strong>Crosshatch</strong> in the Treatment list.</li>
+  <li>Use <strong>Cut colour</strong> to change the fill or hatch colour. For the hatch treatments, set <strong>Hatch spacing (mm)</strong> in printed millimetres.</li>
+  <li>Export a PDF and check that the cut material reads clearly at the printed size. If there is no fill, verify that the plane intersects a closed body and that the active projection shows the cut face.</li>
+</ol>
+<figure class="figure compact-figure"><a href="../images/cut-native-hatch.webp"><img src="../images/cut-native-hatch.webp" width="341" height="225" alt="Native Fill and hatch tab with diagonal hatch and 2.0 mm spacing" loading="lazy" /></a><figcaption>Treatment, colour, and hatch spacing are together in the native inspector.</figcaption></figure>
+        </section>
+<nav class="related" aria-label="Related guides"><h2>Related guides</h2><ul>
+<li><a href="first-drawing.html">Make a three-sheet set</a></li>
+<li><a href="drawings.html">Set up and style sheets</a></li>
+<li><a href="exports.html">Export and print</a></li>
+<li><a href="troubleshooting.html">Troubleshoot a drawing</a></li></ul></nav>
+    </article>
+  </main>
+  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="../desktop.html">Native contents</a><a href="../index.html">Choose an edition</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
+</body>
+</html>

@@ -4,8 +4,14 @@
   const results = document.querySelector('#manual-search-results');
   const chapters = [...document.querySelectorAll('#manual-chapters a')];
   const query = (new URLSearchParams(location.search).get('q') || '').trim();
+  const edition = document.body.dataset.manualEdition === 'native' ? 'Native' : 'Web';
   input.value = query;
   if (!query) return;
+  for (const link of document.querySelectorAll('.edition-switch')) {
+    const url = new URL(link.href);
+    url.searchParams.set('q', query);
+    link.href = url.href;
+  }
 
   const commonWords = new Set('a an and can could do for how i in is it my of on or the to was what when where which why with you your'.split(' '));
   const fold = (text) => text.normalize('NFKD').replace(/\p{Diacritic}/gu, '').toLowerCase()
@@ -59,7 +65,7 @@
     return row;
   }
 
-  status.textContent = 'Searching the Drawing Studio manual…';
+  status.textContent = `Searching the ${edition} guide…`;
   Promise.allSettled(chapters.map(readChapter)).then((responses) => {
     const sections = responses.flatMap((response) => response.status === 'fulfilled' ? response.value : []);
     if (!sections.length) {

@@ -4,51 +4,51 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="description" content="Set a camera in 3D, bring its framing to paper, and inspect the drawing." />
-  <title>Navigate and capture views · Drawing Studio</title>
+  <title>Navigate and capture views · Drawing Studio Web guide</title>
   <link rel="icon" href="../src/assets/share/favicon.svg" />
   <link rel="stylesheet" href="wiki.css" />
 </head>
-<body id="top">
+<body id="top" data-manual-edition="web">
   <a class="skip" href="#main">Skip to guide</a>
   <header class="masthead">
     <div class="wrap bar">
       <a class="brand" href="index.html"><img src="../src/assets/share/icon-192.png" width="36" height="36" alt="" /> Drawing Studio Wiki</a>
-      <a class="button" href="../index.html">Open Drawing Studio</a>
+      <a class="button" href="../index.html">Open the web app</a>
     </div>
     <div class="wrap hero">
       <h1>Navigate and capture views</h1>
       <p>Set a camera in 3D, bring its framing to paper, and inspect the drawing.</p>
+      <nav class="platforms edition-nav" aria-label="Guide edition">
+        <a class="button edition-switch" href="navigate.html" data-edition="web" aria-current="true"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#web"></use></svg> Web</a> <a class="button edition-switch" href="native/navigate.html" data-edition="native"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#native"></use></svg> Native</a> <a class="button" href="web.html">Web contents</a>
+      </nav>
       <form class="manual-search" role="search" action="search.html" method="get">
-        <label class="sr-only" for="manual-query">Search the manual</label>
-        <input id="manual-query" name="q" type="search" placeholder="Search the manual…" autocomplete="off" required />
+        <label class="sr-only" for="manual-query">Search the web guide</label>
+        <input id="manual-query" name="q" type="search" placeholder="Search the web guide…" autocomplete="off" required />
         <button type="submit" class="button">Search</button>
       </form>
-      <nav class="platforms" aria-label="Manual navigation"><a class="button" href="index.html">Contents</a>
-        <a class="button" href="web.html">Web app</a>
-        <a class="button" href="desktop.html">Windows and macOS</a>
-        <a class="button" href="first-drawing.html">Tutorial</a></nav>
     </div>
   </header>
   <main class="wrap layout" id="main" tabindex="-1">
-    <nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">On this page</h2><ul><li><a href="#model-space">Navigate in 3D Model</a></li>
+<nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">On this page</h2><ul>
+        <li><a href="#model-space">Navigate in 3D Model</a></li>
         <li><a href="#orbit-centre">Pick a useful orbit centre</a></li>
         <li><a href="#capture">Carry a view to Drawing Sheet</a></li>
         <li><a href="#orbit-sheet">Orbit a sheet view in place</a></li>
-        <li><a href="#preview">Inspect close-up on the web</a></li></ul></nav>
+        <li><a href="#preview">Inspect a sheet close-up</a></li>
+      </ul></nav>
     <article>
-
-        <section id="model-space">
+<section id="model-space">
           <h2>Navigate in 3D Model</h2>
 <div class="table-scroll" tabindex="0" role="region" aria-label="Action comparison"><table><thead><tr><th scope="col">Action</th><th scope="col">What it does</th></tr></thead>
 <tbody>
 <tr><th scope="row">Drag</th><td>Orbit the current centre.</td></tr>
-<tr><th scope="row">Shift-drag</th><td>Pan across the model without changing the view direction. On the web, right-drag also pans.</td></tr>
+<tr><th scope="row">Shift-drag</th><td>Pan across the model without changing the view direction. Right-drag also pans.</td></tr>
 <tr><th scope="row">Scroll</th><td>Zoom. In the web 3D viewport, the cursor anchors the zoom.</td></tr>
 <tr><th scope="row">Double-click a point</th><td>Pick the orbit centre on model geometry. Use <strong>Set orbit centre</strong> and click if you want to make the command explicit.</td></tr>
-<tr><th scope="row">Zoom extents (web) or Fit (desktop)</th><td>Frame all geometry again and reset the orbit centre. The web shortcut is <kbd>Home</kbd> when the viewport has focus.</td></tr>
+<tr><th scope="row">Zoom extents</th><td>Frame all geometry again and reset the orbit centre. The web shortcut is <kbd>Home</kbd> when the viewport has focus.</td></tr>
 <tr><th scope="row">Axo, Elevation, Plan</th><td>Switch to a standard projection. Use Camera orientation to select the direction.</td></tr></tbody></table></div>
 
-<p>Start with a standard view if you need a north-facing plan or elevation. On the web, <strong>Camera → Sync views</strong> copies the direction to the other 3D projections. <strong>Display</strong> controls which kinds of model edges the web 3D viewport shows.</p>
+<p>Start with a standard view if you need a north-facing plan or elevation. <strong>Camera → Sync views</strong> copies the direction to the other 3D projections. <strong>Display</strong> controls which kinds of model edges the web 3D viewport shows.</p>
 
 <figure class="figure "><a href="images/model.webp"><img src="images/model.webp" width="1430" height="930" alt="3D Model with the navigation toolbar, building, and directional compass" loading="lazy" /></a><figcaption>The 3D workspace provides a quick way to check the geometry and choose a framing.</figcaption></figure>
         </section>
@@ -59,7 +59,7 @@
   <li>Double-click that point in the model. Check for the orbit-centre marker and drag to confirm that the view rotates around the point you picked.</li>
   <li>Choose <strong>Capture to sheet</strong> if you want the same point at the sheet centre. A new standard 3D projection can also keep the picked centre.</li>
 </ol>
-<p>If the camera seems to orbit empty space, use <strong>Zoom extents</strong> on the web or <strong>Fit</strong> on desktop, then pick a point on the visible model again.</p>
+<p>If the camera seems to orbit empty space, use <strong>Zoom extents</strong>, then pick a point on the visible model again.</p>
         </section>
         <section id="capture">
           <h2>Carry a view to Drawing Sheet</h2>
@@ -75,12 +75,12 @@
 <ol>
   <li>Double-click inside the sheet or choose <strong>Orbit view</strong>.</li>
   <li>Orbit with a drag, pan with Shift-drag, and zoom with the wheel. Double-click model geometry to set a new orbit centre.</li>
-  <li>Choose <strong>Apply view</strong> on the web or <strong>Apply view to sheet</strong> on desktop. Choose <strong>Cancel</strong> on the web or <strong>Back to sheet</strong> on desktop to return without applying.</li>
+  <li>Choose <strong>Apply view</strong>. Choose <strong>Cancel</strong> to return without applying.</li>
 </ol>
 <p>To move artwork on the paper without orbiting, single-drag the drawing in sheet mode. The paper edge and title block provide a fixed reference while you move it.</p>
         </section>
         <section id="preview">
-          <h2>Inspect close-up on the web</h2>
+          <h2>Inspect a sheet close-up</h2>
 <p>Choose <strong>Expand sheet</strong> to see the drawing in a full-window preview. Zoom or scroll to inspect line junctions, hatches, and labels. With the preview focused, <kbd>+</kbd> and <kbd>−</kbd> zoom, <kbd>0</kbd> fits, and <kbd>Esc</kbd> closes it. This is a viewing zoom. The sheet’s print scale stays in the sheet toolbar.</p>
         </section>
 <nav class="related" aria-label="Related guides"><h2>Related guides</h2><ul><li><a href="drawings.html">Set up and style sheets</a></li>
@@ -88,6 +88,6 @@
 <li><a href="projects.html">Save, share, and update projects</a></li></ul></nav>
     </article>
   </main>
-  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="index.html">Manual contents</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
+  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="web.html">Web contents</a><a href="index.html">Choose an edition</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
 </body>
 </html>
