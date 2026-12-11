@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Preserve views and model settings, or replace and link Rhino sources." />
+  <title>Save, share, and update projects · Drawing Studio Native guide</title>
+  <link rel="icon" href="../../src/assets/share/favicon.svg" />
+  <link rel="stylesheet" href="../wiki.css" />
+</head>
+<body id="top" data-manual-edition="native">
+  <a class="skip" href="#main">Skip to guide</a>
+  <header class="masthead">
+    <div class="wrap bar">
+      <a class="brand" href="../index.html"><img src="../../src/assets/share/icon-192.png" width="36" height="36" alt="" /> Drawing Studio Wiki</a>
+      <a class="button" href="../desktop.html#install">Install or update</a>
+    </div>
+    <div class="wrap hero">
+      <h1>Save, share, and update projects</h1>
+      <p>Preserve views and model settings, or replace and link Rhino sources.</p>
+      <nav class="platforms edition-nav" aria-label="Guide edition">
+        <a class="button edition-switch" href="../projects.html" data-edition="web"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="../icons.svg#web"></use></svg> Web</a> <a class="button edition-switch" href="../native/projects.html" data-edition="native" aria-current="true"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="../icons.svg#native"></use></svg> Native</a> <a class="button" href="../desktop.html">Native contents</a>
+      </nav>
+      <form class="manual-search" role="search" action="search.html" method="get">
+        <label class="sr-only" for="manual-query">Search the native guide</label>
+        <input id="manual-query" name="q" type="search" placeholder="Search the native guide…" autocomplete="off" required />
+        <button type="submit" class="button">Search</button>
+      </form>
+    </div>
+  </header>
+  <main class="wrap layout" id="main" tabindex="-1">
+<nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">On this page</h2><ul>
+        <li><a href="#saved-views">Save and manage views in the Project browser</a></li>
+        <li><a href="#save-project">Save and reopen a project file</a></li>
+        <li><a href="#replace">Update the source Rhino model</a></li>
+        <li><a href="#watch">Watch a local Rhino file for saves</a></li>
+        <li><a href="#live-link">Connect a Rhino Live Link snapshot</a></li>
+      </ul></nav>
+    <article>
+        <section id="saved-views">
+          <h2>Save and manage views in the Project browser</h2>
+<ol>
+  <li>Set the drawing’s projection, framing, cut, paper, and pens. Click <strong>Save view…</strong> and name the view in the native <strong>Saved view</strong> dialog.</li>
+  <li>Double-click an item in <strong>Saved views</strong> to recall its setup. The <strong>⋯</strong> button opens actions for the selected view.</li>
+  <li>Use <strong>Update view</strong> to write the current settings to it. Use <strong>Rename…</strong> to rename it or <strong>Delete…</strong> to remove it.</li>
+</ol>
+<figure class="figure compact-figure"><a href="../images/native-save-view.webp"><img src="../images/native-save-view.webp" width="400" height="188" alt="Native Saved view dialog with the View name field and OK button" loading="lazy" /></a><figcaption>Save a view from the Project browser and give it a name that will make sense in the sheet set.</figcaption></figure>
+        </section>
+        <section id="save-project">
+          <h2>Save and reopen a project file</h2>
+<ol>
+  <li>For an imported model, use <strong>File → Save project…</strong> and select a folder and <code>.fixboi</code> filename in the native Save File dialog.</li>
+  <li>Use <strong>File → Open project…</strong> or drop the <code>.fixboi</code> onto Drawing Studio. Check your saved views, paper, pens, and cuts after opening it.</li>
+</ol>
+<p class="note">In V3.2.0, saving the built-in Optics Building sample as a native project can fail. The sample tutorial has you export its drawings as PDFs.</p>
+        </section>
+        <section id="replace">
+          <h2>Update the source Rhino model</h2>
+<ol>
+  <li>Keep a separate <code>.fixboi</code> copy before you revise a model. Save the updated Rhino model using the same coordinate system and units.</li>
+  <li>In the open Rhino-backed project, choose <strong>File → Replace Rhino model…</strong> and select the revised file.</li>
+  <li>Check saved cuts, layer visibility, colours, and scale. Save the updated project under the filename you want to keep.</li>
+</ol>
+        </section>
+        <section id="watch">
+          <h2>Watch a local Rhino file for saves</h2>
+<p>Opening a local <code>.3dm</code> starts file watching. Use <strong>File → Link Rhino file…</strong> when you need to link a source to an open project. Select <strong>Update model</strong> when the change banner appears or enable <strong>Update linked Rhino model automatically</strong> in File. Save a new project copy after applying the revision.</p>
+        </section>
+        <section id="live-link">
+          <h2>Connect a Rhino Live Link snapshot</h2>
+<ol>
+  <li>Download the Rhino Live Link <code>.rhp</code> from <strong>Downloads</strong> on the <a href="../../index.html">Drawing Studio site</a>. In Rhino 8.21 or later, run <code>PlugInManager</code> and install it. Windows Rhino must be set to .NET Core to use the plugin.</li>
+  <li>Run <code>DrawingStudioLiveLink</code> and choose a new local snapshot filename. Keep this separate from the original Rhino working file.</li>
+  <li>In Drawing Studio, choose <strong>File → Link Rhino file…</strong> and select that snapshot. Enable automatic updates if desired. Run <code>DrawingStudioStopLiveLink</code> in Rhino when finished.</li>
+</ol>
+        </section>
+<nav class="related" aria-label="Related guides"><h2>Related guides</h2><ul>
+<li><a href="import.html">Import models</a></li>
+<li><a href="cuts.html">Create cuts and cutaways</a></li>
+<li><a href="troubleshooting.html">Troubleshoot a drawing</a></li></ul></nav>
+    </article>
+  </main>
+  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="../desktop.html">Native contents</a><a href="../index.html">Choose an edition</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
+</body>
+</html>

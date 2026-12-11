@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Export PDF, SVG, or PSD, send a print job, or produce a floor set." />
+  <title>Export and print · Drawing Studio Native guide</title>
+  <link rel="icon" href="../../src/assets/share/favicon.svg" />
+  <link rel="stylesheet" href="../wiki.css" />
+</head>
+<body id="top" data-manual-edition="native">
+  <a class="skip" href="#main">Skip to guide</a>
+  <header class="masthead">
+    <div class="wrap bar">
+      <a class="brand" href="../index.html"><img src="../../src/assets/share/icon-192.png" width="36" height="36" alt="" /> Drawing Studio Wiki</a>
+      <a class="button" href="../desktop.html#install">Install or update</a>
+    </div>
+    <div class="wrap hero">
+      <h1>Export and print</h1>
+      <p>Export PDF, SVG, or PSD, send a print job, or produce a floor set.</p>
+      <nav class="platforms edition-nav" aria-label="Guide edition">
+        <a class="button edition-switch" href="../exports.html" data-edition="web"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="../icons.svg#web"></use></svg> Web</a> <a class="button edition-switch" href="../native/exports.html" data-edition="native" aria-current="true"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="../icons.svg#native"></use></svg> Native</a> <a class="button" href="../desktop.html">Native contents</a>
+      </nav>
+      <form class="manual-search" role="search" action="search.html" method="get">
+        <label class="sr-only" for="manual-query">Search the native guide</label>
+        <input id="manual-query" name="q" type="search" placeholder="Search the native guide…" autocomplete="off" required />
+        <button type="submit" class="button">Search</button>
+      </form>
+    </div>
+  </header>
+  <main class="wrap layout" id="main" tabindex="-1">
+<nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">On this page</h2><ul>
+        <li><a href="#choose-format">Find the desktop export dialog</a></li>
+        <li><a href="#pdf">Save a vector PDF</a></li>
+        <li><a href="#floors">Produce a floor set</a></li>
+        <li><a href="#svg">Save editable SVG linework</a></li>
+        <li><a href="#psd">Save raster layers for Photoshop</a></li>
+        <li><a href="#print">Print through the system dialog</a></li>
+      </ul></nav>
+    <article>
+        <section id="choose-format">
+          <h2>Find the desktop export dialog</h2>
+<p>With the preferred view open in Drawing Sheet, click <strong>Export…</strong>. Choose the <strong>SVG</strong>, <strong>PDF</strong>, <strong>PSD</strong>, or <strong>Print</strong> tab in the native dialog. Check the page size, scale, and title in the sheet before exporting.</p>
+        </section>
+        <section id="pdf">
+          <h2>Save a vector PDF</h2>
+<ol>
+  <li>Choose <strong>Export… → PDF</strong>. Choose whether to include the paper background and titles and scale.</li>
+  <li>Leave <strong>One sheet per floor</strong> clear for the current sheet. Click <strong>Save PDF…</strong> and choose a folder and filename in the native file chooser.</li>
+  <li>Open the result and check page size and scale. To print it from a PDF reader, use <strong>Actual size</strong> or <strong>100%</strong> and measure a known dimension on a proof.</li>
+</ol>
+<figure class="figure compact-figure"><a href="../images/native-export-pdf.webp"><img src="../images/native-export-pdf.webp" width="720" height="416" alt="Native PDF export tab with paper and titles options and One sheet per floor" loading="lazy" /></a><figcaption>Choose Save PDF to open the system file chooser.</figcaption></figure>
+        </section>
+        <section id="floors">
+          <h2>Produce a floor set</h2>
+<ol>
+  <li>Click <strong>Plan</strong> in the drawing toolbar. In <strong>Cuts → Objects → Floor plans</strong>, check <strong>Storey height (m)</strong>.</li>
+  <li>Choose the paper size and a fixed scale for the set. Choose <strong>Export… → PDF</strong> or <strong>Print</strong> and tick <strong>One sheet per floor</strong>.</li>
+  <li>Save the PDF or choose a printer. Review the first, typical middle, and last sheets to confirm the floor heights and scale. For individually placed cuts, save and export a view for each level.</li>
+</ol>
+        </section>
+        <section id="svg">
+          <h2>Save editable SVG linework</h2>
+<ol>
+  <li>Choose <strong>Export… → SVG</strong>. Enable <strong>Include paper background</strong> and <strong>Include titles and scale</strong> if you need those elements.</li>
+  <li>Click <strong>Save SVG…</strong> and choose a filename. Open it in Illustrator or another vector editor. Keep the artwork at its imported physical size to preserve the intended pen weights.</li>
+  <li>To turn groups into Illustrator layers, get the <strong>Illustrator layer script</strong> from the <a href="../../index.html">Drawing Studio site</a> Downloads menu and run it from <strong>File → Scripts → Other Script…</strong> in Illustrator.</li>
+</ol>
+<figure class="figure compact-figure"><a href="../images/native-export-svg.webp"><img src="../images/native-export-svg.webp" width="720" height="364" alt="Native SVG export tab with background and annotation controls" loading="lazy" /></a><figcaption>Use the SVG tab to save a vector file from the native app.</figcaption></figure>
+        </section>
+        <section id="psd">
+          <h2>Save raster layers for Photoshop</h2>
+<ol>
+  <li>Choose <strong>Export… → PSD</strong> and set <strong>Resolution</strong>. The available resolutions depend on paper size.</li>
+  <li>Choose whether to include paper and annotations, then click <strong>Save PSD…</strong>. Open the file in Photoshop and check the layer names, opacity, and page dimensions.</li>
+  <li>If the output size is too large, try a lower ppi value. Use the PDF or SVG export when the next editor needs vectors.</li>
+</ol>
+<figure class="figure compact-figure"><a href="../images/native-export-psd.webp"><img src="../images/native-export-psd.webp" width="720" height="428" alt="Native PSD export tab showing paper, annotation, and resolution controls" loading="lazy" /></a><figcaption>Choose PSD resolution before opening the save dialog.</figcaption></figure>
+        </section>
+        <section id="print">
+          <h2>Print through the system dialog</h2>
+<p>Choose <strong>Export… → Print → Choose printer…</strong> or use <strong>File → Print…</strong>. Select a printer and confirm paper and orientation in the system dialog. Use actual-size scaling. If you need to inspect, calibrate, or send the sheet as a file, save a PDF first.</p>
+        </section>
+<nav class="related" aria-label="Related guides"><h2>Related guides</h2><ul>
+<li><a href="drawings.html">Set up and style sheets</a></li>
+<li><a href="linework.html">Style linework and pens</a></li>
+<li><a href="troubleshooting.html">Troubleshoot a drawing</a></li></ul></nav>
+    </article>
+  </main>
+  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="../desktop.html">Native contents</a><a href="../index.html">Choose an edition</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
+</body>
+</html>

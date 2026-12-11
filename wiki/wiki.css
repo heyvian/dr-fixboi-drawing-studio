@@ -117,15 +117,37 @@ footer .bar { font-size: .9rem; }
 .topic-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .7rem; }
 .topic-card {
   display: grid;
+  grid-template-columns: 2.1rem minmax(0, 1fr);
   align-content: start;
-  gap: .32rem;
+  column-gap: .7rem;
+  row-gap: .28rem;
   padding: .9rem 1rem;
   background: #f4eff5;
   border: 1px solid var(--rule);
   border-left: 3px solid #74548b;
   text-decoration: none;
 }
-.topic-card span { color: var(--ink); font-size: .92rem; }
+.topic-card span { grid-column: 2; color: var(--ink); font-size: .92rem; }
+.topic-icon {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+.topic-card .topic-icon {
+  grid-row: span 2;
+  box-sizing: content-box;
+  padding: .28rem;
+  border-radius: 4px;
+  background: #e9dfee;
+}
+.edition-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.edition-grid .topic-card { padding-block: 1.2rem; }
+.edition-grid + .manual-version { margin-top: .9rem; }
+.edition-nav .edition-switch { gap: .42rem; }
+.edition-nav .topic-icon { width: 1.15em; height: 1.15em; }
 .topic-card:hover { background: #ece3f0; border-color: #74548b; }
 .topic-card:hover strong { text-decoration: underline; }
 .table-scroll { max-width: 100%; overflow-x: auto; margin-block: .9rem 1.2rem; }
@@ -143,6 +165,8 @@ tbody th { background: #f4eef3; min-width: 8rem; }
 .compact-figure a { width: min(100%, 24rem); }
 .figure-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem; }
 .figure-pair .figure { margin-block: .7rem; }
+.projection-compare .figure img { background: #fff; }
+.projection-compare figcaption strong { display: block; color: var(--ink); }
 .related {
   border-top: 2px solid var(--rule);
   padding: 0 .3rem;
@@ -158,6 +182,6 @@ tbody th { background: #f4eef3; min-width: 8rem; }
 .search-results a { font-weight: 750; font-size: 1.1rem; }
 .search-results p { margin: .26rem 0 0; }
 @media (max-width: 540px) {
-  .figure-pair { grid-template-columns: minmax(0, 1fr); }
+  .figure-pair, .edition-grid { grid-template-columns: minmax(0, 1fr); }
   th, td { padding: .45rem; }
 }

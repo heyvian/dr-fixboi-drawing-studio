@@ -3,43 +3,55 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="description" content="Install and update Drawing Studio, orient yourself in the desktop workspace, and choose a drawing quality." />
-  <title>Windows and macOS · Drawing Studio</title>
+  <meta name="description" content="Use this guide for the installed Drawing Studio apps on Windows and macOS." />
+  <title>Drawing Studio Native · Drawing Studio Native guide</title>
   <link rel="icon" href="../src/assets/share/favicon.svg" />
   <link rel="stylesheet" href="wiki.css" />
 </head>
-<body id="top">
+<body id="top" data-manual-edition="native">
   <a class="skip" href="#main">Skip to guide</a>
   <header class="masthead">
     <div class="wrap bar">
       <a class="brand" href="index.html"><img src="../src/assets/share/icon-192.png" width="36" height="36" alt="" /> Drawing Studio Wiki</a>
-      <a class="button" href="../index.html">Open Drawing Studio</a>
+      <a class="button" href="desktop.html#install">Install or update</a>
     </div>
     <div class="wrap hero">
-      <h1>Windows and macOS</h1>
-      <p>Install and update Drawing Studio, orient yourself in the desktop workspace, and choose a drawing quality.</p>
-      <form class="manual-search" role="search" action="search.html" method="get">
-        <label class="sr-only" for="manual-query">Search the manual</label>
-        <input id="manual-query" name="q" type="search" placeholder="Search the manual…" autocomplete="off" required />
+      <h1>Drawing Studio Native</h1>
+      <p>Use this guide for the installed Drawing Studio apps on Windows and macOS.</p>
+      <nav class="platforms edition-nav" aria-label="Guide edition">
+        <a class="button edition-switch" href="web.html" data-edition="web"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#web"></use></svg> Web</a> <a class="button edition-switch" href="desktop.html" data-edition="native" aria-current="true"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#native"></use></svg> Native</a>
+      </nav>
+      <form class="manual-search" role="search" action="native/search.html" method="get">
+        <label class="sr-only" for="manual-query">Search the native guide</label>
+        <input id="manual-query" name="q" type="search" placeholder="Search the native guide…" autocomplete="off" required />
         <button type="submit" class="button">Search</button>
       </form>
-      <nav class="platforms" aria-label="Manual navigation"><a class="button" href="index.html">Contents</a>
-        <a class="button" href="web.html">Web app</a>
-        <a class="button" href="desktop.html" aria-current="page">Windows and macOS</a>
-        <a class="button" href="first-drawing.html">Tutorial</a></nav>
     </div>
   </header>
-  <main class="wrap layout" id="main" tabindex="-1">
-    <nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">On this page</h2><ul><li><a href="#install">Download and install</a></li>
-        <li><a href="#update">Check for an update</a></li>
-        <li><a href="#first-drawing">Get around the desktop app</a></li>
-        <li><a href="#import">Choose a drawing quality</a></li>
-        <li><a href="#settings-search">Find a setting</a></li>
-        <li><a href="#rhino-link">Connect to Rhino</a></li>
-        <li><a href="#feedback">Send feedback</a></li></ul></nav>
-    <article>
+  <main class="wrap manual-home" id="main" tabindex="-1">
 
-        <section id="install">
+    <article>
+        <section id="workflows">
+          <h2>Native tutorials and guides</h2>
+<div class="topic-grid">
+<a class="topic-card" href="native/first-drawing.html" id="guide-first-drawing"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#tutorial"></use></svg><strong>Make a three-sheet set</strong><span>Follow the Optics Building tutorial from the first sheet to PDF export.</span></a>
+<a class="topic-card" href="native/import.html" id="guide-import"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#import"></use></svg><strong>Import models</strong><span>Prepare geometry, open your model, and check units and warnings.</span></a>
+<a class="topic-card" href="native/navigate.html" id="guide-navigate"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#view"></use></svg><strong>Navigate and capture views</strong><span>Set the camera, frame a view, and bring it onto the drawing sheet.</span></a>
+<a class="topic-card" href="native/drawings.html" id="guide-drawings"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#sheet"></use></svg><strong>Set up and style sheets</strong><span>Set paper size, scale, framing, and title block information.</span></a>
+<a class="topic-card" href="native/linework.html" id="guide-linework"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#pen"></use></svg><strong>Style linework and pens</strong><span>Choose weight assignments and use pens, outlines, and layer visibility.</span></a>
+<a class="topic-card" href="native/cuts.html" id="guide-cuts"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#cut"></use></svg><strong>Create cuts and cutaways</strong><span>Place clipping planes and volumes, compare section projections, and style cut faces.</span></a>
+<a class="topic-card" href="native/projects.html" id="guide-projects"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#project"></use></svg><strong>Save, share, and update projects</strong><span>Preserve views and model settings, or replace and link Rhino sources.</span></a>
+<a class="topic-card" href="native/exports.html" id="guide-exports"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#export"></use></svg><strong>Export and print</strong><span>Export PDF, SVG, or PSD, send a print job, or produce a floor set.</span></a>
+</div>
+        </section>
+        <section id="support">
+          <h2>Native support</h2>
+<div class="topic-grid">
+<a class="topic-card" href="native/troubleshooting.html" id="guide-troubleshooting"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#help"></use></svg><strong>Troubleshoot a drawing</strong><span>Find fixes for import, framing, clipping, and output problems.</span></a>
+<a class="topic-card" href="native/feedback.html" id="guide-feedback"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#feedback"></use></svg><strong>Report bugs and request features</strong><span>Send a useful report or describe a workflow you want supported.</span></a>
+</div>
+        </section>
+<section id="install">
           <h2>Download and install</h2>
 <ol>
   <li>Open the <a href="../index.html">web app</a> and choose <strong>Downloads</strong> in the header. Select your platform. The Downloads window also lists both platforms if you are downloading for another computer.</li>
@@ -56,7 +68,7 @@
   <li>Save your current <code>.fixboi</code> project before applying an update. Accept the update prompt so the app can close while setup replaces its files.</li>
   <li>After the updater finishes, confirm the running version in <strong>Help → About Drawing Studio</strong> and reopen your project if needed.</li>
 </ol>
-<p>If a check or install fails, see <a href="troubleshooting.html#desktop">desktop installation and update troubleshooting</a>.</p>
+<p>If a check or install fails, see <a href="native/troubleshooting.html#desktop">desktop installation and update troubleshooting</a>.</p>
         </section>
         <section id="first-drawing">
           <h2>Get around the desktop app</h2>
@@ -79,7 +91,7 @@
 <tr><th scope="row">Medium · Refined mesh</th><td>Can refine the mesh for supported CAD faces and use finer visibility sampling. Drawn mesh edges are straight segments.</td><td>Check whether curves and small fittings read well before exporting.</td></tr>
 <tr><th scope="row">Detail · CAD surfaces</th><td>Uses original Rhino CAD surfaces for supported sections and silhouettes. Curves can export as Bézier paths within drawing tolerance.</td><td>Prepare final sections and cutaways where smooth boundaries matter.</td></tr></tbody></table></div>
 
-<p>A source made only of meshes keeps its polygonal geometry in every mode. For imported Rhino models, see <a href="import.html#rhino">how B-reps and stored meshes are handled</a>.</p>
+<p>A source made only of meshes keeps its polygonal geometry in every mode. For imported Rhino models, see <a href="native/import.html#rhino">how B-reps and stored meshes are handled</a>.</p>
         </section>
         <section id="settings-search">
           <h2>Find a setting</h2>
@@ -93,17 +105,17 @@
         </section>
         <section id="rhino-link">
           <h2>Connect to Rhino</h2>
-<p>On desktop, an open local <code>.3dm</code> is watched for saves. A saved project can also watch its original Rhino file using <strong>File → Link Rhino file…</strong>. For changes as you edit, install the optional <strong>Rhino Live Link</strong> preview. The <a href="projects.html#live-link">Live Link guide</a> covers setup, starting and stopping the snapshot, and troubleshooting missed updates.</p>
+<p>On desktop, an open local <code>.3dm</code> is watched for saves. A saved project can also watch its original Rhino file using <strong>File → Link Rhino file…</strong>. For changes as you edit, install the optional <strong>Rhino Live Link</strong> preview. The <a href="native/projects.html#live-link">Live Link guide</a> covers setup, starting and stopping the snapshot, and troubleshooting missed updates.</p>
         </section>
         <section id="feedback">
           <h2>Send feedback</h2>
-<p>Choose <strong>Help → Send feedback…</strong>. For a bug, include the operating system and the version shown under <strong>Help → About Drawing Studio</strong>. Read the <a href="feedback.html">feedback guide</a> for worked examples.</p>
+<p>Choose <strong>Help → Send feedback…</strong>. For a bug, include the operating system and the version shown under <strong>Help → About Drawing Studio</strong>. Read the <a href="native/feedback.html">feedback guide</a> for worked examples.</p>
         </section>
-<nav class="related" aria-label="Related guides"><h2>Related guides</h2><ul><li><a href="first-drawing.html">Make a three-sheet set</a></li>
-<li><a href="import.html">Import models</a></li>
-<li><a href="troubleshooting.html">Troubleshoot a drawing</a></li></ul></nav>
+<nav class="related" aria-label="Related guides"><h2>Related guides</h2><ul><li><a href="native/first-drawing.html">Make a three-sheet set</a></li>
+<li><a href="native/import.html">Import models</a></li>
+<li><a href="native/troubleshooting.html">Troubleshoot a drawing</a></li></ul></nav>
     </article>
   </main>
-  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="index.html">Manual contents</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
+  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="desktop.html">Native contents</a><a href="index.html">Choose an edition</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
 </body>
 </html>

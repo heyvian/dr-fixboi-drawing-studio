@@ -4,40 +4,40 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="description" content="Set the physical paper size and scale, tune the linework, and add sheet information." />
-  <title>Set up and style sheets · Drawing Studio</title>
+  <title>Set up and style sheets · Drawing Studio Web guide</title>
   <link rel="icon" href="../src/assets/share/favicon.svg" />
   <link rel="stylesheet" href="wiki.css" />
 </head>
-<body id="top">
+<body id="top" data-manual-edition="web">
   <a class="skip" href="#main">Skip to guide</a>
   <header class="masthead">
     <div class="wrap bar">
       <a class="brand" href="index.html"><img src="../src/assets/share/icon-192.png" width="36" height="36" alt="" /> Drawing Studio Wiki</a>
-      <a class="button" href="../index.html">Open Drawing Studio</a>
+      <a class="button" href="../index.html">Open the web app</a>
     </div>
     <div class="wrap hero">
       <h1>Set up and style sheets</h1>
       <p>Set the physical paper size and scale, tune the linework, and add sheet information.</p>
+      <nav class="platforms edition-nav" aria-label="Guide edition">
+        <a class="button edition-switch" href="drawings.html" data-edition="web" aria-current="true"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#web"></use></svg> Web</a> <a class="button edition-switch" href="native/drawings.html" data-edition="native"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#native"></use></svg> Native</a> <a class="button" href="web.html">Web contents</a>
+      </nav>
       <form class="manual-search" role="search" action="search.html" method="get">
-        <label class="sr-only" for="manual-query">Search the manual</label>
-        <input id="manual-query" name="q" type="search" placeholder="Search the manual…" autocomplete="off" required />
+        <label class="sr-only" for="manual-query">Search the web guide</label>
+        <input id="manual-query" name="q" type="search" placeholder="Search the web guide…" autocomplete="off" required />
         <button type="submit" class="button">Search</button>
       </form>
-      <nav class="platforms" aria-label="Manual navigation"><a class="button" href="index.html">Contents</a>
-        <a class="button" href="web.html">Web app</a>
-        <a class="button" href="desktop.html">Windows and macOS</a>
-        <a class="button" href="first-drawing.html">Tutorial</a></nav>
     </div>
   </header>
   <main class="wrap layout" id="main" tabindex="-1">
-    <nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">On this page</h2><ul><li><a href="#sheet">Choose the right projection</a></li>
+<nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">On this page</h2><ul>
+        <li><a href="#sheet">Choose the right projection</a></li>
         <li><a href="#paper">Set the paper and title block</a></li>
         <li><a href="#scale">Set scale and placement</a></li>
         <li><a href="#pens">Set pen weights and edge emphasis</a></li>
-        <li><a href="#layers">Control model layers and rendering</a></li></ul></nav>
+        <li><a href="#layers">Control model layers and rendering</a></li>
+      </ul></nav>
     <article>
-
-        <section id="sheet">
+<section id="sheet">
           <h2>Choose the right projection</h2>
 <div class="table-scroll" tabindex="0" role="region" aria-label="Projection comparison"><table><thead><tr><th scope="col">Projection</th><th scope="col">What it shows</th><th scope="col">Use it for</th></tr></thead>
 <tbody>
@@ -55,7 +55,7 @@
   <li>Open <strong>Properties → Paper</strong>. Choose <strong>Paper size</strong>, <strong>Orientation</strong>, and, if you need a coloured output, <strong>Paper colour</strong>.</li>
   <li>Under <strong>Title block</strong>, enter the <strong>Sheet title</strong>, <strong>View title</strong>, <strong>Sheet no.</strong>, and <strong>Revision</strong>. The sheet title can carry the project name; the view title can describe the specific drawing. Leave <strong>View title</strong> blank to use the projection name.</li>
   <li>Use <strong>North arrow</strong> and <strong>Scale bar</strong> to show or hide each marker. Use your own project annotations downstream if the sheet needs office-specific title graphics.</li>
-  <li>For a special sheet size, choose <strong>Custom size…</strong> in the web paper list or <strong>Custom paper size…</strong> on desktop. Give it a distinct name and confirm the width, height, and units before saving it.</li>
+  <li>For a special sheet size, choose <strong>Custom size…</strong> in the paper list. Give it a distinct name and confirm the width, height, and units before saving it.</li>
 </ol>
 
 <figure class="figure "><a href="images/paper.webp"><img src="images/paper.webp" width="1430" height="930" alt="Paper inspector with the sheet size, orientation, title block, and north arrow and scale bar toggles" loading="lazy" /></a><figcaption>The Paper inspector controls the physical output size and the title block.</figcaption></figure>
@@ -74,7 +74,7 @@
 <ol>
   <li>Use <strong>Fit</strong> first if you want the full drawing framed on the selected paper. For a captured drawing, use the auto or match-view choice when you want the framing from 3D.</li>
   <li>Choose a fixed scale, such as <strong>1:100</strong> or <strong>1:500</strong>, for measured output. At 1:100, one metre in the model prints as 10 mm on the page. At 1:500 it prints as 2 mm.</li>
-  <li>Drag the artwork inside the sheet to place it. On the web, use the arrow keys with the sheet focused for smaller adjustments. <strong>Center</strong> recentres the artwork on the web. <strong>Ground</strong> aligns the applicable axonometric, elevation, or section to the ground datum.</li>
+  <li>Drag the artwork inside the sheet to place it. Use the arrow keys with the sheet focused for smaller adjustments. <strong>Center</strong> recentres the artwork. <strong>Ground</strong> aligns the applicable axonometric, elevation, or section to the ground datum.</li>
   <li>Look at the scale in the toolbar and the sheet footer after adjusting fit, projection, or paper. Export a PDF and check paper size before sending a drawing to print.</li>
 </ol>
 <p class="note"><strong>Use a fixed scale for coordination.</strong> When several sheets should have the same scale, check the ratio on each saved view. For a floor set, use the export dialog’s shared-scale option or specify a fixed ratio before exporting.</p>
@@ -88,7 +88,7 @@
   <li>Turn on <strong>Key outlines</strong> or <strong>Overall silhouette</strong> if the visible outlines need emphasis. Both start off. The web panel also offers edge toggles such as <strong>Curves and wire edges</strong>, <strong>Open edges</strong>, and <strong>Creases</strong>.</li>
 </ol>
 <p>For a detailed walk-through of each control with close-up screenshots, see <a href="linework.html">Style linework and pens</a>.</p>
-<p>For Rhino layer print widths, an explicit width is read from the layer. On the web, a Rhino layer set to <strong>Default</strong> uses 0.25 mm and <strong>No print</strong> layers are omitted in that assignment mode.</p>
+<p>For Rhino layer print widths, an explicit width is read from the layer. A Rhino layer set to <strong>Default</strong> uses 0.25 mm and <strong>No print</strong> layers are omitted in that assignment mode.</p>
         </section>
         <section id="layers">
           <h2>Control model layers and rendering</h2>
@@ -98,7 +98,7 @@
   <li>Under <strong>View → Rendering</strong>, choose linework, shaded or hybrid colours, or flat colours. Use linework for clean pen tests and shade or fill when the export needs material or layer colour.</li>
   <li>If available, turn on <strong>See through glazing</strong> to reveal geometry behind the recognized glazing. The control depends on glass materials or glazing layers in the imported model.</li>
 </ol>
-<p>Use <strong>Paper → Check sheet contrast</strong> on the web to review visible ink against the paper. Also check shaded areas visually, since model shading changes local contrast.</p>
+<p>Use <strong>Paper → Check sheet contrast</strong> to review visible ink against the paper. Also check shaded areas visually, since model shading changes local contrast.</p>
         </section>
 <nav class="related" aria-label="Related guides"><h2>Related guides</h2><ul><li id="navigate"><a href="navigate.html">Navigate and capture views</a></li>
 <li id="linework"><a href="linework.html">Style linework and pens</a></li>
@@ -108,6 +108,6 @@
 <li id="troubleshooting"><a href="troubleshooting.html">Troubleshoot a drawing</a></li></ul></nav>
     </article>
   </main>
-  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="index.html">Manual contents</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
+  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="web.html">Web contents</a><a href="index.html">Choose an edition</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
 </body>
 </html>

@@ -4,48 +4,48 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="description" content="Choose an output format and export a sheet or a floor set at a predictable size." />
-  <title>Export and print · Drawing Studio</title>
+  <title>Export and print · Drawing Studio Web guide</title>
   <link rel="icon" href="../src/assets/share/favicon.svg" />
   <link rel="stylesheet" href="wiki.css" />
 </head>
-<body id="top">
+<body id="top" data-manual-edition="web">
   <a class="skip" href="#main">Skip to guide</a>
   <header class="masthead">
     <div class="wrap bar">
       <a class="brand" href="index.html"><img src="../src/assets/share/icon-192.png" width="36" height="36" alt="" /> Drawing Studio Wiki</a>
-      <a class="button" href="../index.html">Open Drawing Studio</a>
+      <a class="button" href="../index.html">Open the web app</a>
     </div>
     <div class="wrap hero">
       <h1>Export and print</h1>
       <p>Choose an output format and export a sheet or a floor set at a predictable size.</p>
+      <nav class="platforms edition-nav" aria-label="Guide edition">
+        <a class="button edition-switch" href="exports.html" data-edition="web" aria-current="true"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#web"></use></svg> Web</a> <a class="button edition-switch" href="native/exports.html" data-edition="native"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#native"></use></svg> Native</a> <a class="button" href="web.html">Web contents</a>
+      </nav>
       <form class="manual-search" role="search" action="search.html" method="get">
-        <label class="sr-only" for="manual-query">Search the manual</label>
-        <input id="manual-query" name="q" type="search" placeholder="Search the manual…" autocomplete="off" required />
+        <label class="sr-only" for="manual-query">Search the web guide</label>
+        <input id="manual-query" name="q" type="search" placeholder="Search the web guide…" autocomplete="off" required />
         <button type="submit" class="button">Search</button>
       </form>
-      <nav class="platforms" aria-label="Manual navigation"><a class="button" href="index.html">Contents</a>
-        <a class="button" href="web.html">Web app</a>
-        <a class="button" href="desktop.html">Windows and macOS</a>
-        <a class="button" href="first-drawing.html">Tutorial</a></nav>
     </div>
   </header>
   <main class="wrap layout" id="main" tabindex="-1">
-    <nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">On this page</h2><ul><li><a href="#choose-format">Choose an output format</a></li>
+<nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">On this page</h2><ul>
+        <li><a href="#choose-format">Choose an output format</a></li>
         <li><a href="#pdf">Save a vector PDF and check the scale</a></li>
         <li><a href="#floors">Export one sheet per floor</a></li>
         <li><a href="#svg">Edit SVG linework in Illustrator</a></li>
         <li><a href="#psd">Open a layered PSD in Photoshop</a></li>
-        <li><a href="#print">Send a sheet to a physical printer</a></li></ul></nav>
+        <li><a href="#print">Send a sheet to a physical printer</a></li>
+      </ul></nav>
     <article>
-
-        <section id="choose-format">
+<section id="choose-format">
           <h2>Choose an output format</h2>
 <div class="table-scroll" tabindex="0" role="region" aria-label="Output comparison"><table><thead><tr><th scope="col">Output</th><th scope="col">You get</th><th scope="col">Use it when</th></tr></thead>
 <tbody>
 <tr><th scope="row">PDF</th><td>A vector PDF at the specified physical paper size and scale.</td><td>You need a print-ready sheet or a file for markup and measurement in Bluebeam.</td></tr>
 <tr><th scope="row">SVG</th><td>Editable vector artwork grouped by stroke and drawing treatment.</td><td>You want to edit paths and stroke weights in Illustrator.</td></tr>
 <tr><th scope="row">PSD</th><td>Named raster layers at a selected resolution.</td><td>You want to composite, apply textures, or colour individual drawing treatments in Photoshop.</td></tr>
-<tr><th scope="row">Print</th><td>A print job sent through the browser or desktop printer dialog.</td><td>You want to send the current sheet or a floor series to a physical printer.</td></tr></tbody></table></div>
+<tr><th scope="row">Print</th><td>A print job sent through the browser’s printer dialog.</td><td>You want to send the current sheet or a floor series to a physical printer.</td></tr></tbody></table></div>
 
 <p>Before exporting, check that your intended saved view is open, the scale and paper size are right, and the sheet preview includes the title and markers you want.</p>
         </section>
@@ -53,7 +53,7 @@
           <h2>Save a vector PDF and check the scale</h2>
 <ol>
   <li>Open the drawing and choose <strong>Export… → PDF</strong>. Choose <strong>Current sheet</strong> when page scope is offered.</li>
-  <li>Choose <strong>Save PDF</strong>. In the web app it downloads to your browser’s download location. On desktop, choose the destination in the Save dialog.</li>
+  <li>Choose <strong>Save PDF</strong>. The file goes to your browser’s download location.</li>
   <li>Open the PDF in your reader. Check the page size matches Drawing Studio and zoom in to inspect line ends, cut hatches, and title legibility.</li>
   <li>For measurement in Bluebeam or another PDF tool, set or calibrate the measurement scale using a known dimension or the printed scale bar. Confirm it against another known dimension before measuring unknown lengths.</li>
 </ol>
@@ -111,6 +111,6 @@
 <li><a href="troubleshooting.html">Troubleshoot a drawing</a></li></ul></nav>
     </article>
   </main>
-  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="index.html">Manual contents</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
+  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="web.html">Web contents</a><a href="index.html">Choose an edition</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
 </body>
 </html>

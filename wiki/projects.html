@@ -4,46 +4,46 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="description" content="Preserve the model and drawings together, manage saved views, and incorporate revised Rhino files." />
-  <title>Save, share, and update projects · Drawing Studio</title>
+  <title>Save, share, and update projects · Drawing Studio Web guide</title>
   <link rel="icon" href="../src/assets/share/favicon.svg" />
   <link rel="stylesheet" href="wiki.css" />
 </head>
-<body id="top">
+<body id="top" data-manual-edition="web">
   <a class="skip" href="#main">Skip to guide</a>
   <header class="masthead">
     <div class="wrap bar">
       <a class="brand" href="index.html"><img src="../src/assets/share/icon-192.png" width="36" height="36" alt="" /> Drawing Studio Wiki</a>
-      <a class="button" href="../index.html">Open Drawing Studio</a>
+      <a class="button" href="../index.html">Open the web app</a>
     </div>
     <div class="wrap hero">
       <h1>Save, share, and update projects</h1>
       <p>Preserve the model and drawings together, manage saved views, and incorporate revised Rhino files.</p>
+      <nav class="platforms edition-nav" aria-label="Guide edition">
+        <a class="button edition-switch" href="projects.html" data-edition="web" aria-current="true"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#web"></use></svg> Web</a> <a class="button edition-switch" href="native/projects.html" data-edition="native"><svg class="topic-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><use href="icons.svg#native"></use></svg> Native</a> <a class="button" href="web.html">Web contents</a>
+      </nav>
       <form class="manual-search" role="search" action="search.html" method="get">
-        <label class="sr-only" for="manual-query">Search the manual</label>
-        <input id="manual-query" name="q" type="search" placeholder="Search the manual…" autocomplete="off" required />
+        <label class="sr-only" for="manual-query">Search the web guide</label>
+        <input id="manual-query" name="q" type="search" placeholder="Search the web guide…" autocomplete="off" required />
         <button type="submit" class="button">Search</button>
       </form>
-      <nav class="platforms" aria-label="Manual navigation"><a class="button" href="index.html">Contents</a>
-        <a class="button" href="web.html">Web app</a>
-        <a class="button" href="desktop.html">Windows and macOS</a>
-        <a class="button" href="first-drawing.html">Tutorial</a></nav>
     </div>
   </header>
   <main class="wrap layout" id="main" tabindex="-1">
-    <nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">On this page</h2><ul><li><a href="#save-views">Create and manage saved views</a></li>
+<nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">On this page</h2><ul>
+        <li><a href="#save-views">Create and manage saved views</a></li>
         <li><a href="#save-project">Save and reopen a .fixboi project</a></li>
         <li><a href="#replace">Replace a Rhino model and keep the sheets</a></li>
         <li><a href="#watch">Watch a local Rhino file for saves</a></li>
-        <li><a href="#live-link">Stream Rhino edits through Live Link</a></li></ul></nav>
+        <li><a href="#live-link">Stream Rhino edits through Live Link</a></li>
+      </ul></nav>
     <article>
-
-        <section id="save-views">
+<section id="save-views">
           <h2>Create and manage saved views</h2>
 <ol>
   <li>Set up the working drawing. Choose a projection, frame it, set paper and pens, and adjust layers and cuts.</li>
-  <li>In <strong>Project browser → Saved views</strong>, choose <strong>Save as…</strong> on the web or <strong>Save view…</strong> on desktop. Use a name that describes its place in the set, such as <strong>A-203 · Level 02 plan</strong>.</li>
+  <li>In <strong>Project browser → Saved views</strong>, choose <strong>Save as…</strong>. Use a name that describes its place in the set, such as <strong>A-203 · Level 02 plan</strong>.</li>
   <li>To recall the settings, select the view and use <strong>Open view</strong> or double-click the view. After changing the working drawing, use <strong>Update</strong> to put those settings back into the saved view, or save a new view to keep a variation.</li>
-  <li>Use <strong>Rename</strong> to change a view’s name and <strong>Delete</strong> to remove it. In the desktop Project browser, find the selected view’s actions under the <strong>…</strong> menu.</li>
+  <li>Use <strong>Rename</strong> to change a view’s name and <strong>Delete</strong> to remove it.</li>
 </ol>
 
 <figure class="figure compact-figure"><a href="images/save-view.webp"><img src="images/save-view.webp" width="300" height="180" alt="Save drawing view dialog with the name 01 Building overview entered" loading="lazy" /></a><figcaption>Give a view a name you will recognize in the set.</figcaption></figure>
@@ -53,7 +53,7 @@
         <section id="save-project">
           <h2>Save and reopen a .fixboi project</h2>
 <ol>
-  <li>Choose <strong>File → Save project…</strong>. The web app downloads the project. Desktop opens a Save dialog so you can choose a folder and filename.</li>
+  <li>Choose <strong>File → Save project…</strong>. The web app downloads the project.</li>
   <li>Keep the resulting <code>.fixboi</code> in your project folder. It holds the original model bytes, its working sheet, named views, and referenced settings such as custom paper sizes. A project created with the sample refers to the built-in sample.</li>
   <li>To reopen, choose <strong>File → Open project…</strong>, or drag the <code>.fixboi</code> onto Drawing Studio. The project can be opened on the web, Windows, and macOS.</li>
   <li>After reopening, select a saved view and check its scale, titles, pens, and cuts. If a CAD-heavy view looks different between versions, check which original surfaces or render meshes the app can draw.</li>
@@ -73,7 +73,6 @@
         <section id="watch">
           <h2>Watch a local Rhino file for saves</h2>
 <ol>
-  <li>On desktop, open a local <code>.3dm</code> to watch that file automatically. To link an already-open Rhino-backed project, choose <strong>File → Link Rhino file…</strong> and select the Rhino source.</li>
   <li>In a supported browser, choose <strong>File → Link Rhino file…</strong> and approve access to that one file. If the browser asks again after reload, choose the source again.</li>
   <li>Save the linked file in Rhino. In Drawing Studio, use <strong>Update model</strong> when the change banner appears. Enable <strong>Update linked Rhino model automatically</strong> in File to apply saves automatically.</li>
   <li>To switch to a different revision or snapshot, link the correct file or use <strong>Stop watching Rhino file</strong> and then link again. Save the project to keep the imported revision.</li>
@@ -95,6 +94,6 @@
 <li><a href="troubleshooting.html">Troubleshoot a drawing</a></li></ul></nav>
     </article>
   </main>
-  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="index.html">Manual contents</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
+  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="web.html">Web contents</a><a href="index.html">Choose an edition</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
 </body>
 </html>
