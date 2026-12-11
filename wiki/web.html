@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Open a model in your browser, find the drawing tools, and save your work." />
+  <title>Web app · Drawing Studio</title>
+  <link rel="icon" href="../src/assets/share/favicon.svg" />
+  <link rel="stylesheet" href="wiki.css" />
+</head>
+<body id="top">
+  <a class="skip" href="#main">Skip to guide</a>
+  <header class="masthead">
+    <div class="wrap bar">
+      <a class="brand" href="index.html"><img src="../src/assets/share/icon-192.png" width="36" height="36" alt="" /> Drawing Studio Wiki</a>
+      <a class="button" href="../index.html">Open Drawing Studio</a>
+    </div>
+    <div class="wrap hero">
+      <h1>Web app</h1>
+      <p>Open a model in your browser, find the drawing tools, and save your work.</p>
+      <form class="manual-search" role="search" action="search.html" method="get">
+        <label class="sr-only" for="manual-query">Search the manual</label>
+        <input id="manual-query" name="q" type="search" placeholder="Search the manual…" autocomplete="off" required />
+        <button type="submit" class="button">Search</button>
+      </form>
+      <nav class="platforms" aria-label="Manual navigation"><a class="button" href="index.html">Contents</a>
+        <a class="button" href="web.html" aria-current="page">Web app</a>
+        <a class="button" href="desktop.html">Windows and macOS</a>
+        <a class="button" href="first-drawing.html">Tutorial</a></nav>
+    </div>
+  </header>
+  <main class="wrap layout" id="main" tabindex="-1">
+    <nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">On this page</h2><ul><li><a href="#start">Open the web workspace</a></li>
+        <li><a href="#map">Find your controls</a></li>
+        <li><a href="#settings-search">Find a setting</a></li>
+        <li><a href="#save-and-link">Save your work before closing</a></li>
+        <li><a href="#feedback">Send feedback</a></li></ul></nav>
+    <article>
+
+        <section id="start">
+          <h2>Open the web workspace</h2>
+<ol>
+  <li>Open <strong>Drawing Studio</strong> in a browser on a laptop or desktop. On the welcome screen, select <strong>Load sample</strong> to practise on The Optics Building.</li>
+  <li>For your own work, choose <strong>Open model or project</strong>, or drop the file onto the page. In the <strong>File</strong> menu, use <strong>Open model…</strong> for geometry or <strong>Open project…</strong> for a <code>.fixboi</code> file.</li>
+  <li>After import, open <strong>File → File details…</strong> to check the units, model height and triangle count, and any import warnings.</li>
+  <li>Use <strong>3D Model</strong> to navigate and <strong>Drawing Sheet</strong> to prepare output. Choose <strong>Capture to sheet</strong> when you want to carry the 3D framing across.</li>
+</ol>
+<p>On a phone, you can open models or projects, switch projections, and browse saved views. For the full Properties inspector and export controls, open the web app on a larger screen.</p>
+
+<figure class="figure "><a href="images/model.webp"><img src="images/model.webp" width="1430" height="930" alt="The 3D Model workspace with project layers on the left and camera controls on the right" loading="lazy" /></a><figcaption>The 3D workspace puts Capture to sheet above the viewport.</figcaption></figure>
+        </section>
+        <section id="map">
+          <h2>Find your controls</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Place comparison"><table><thead><tr><th scope="col">Place</th><th scope="col">What you can do there</th></tr></thead>
+<tbody>
+<tr><th scope="row">File</th><td>Open models and projects, load the sample, check source units, link or replace a Rhino file, and save a project. Use <strong>User guide</strong> to return here and <strong>Send feedback…</strong> for a bug or feature request.</td></tr>
+<tr><th scope="row">Downloads</th><td>Get the desktop installers, the Rhino Live Link preview and the Illustrator layer script.</td></tr>
+<tr><th scope="row">Project browser</th><td>Open saved views and control layer visibility and colour. In a drawing, save or update named views.</td></tr>
+<tr><th scope="row">3D Model</th><td>Orbit, pan, zoom, pick an orbit centre, and capture a view to the sheet. Properties shows <strong>Camera</strong> and <strong>Display</strong>.</td></tr>
+<tr><th scope="row">Drawing Sheet</th><td>Choose a projection and scale in the toolbar. In Properties, use <strong>View</strong>, <strong>Paper</strong>, <strong>Pens</strong>, and <strong>Cuts</strong>. Export from the top right.</td></tr></tbody></table></div>
+        </section>
+        <section id="settings-search">
+          <h2>Find a setting</h2>
+<ol>
+  <li>Open a model and click <strong>Search settings…</strong> under <strong>Properties</strong>. The shortcut is <kbd>Ctrl</kbd>+<kbd>K</kbd> on Windows or <kbd>Command</kbd>+<kbd>K</kbd> on Mac.</li>
+  <li>Try <strong>A1</strong>, <strong>north arrow</strong>, <strong>cut fill</strong>, <strong>model units</strong>, or <strong>crease angle</strong>. A result shows the workspace and tab where the setting lives.</li>
+  <li>Click a result or press the arrow keys and <kbd>Enter</kbd>. Drawing Studio opens the destination and focuses its control. If the setting needs a cut first, the results direct you to the relevant controls.</li>
+</ol>
+
+<figure class="figure compact-figure"><a href="images/web-settings-search.webp"><img src="images/web-settings-search.webp" width="278" height="274" alt="Properties search suggesting Cut fill and hatch while the Paper tab is open" loading="lazy" /></a><figcaption>Search reaches controls in other tabs and workspaces.</figcaption></figure>
+        </section>
+        <section id="save-and-link">
+          <h2>Save your work before closing</h2>
+<p>The browser keeps working settings for models you reopen, including saved views and export preferences. To carry your work to another computer or browser, choose <strong>File → Save project…</strong> and keep the downloaded <code>.fixboi</code>. Reopen it with <strong>Open project…</strong>.</p>
+<p>Files are read on your device. To keep a local Rhino file in sync, use <strong>File → Link Rhino file…</strong> if your browser offers it. Read the instructions for <a href="projects.html#watch">watching a Rhino file</a> and <a href="projects.html#replace">replacing a Rhino model</a>.</p>
+        </section>
+        <section id="feedback">
+          <h2>Send feedback</h2>
+<p>Choose <strong>File → Send feedback…</strong>, then <strong>Bug report</strong> or <strong>Feature request</strong>. Use the <a href="feedback.html">feedback guide</a> for examples and screenshot instructions.</p>
+        </section>
+<nav class="related" aria-label="Related guides"><h2>Related guides</h2><ul><li><a href="first-drawing.html">Make a three-sheet set</a></li>
+<li><a href="import.html">Import models</a></li>
+<li><a href="projects.html">Save, share, and update projects</a></li></ul></nav>
+    </article>
+  </main>
+  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="index.html">Manual contents</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
+</body>
+</html>

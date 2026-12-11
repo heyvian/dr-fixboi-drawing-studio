@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="description" content="Learn Drawing Studio in your browser, from opening a model to saving your first sheet." />
-  <title>Web app · Drawing Studio Wiki</title>
+  <meta name="description" content="From your first model to a finished drawing set. Find the steps for your app, follow the sample project, or look up a specific control." />
+  <title>Drawing Studio manual · Drawing Studio</title>
   <link rel="icon" href="../src/assets/share/favicon.svg" />
   <link rel="stylesheet" href="wiki.css" />
 </head>
@@ -13,79 +13,53 @@
   <header class="masthead">
     <div class="wrap bar">
       <a class="brand" href="index.html"><img src="../src/assets/share/icon-192.png" width="36" height="36" alt="" /> Drawing Studio Wiki</a>
-      <a class="button" href="../index.html">Open the web app</a>
+      <a class="button" href="../index.html">Open Drawing Studio</a>
     </div>
     <div class="wrap hero">
-      <h1>Web app</h1>
-      <p>Learn Drawing Studio in your browser, from opening a model to saving your first sheet.</p>
-      <nav class="platforms" aria-label="Guides">
-        <a class="button" href="index.html" aria-current="page">Web app</a>
+      <h1>Drawing Studio manual</h1>
+      <p>From your first model to a finished drawing set. Find the steps for your app, follow the sample project, or look up a specific control.</p>
+      <form class="manual-search" role="search" action="search.html" method="get">
+        <label class="sr-only" for="manual-query">Search the manual</label>
+        <input id="manual-query" name="q" type="search" placeholder="Search the manual…" autocomplete="off" required />
+        <button type="submit" class="button">Search</button>
+      </form>
+      <nav class="platforms" aria-label="Manual navigation"><a class="button" href="index.html" aria-current="page">Contents</a>
+        <a class="button" href="web.html">Web app</a>
         <a class="button" href="desktop.html">Windows and macOS</a>
-        <a class="button" href="drawings.html">Drawing workflows</a>
-      </nav>
+        <a class="button" href="first-drawing.html">Tutorial</a></nav>
     </div>
   </header>
-  <main class="wrap layout" id="main">
-    <nav class="toc" aria-labelledby="toc-title">
-      <h2 id="toc-title">On this page</h2>
-      <ul><li><a href="#first-drawing">Make your first drawing</a></li><li><a href="#import">Open a model</a></li><li><a href="#settings-search">Find a setting</a></li><li><a href="#save-and-link">Save and update your model</a></li><li><a href="#feedback">Request a feature or report a bug</a></li></ul>
-    </nav>
-    <article>
-        <section id="first-drawing">
-          <h2>Make your first drawing</h2>
-<ol>
-            <li>Choose <strong>Load sample</strong> on the welcome screen to open The Optics Building. To use your own file, choose <strong>Open model or project</strong> or drop it onto the workspace.</li>
-            <li>In <strong>3D Model</strong>, drag to orbit, hold <kbd>Shift</kbd> while dragging to pan, and scroll to zoom. Use <strong>Zoom extents</strong> to see the whole building.</li>
-            <li>Double-click a point on the model to set the orbit centre. Choose <strong>Capture to sheet</strong> to transfer the camera direction, zoom, and picked centre to the drawing.</li>
-            <li>Choose <strong>Export… → PDF → Save PDF</strong> for a first vector sheet, or continue with the <a href="drawings.html#sheet">sheet setup guide</a>.</li>
-          </ol>
-<figure class="figure"><a href="images/model.webp"><img src="images/model.webp" alt="The Optics Building in the web 3D Model workspace, with navigation controls and Capture to sheet above the viewport" loading="lazy" /></a><figcaption>Find Capture to sheet at the upper right of the 3D Model workspace.</figcaption></figure>
-        </section>
-        <section id="import">
-          <h2>Open a model</h2>
-<ol>
-            <li>Choose <strong>File → Open model…</strong> and select your model. To continue existing work, choose <strong>Open project…</strong> and select your <code>.fixboi</code> project.</li>
-            <li>Open <strong>File → File details…</strong> to check the units, model size, and any import warnings. Change <strong>Model units</strong> in the web File menu if the source units are wrong.</li>
-          </ol>
-          <dl class="definition">
-            <dt>Rhino · <code>.3dm</code></dt><dd>Saved render meshes give the browser surfaces to draw. If a B-rep comes in as edges, generate a render mesh in Rhino and save the file again.</dd>
-            <dt>Revit and other BIM tools · <code>.ifc</code></dt><dd>Export IFC from the authoring app and open the exported model. Drawing Studio groups geometry by IFC class.</dd>
-            <dt>Maya, Blender, SketchUp, and other mesh tools · <code>.glb</code>, <code>.gltf</code>, <code>.obj</code></dt><dd>Export or convert the model to one of these formats. A self-contained GLB keeps geometry in one file. For a web glTF import with external buffers, select the <code>.gltf</code> and its <code>.bin</code> files together. OBJ uses Z-up and assumes metres until you choose different model units.</dd>
-          </dl>
-          <p>Drawing Studio uses static geometry for the drawings. Check the model's orientation and physical dimensions before setting a print scale.</p>
-        </section>
-        <section id="settings-search">
-          <h2>Find a setting</h2>
-          <ol>
-            <li>With a model open in the full drawing editor, click <strong>Search settings…</strong> below <strong>Properties</strong>. You can also press <kbd>Ctrl</kbd>+<kbd>K</kbd> on Windows or <kbd>Command</kbd>+<kbd>K</kbd> on Mac.</li>
-            <li>Enter the setting's name or a term like <strong>A1</strong>, <strong>line weight</strong>, or <strong>cut fill</strong>.</li>
-            <li>Click a result or use the arrow keys and press <kbd>Enter</kbd>. The app opens the relevant workspace and tab and focuses the control.</li>
-          </ol>
-          <figure class="figure"><a href="images/web-settings-search.webp"><img src="images/web-settings-search.webp" width="278" height="274" alt="Properties search on the web with cut fill entered and a result under Drawing Sheet and Cuts" loading="lazy" /></a><figcaption>Each match shows where its control is located.</figcaption></figure>
-        </section>
-        <section id="save-and-link">
-          <h2>Save and update your model</h2>
-<ol>
-            <li>Use <strong>File → Save project…</strong> to download a <code>.fixboi</code> file. It contains your model, the working sheet, and saved views. Keep it somewhere you can find it after a refresh.</li>
-            <li>To use a revised Rhino model, choose <strong>File → Replace Rhino model…</strong> and pick the new <code>.3dm</code>. Save the project again to keep the updated copy.</li>
-            <li>If your browser offers <strong>File → Link Rhino file…</strong>, choose the local source to watch for saves. Approve the browser's file access request. Click <strong>Update model</strong> after a save, or turn on <strong>Update linked Rhino model automatically</strong>.</li>
-          </ol>
-          <p class="note">Keep revised Rhino geometry in the same model coordinates so existing cuts and sheet framing still line up. You may need to grant file access again after closing the app.</p>
-        </section>
-        <section id="feedback">
-          <h2>Request a feature or report a bug</h2>
-<p>Open <strong>File → Send feedback…</strong>.</p>
+  <main class="wrap manual-home" id="main" tabindex="-1">
 
-          <ol>
-            <li>Choose <strong>Feature request</strong> or <strong>Bug report</strong> and write a short title.</li>
-            <li>For a feature, describe the task you're trying to do, what's slowing you down, and how you'd like it to work. For a bug, describe what happened, the steps that reproduce it, and what you expected.</li>
-            <li>Attach screenshots of the relevant controls or result. Review screenshots and any included diagnostics before sending. Reports are public on GitHub.</li>
-            <li>If the form offers <strong>Connect GitHub</strong>, complete the GitHub sign-in and choose <strong>Send report</strong> in Drawing Studio. If it offers <strong>Open GitHub form</strong>, finish posting there and attach your screenshots in GitHub.</li>
-          </ol>
-<figure class="figure"><a href="images/feedback.webp"><img src="images/feedback.webp" alt="Drawing Studio feedback form with Feature request selected and fields for a title, description, screenshots, and scope" loading="lazy" /></a><figcaption>A feature request can include multiple screenshots. You can review the report before posting.</figcaption></figure>
+    <article>
+<p class="manual-version">This manual covers Drawing Studio V3.2.0 on the web, Windows x64, and Apple Silicon macOS.</p>
+        <section id="choose-app">
+          <h2>Start with your app</h2>
+<div class="topic-grid">
+<a class="topic-card" id="web" href="web.html"><strong>Web app</strong><span>Open a model in your browser, find the drawing tools, and save your work.</span></a>
+<a class="topic-card" id="desktop" href="desktop.html"><strong>Windows and macOS</strong><span>Install and update Drawing Studio, orient yourself in the desktop workspace, and choose a drawing quality.</span></a>
+<a class="topic-card" id="first-drawing" href="first-drawing.html"><strong>Make a three-sheet set</strong><span>Use The Optics Building to make an overview, a studio plan, and a section perspective, then package the drawing set.</span></a></div>
         </section>
+        <section id="workflow">
+          <h2>Work through a drawing</h2>
+<div class="topic-grid">
+<a class="topic-card" id="import" href="import.html"><strong>Import models</strong><span>Choose the right format, prepare the source file, and check its geometry and units before you draw.</span></a>
+<a class="topic-card" id="navigate" href="navigate.html"><strong>Navigate and capture views</strong><span>Set a camera in 3D, bring its framing to paper, and inspect the drawing.</span></a>
+<a class="topic-card" id="drawings" href="drawings.html"><strong>Set up and style sheets</strong><span>Set the physical paper size and scale, tune the linework, and add sheet information.</span></a>
+<a class="topic-card" id="linework" href="linework.html"><strong>Style linework and pens</strong><span>Walk through pen weights, assignment, depth bands, drawn edges, outlines and layer grouping.</span></a>
+<a class="topic-card" id="cuts" href="cuts.html"><strong>Create cuts and cutaways</strong><span>Make plans, sections, and volume cutaways. Control what stays visible and how exposed faces print.</span></a>
+<a class="topic-card" id="save-and-link" href="projects.html"><strong>Save, share, and update projects</strong><span>Preserve the model and drawings together, manage saved views, and incorporate revised Rhino files.</span></a>
+<a class="topic-card" id="exports" href="exports.html"><strong>Export and print</strong><span>Choose an output format and export a sheet or a floor set at a predictable size.</span></a></div>
+        </section>
+        <section id="help">
+          <h2>Get help</h2>
+<div class="topic-grid">
+<a class="topic-card" id="troubleshooting" href="troubleshooting.html"><strong>Troubleshoot a drawing</strong><span>Work through common import, framing, clipping, performance, and printing problems.</span></a>
+<a class="topic-card" id="feedback" href="feedback.html"><strong>Report bugs and request features</strong><span>Send a reproducible report or describe a workflow you want Drawing Studio to support.</span></a></div>
+        </section>
+
     </article>
   </main>
-  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio on GitHub</a></div></footer>
+  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="index.html">Manual contents</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
 </body>
 </html>

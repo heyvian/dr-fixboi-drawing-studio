@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Choose an output format and export a sheet or a floor set at a predictable size." />
+  <title>Export and print · Drawing Studio</title>
+  <link rel="icon" href="../src/assets/share/favicon.svg" />
+  <link rel="stylesheet" href="wiki.css" />
+</head>
+<body id="top">
+  <a class="skip" href="#main">Skip to guide</a>
+  <header class="masthead">
+    <div class="wrap bar">
+      <a class="brand" href="index.html"><img src="../src/assets/share/icon-192.png" width="36" height="36" alt="" /> Drawing Studio Wiki</a>
+      <a class="button" href="../index.html">Open Drawing Studio</a>
+    </div>
+    <div class="wrap hero">
+      <h1>Export and print</h1>
+      <p>Choose an output format and export a sheet or a floor set at a predictable size.</p>
+      <form class="manual-search" role="search" action="search.html" method="get">
+        <label class="sr-only" for="manual-query">Search the manual</label>
+        <input id="manual-query" name="q" type="search" placeholder="Search the manual…" autocomplete="off" required />
+        <button type="submit" class="button">Search</button>
+      </form>
+      <nav class="platforms" aria-label="Manual navigation"><a class="button" href="index.html">Contents</a>
+        <a class="button" href="web.html">Web app</a>
+        <a class="button" href="desktop.html">Windows and macOS</a>
+        <a class="button" href="first-drawing.html">Tutorial</a></nav>
+    </div>
+  </header>
+  <main class="wrap layout" id="main" tabindex="-1">
+    <nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">On this page</h2><ul><li><a href="#choose-format">Choose an output format</a></li>
+        <li><a href="#pdf">Save a vector PDF and check the scale</a></li>
+        <li><a href="#floors">Export one sheet per floor</a></li>
+        <li><a href="#svg">Edit SVG linework in Illustrator</a></li>
+        <li><a href="#psd">Open a layered PSD in Photoshop</a></li>
+        <li><a href="#print">Send a sheet to a physical printer</a></li></ul></nav>
+    <article>
+
+        <section id="choose-format">
+          <h2>Choose an output format</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Output comparison"><table><thead><tr><th scope="col">Output</th><th scope="col">You get</th><th scope="col">Use it when</th></tr></thead>
+<tbody>
+<tr><th scope="row">PDF</th><td>A vector PDF at the specified physical paper size and scale.</td><td>You need a print-ready sheet or a file for markup and measurement in Bluebeam.</td></tr>
+<tr><th scope="row">SVG</th><td>Editable vector artwork grouped by stroke and drawing treatment.</td><td>You want to edit paths and stroke weights in Illustrator.</td></tr>
+<tr><th scope="row">PSD</th><td>Named raster layers at a selected resolution.</td><td>You want to composite, apply textures, or colour individual drawing treatments in Photoshop.</td></tr>
+<tr><th scope="row">Print</th><td>A print job sent through the browser or desktop printer dialog.</td><td>You want to send the current sheet or a floor series to a physical printer.</td></tr></tbody></table></div>
+
+<p>Before exporting, check that your intended saved view is open, the scale and paper size are right, and the sheet preview includes the title and markers you want.</p>
+        </section>
+        <section id="pdf">
+          <h2>Save a vector PDF and check the scale</h2>
+<ol>
+  <li>Open the drawing and choose <strong>Export… → PDF</strong>. Choose <strong>Current sheet</strong> when page scope is offered.</li>
+  <li>Choose <strong>Save PDF</strong>. In the web app it downloads to your browser’s download location. On desktop, choose the destination in the Save dialog.</li>
+  <li>Open the PDF in your reader. Check the page size matches Drawing Studio and zoom in to inspect line ends, cut hatches, and title legibility.</li>
+  <li>For measurement in Bluebeam or another PDF tool, set or calibrate the measurement scale using a known dimension or the printed scale bar. Confirm it against another known dimension before measuring unknown lengths.</li>
+</ol>
+<p><strong>Example.</strong> A known 10 m distance should measure 100 mm on a physical 1:100 print. If it measures smaller, review the drawing ratio, paper size, and PDF viewer print scaling.</p>
+
+<figure class="figure "><a href="images/export.webp"><img src="images/export.webp" width="704" height="438" alt="Export and print dialog with PDF selected and a Save PDF button" loading="lazy" /></a><figcaption>The PDF tab writes a file directly from the drawing.</figcaption></figure>
+        </section>
+        <section id="floors">
+          <h2>Export one sheet per floor</h2>
+<ol>
+  <li>Choose <strong>Plan</strong> and open <strong>Cuts</strong>. Check <strong>Storey height</strong> against the floor-to-floor spacing in the model.</li>
+  <li>Set the paper size and intended drawing scale. A fixed ratio sets every page to that ratio. On the web, <strong>Auto fit</strong> chooses a common ratio for the floor set.</li>
+  <li>Choose <strong>Export… → PDF</strong> or <strong>Print</strong>, then <strong>One sheet per floor</strong>. On the web, use the Plan projection to expose the option. Check the page count where it is shown.</li>
+  <li>Save the PDF or continue to the printer. Review the first and last floor and a typical middle floor. Check shared scale and floor labels before distributing the set.</li>
+</ol>
+<p>For irregular floor heights or individually designed sheets, create saved plan views at the required offsets and export them individually. The floor-set tool uses the storey height to make its repeated views.</p>
+
+<figure class="figure "><a href="images/export-floors.webp"><img src="images/export-floors.webp" width="704" height="438" alt="PDF format with One sheet per floor selected and a shared-scale explanation" loading="lazy" /></a><figcaption>Check the page count and scale before exporting all floors.</figcaption></figure>
+        </section>
+        <section id="svg">
+          <h2>Edit SVG linework in Illustrator</h2>
+<ol>
+  <li>Choose <strong>Export… → SVG</strong>. Include <strong>paper background</strong> and <strong>annotations</strong> only if you need them in the Illustrator artwork. The SVG keeps its physical drawing size.</li>
+  <li>On the web, choose <strong>Grouped strokes</strong> for a smaller file or <strong>Individually selectable strokes</strong> if you need to edit individual lines. Export the SVG.</li>
+  <li>For named Illustrator layers, get the <strong>Illustrator layer script</strong> from the app’s <strong>Downloads</strong> menu. In Illustrator, choose <strong>File → Scripts → Other Script…</strong> and open the <code>.jsx</code> script.</li>
+  <li>At the script prompt, select the exported SVG. Save the resulting <code>.ai</code>, then use the Layers panel to inspect pen weights, section treatments, and annotations.</li>
+</ol>
+<p>Keep the SVG at its imported physical dimensions to preserve its plotted widths. Check the first edited file against the original PDF before you reuse it in a template.</p>
+
+<figure class="figure "><a href="images/export-svg.webp"><img src="images/export-svg.webp" width="704" height="552" alt="SVG options with grouped strokes and the expanded Illustrator layer script instructions" loading="lazy" /></a><figcaption>The web SVG tab includes the script and its setup steps.</figcaption></figure>
+        </section>
+        <section id="psd">
+          <h2>Open a layered PSD in Photoshop</h2>
+<ol>
+  <li>Choose <strong>Export… → PSD</strong>. Select a resolution. For ordinary print, 300 ppi is a starting point when the paper size and available export memory allow it.</li>
+  <li>For A1, A0, or complex sheets, choose a lower resolution if the option you want is unavailable. Check output pixel dimensions where displayed. At 300 ppi, an 11 × 17 in sheet has 3300 × 5100 pixels before orientation is applied.</li>
+  <li>Choose whether to include the paper background and title information and save the PSD.</li>
+  <li>Open the file in Photoshop. Inspect the Layers panel for paper, line weights, fills, hatches, and labels. Hide the Paper layer for a transparent background when the paper is included.</li>
+</ol>
+<p>PSD strokes become pixels at the chosen resolution. Keep a companion PDF or SVG when you also need editable vector linework.</p>
+
+<figure class="figure "><a href="images/export-psd.webp"><img src="images/export-psd.webp" width="704" height="438" alt="PSD options with a 300 ppi resolution selector and estimated pixel dimensions" loading="lazy" /></a><figcaption>The pixel dimensions change with both paper size and resolution.</figcaption></figure>
+        </section>
+        <section id="print">
+          <h2>Send a sheet to a physical printer</h2>
+<ol>
+  <li>Choose <strong>Export… → Print</strong> and select the page scope. If printing from a saved PDF, open the PDF in your reader first.</li>
+  <li>In the printer dialog, choose a device, the correct physical paper size, and orientation. Choose <strong>Actual size</strong> or <strong>100%</strong> scaling. Check whether the printer's margins clip any part of the drawing.</li>
+  <li>Print a proof page and measure a known dimension or the scale bar before printing the set.</li>
+</ol>
+<p>If the live printer dialog hangs or offers a generic print-to-file action, use <strong>Export… → PDF</strong> to save the drawing, then print from your PDF reader.</p>
+        </section>
+<nav class="related" aria-label="Related guides"><h2>Related guides</h2><ul><li><a href="drawings.html">Set up and style sheets</a></li>
+<li><a href="linework.html">Style linework and pens</a></li>
+<li><a href="troubleshooting.html">Troubleshoot a drawing</a></li></ul></nav>
+    </article>
+  </main>
+  <footer><div class="wrap bar"><a href="#top">Back to top</a><a href="index.html">Manual contents</a><a href="https://github.com/heyvian/dr-fixboi-drawing-studio/issues">Drawing Studio issues on GitHub</a></div></footer>
+</body>
+</html>
