@@ -1242,6 +1242,19 @@ const { version } = require('../package.json');
       rasterDrawingFace(depth, 4, 4, ...triangle, pixels, [0, 0, 255], null, 0, occlusion, kernel);
       return occlusion.owners[0] === 1 && pixels[0] === 255 && pixels[2] === 0;
     }), 'coincident sheet faces keep a stable colour and depth owner');
+    const thinFace = await depthPage.evaluate(() => {
+      const { depth, occlusion, kernel } = createDrawingRaster(8, 8, { occlusion: true });
+      rasterDrawingFace(depth, 8, 8, [.25, 2.05, 1], [7, 2.05, 1], [.25, 2.25, 1],
+        null, null, null, 0, occlusion, kernel);
+      return {
+        samples: occlusion.owners.some((owner) => owner !== 0),
+        hidden: drawingStrokeOccluded(occlusion, 8, 2, 2.1, .999),
+        inFront: drawingStrokeOccluded(occlusion, 8, 2, 2.1, 1.001),
+        beside: drawingStrokeOccluded(occlusion, 8, 2, 2.3, .999)
+      };
+    });
+    assert.deepEqual(thinFace, { samples: false, hidden: true, inFront: false, beside: false },
+      'a face thinner than one raster sample still hides the stroke behind it');
   } finally {
     await depthPage.close();
   }
