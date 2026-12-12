@@ -92,11 +92,15 @@ def close_geometry():
     # A steep panel covers the middle of a wire only 10 mm behind it. Wires on
     # the panel and in front of it must remain continuous at the same scale.
     slope = .82
-    a, b, c, d = [(x, y, slope * x) for x, y in [(-3, -1), (3, -1), (3, 1), (-3, 1)]]
-    panel = ModelObject("panel", "Panel", Layer("panel", "Panel"),
-                        np.array([[a, b, c], [a, c, d]]), np.empty((0, 2, 3)))
+    def panel_at(left, right, bottom, top):
+        a, b, c, d = [(x, y, slope * x) for x, y in [(left, bottom), (right, bottom), (right, top), (left, top)]]
+        return [[a, b, c], [a, c, d]]
+
+    # The second row is thinner than one depth sample and has a real opening in the middle.
+    faces = panel_at(-3, 3, -1, 1) + panel_at(-3, -.5, 1.24, 1.28) + panel_at(.5, 3, 1.24, 1.28)
+    panel = ModelObject("panel", "Panel", Layer("panel", "Panel"), np.array(faces), np.empty((0, 2, 3)))
     wires = np.array([[(x, y, slope * x + offset) for x in (-extent, extent)]
-                      for y, offset, extent in ((.14, -.01, 4), (-.41, 0, 2.5), (.7, .01, 2.5))])
+                      for y, offset, extent in ((.14, -.01, 4), (-.41, 0, 2.5), (.7, .01, 2.5), (1.26, -.01, 4))])
     details = ModelObject("wires", "Wires", Layer("wires", "Wires"), np.empty((0, 3, 3)), wires)
     model = Model("Close panel", [panel, details], [0, 0, 0], 1)
     project = Project.new("Close panel", b"")
@@ -108,7 +112,8 @@ def close_geometry():
         frame = request(model, scene, project.manifest, project.working)
         origin_x, origin_y, scale = frame["mapping"]
         ink = frame["ink"][frame["ink"][:, 5] == 1]
-        for y, expected in ((.14, [[-4, -3], [3, 4]]), (-.41, [[-2.5, 2.5]]), (.7, [[-2.5, 2.5]])):
+        for y, expected in ((.14, [[-4, -3], [3, 4]]), (-.41, [[-2.5, 2.5]]), (.7, [[-2.5, 2.5]]),
+                            (1.26, [[-4, -3], [-.5, .5], [3, 4]])):
             spans = (ink[np.isclose(ink[:, 1], origin_y - y * scale)][:, [0, 2]] - origin_x) / scale
             assert spans.shape == (len(expected), 2) and np.allclose(spans, expected, atol=.03), (quality, y, spans)
 

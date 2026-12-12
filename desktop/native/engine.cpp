@@ -136,9 +136,11 @@ struct Page {
 };
 
 class Depth {
+    static constexpr int tile_size = 8;
+
     struct Surface {
         Point origin;
-        double ux, uy, vx, vy, dz_b, dz_c;
+        double ux, uy, vx, vy, dz_b, dz_c, front;
 
         bool covers(Point p) const {
             const double dx = p.x - origin.x, dy = p.y - origin.y;
@@ -147,11 +149,12 @@ class Depth {
                    origin.z + u * dz_b + v * dz_c > p.z;
         }
     };
-    int width, height;
+    int width, height, columns;
     double pixels;
     std::vector<float> values;
     std::vector<uint32_t> owners;
     std::vector<Surface> surfaces{{}};
+    std::vector<std::vector<uint32_t>> tiles;
 
     bool occluded(uint32_t face, Point p) const {
         return face && surfaces[face].covers(p);
@@ -168,8 +171,18 @@ public:
         p.z += 1e-5;
         const auto first = owners[top + left], second = owners[top + right];
         const auto third = owners[bottom + left], fourth = owners[bottom + right];
-        return !occluded(first, p) && (second == first || !occluded(second, p)) &&
-               (third == first || !occluded(third, p)) && (fourth == first || !occluded(fourth, p));
+        if (occluded(first, p) || (second != first && occluded(second, p)) ||
+            (third != first && occluded(third, p)) || (fourth != first && occluded(fourth, p))) return false;
+
+        // A visible gap between the four raster samples can actually fall on a thin
+        // triangle or on the next facet of a densely tessellated surface.
+        const int column = std::clamp(int(p.x * pixels), 0, width - 1) / tile_size;
+        const int row = std::clamp(int(p.y * pixels), 0, height - 1) / tile_size;
+        for (auto face : tiles[size_t(row) * columns + column]) {
+            const auto& surface = surfaces[face];
+            if (surface.front > p.z && surface.covers(p)) return false;
+        }
+        return true;
     }
 
     Depth(double width_mm, double height_mm, bool detail)
@@ -180,9 +193,11 @@ private:
     Depth(double width_mm, double height_mm, double budget)
         : width(static_cast<int>(std::ceil(width_mm * budget))),
           height(static_cast<int>(std::ceil(height_mm * budget))),
+          columns((width + tile_size - 1) / tile_size),
           pixels(budget),
           values(size_t(width) * height, -std::numeric_limits<float>::infinity()),
-          owners(size_t(width) * height) {}
+          owners(size_t(width) * height),
+          tiles(size_t((height + tile_size - 1) / tile_size) * columns) {}
 
 public:
     void triangle(Point a, Point b, Point c) {
@@ -198,7 +213,12 @@ public:
         const double step_t = (a.y - b.y) / (det * pixels);
         const double bx = b.x - a.x, cx = c.x - a.x, bz = b.z - a.z, cz = c.z - a.z;
         const double offset_x = x0 + .5 - a.x * pixels;
-        uint32_t face = 0;
+        const auto face = static_cast<uint32_t>(surfaces.size());
+        surfaces.push_back({a, (c.y - a.y) / det, -cx / det, (a.y - b.y) / det, bx / det,
+                            bz, cz, std::max({a.z, b.z, c.z})});
+        for (int y = y0 / tile_size; y <= y1 / tile_size; ++y)
+            for (int x = x0 / tile_size; x <= x1 / tile_size; ++x)
+                tiles[size_t(y) * columns + x].push_back(face);
         for (int y = y0; y <= y1; ++y) {
             const double offset_y = ((y + .5) / pixels - a.y) / det;
             double s = offset_x * step_s - offset_y * cx;
@@ -209,11 +229,6 @@ public:
                 if (s >= -epsilon && t >= -epsilon && s + t <= 1 + epsilon) {
                     const float z = static_cast<float>(a.z + s * bz + t * cz);
                     if (z > row[x]) {
-                        if (!face) {
-                            face = static_cast<uint32_t>(surfaces.size());
-                            surfaces.push_back({a, (c.y - a.y) / det, -cx / det,
-                                                (a.y - b.y) / det, bx / det, bz, cz});
-                        }
                         row[x] = z;
                         face_row[x] = face;
                     }
