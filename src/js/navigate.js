@@ -44,12 +44,11 @@ function createModelViewer(canvas, { meshEdges = true } = {}) {
   // Positions are projected with the same right/up/back axes the drawing uses (orbitBasis).
   const vertexSource = `
     attribute vec3 p; attribute vec3 n; attribute vec4 c;
-    uniform vec3 uRight, uUp, uBack, uTarget; uniform vec2 uHalf; uniform float uDepth, uBias;
+    uniform vec3 uRight, uUp, uBack, uTarget; uniform vec2 uHalf; uniform float uDepth;
     varying vec3 vN; varying vec4 vC;
     void main() {
       vec3 d = p - uTarget;
-      // uBias nudges linework toward the camera so edges sit on top of the faces they bound
-      gl_Position = vec4(dot(d, uRight) / uHalf.x, dot(d, uUp) / uHalf.y, -dot(d, uBack) / uDepth - uBias, 1.0);
+      gl_Position = vec4(dot(d, uRight) / uHalf.x, dot(d, uUp) / uHalf.y, -dot(d, uBack) / uDepth, 1.0);
       vN = n; vC = c;
     }`,
     fragmentSource = `
@@ -85,7 +84,7 @@ function createModelViewer(canvas, { meshEdges = true } = {}) {
     n: gl.getAttribLocation(program, 'n'),
     c: gl.getAttribLocation(program, 'c')
   };
-  for (const name of ['uRight', 'uUp', 'uBack', 'uTarget', 'uHalf', 'uDepth', 'uBias', 'uLight', 'uLit', 'uAlpha'])
+  for (const name of ['uRight', 'uUp', 'uBack', 'uTarget', 'uHalf', 'uDepth', 'uLight', 'uLit', 'uAlpha'])
     locations[name] = gl.getUniformLocation(program, name);
 
   // --- Model data --------------------------------------------------------------------------------
@@ -418,7 +417,9 @@ function createModelViewer(canvas, { meshEdges = true } = {}) {
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.enable(gl.POLYGON_OFFSET_FILL);
-    gl.polygonOffset(1, 1);
+    // Resolve a depth-buffer tie without pushing steep faces or zoomed-out lines far
+    // enough apart for geometry behind them to show through.
+    gl.polygonOffset(0, 1);
     const { right, up, back } = basisNow(),
       ratio = aspect(),
       distance = Math.hypot(...camera.target.map((v, i) => v - center[i]));
@@ -433,14 +434,11 @@ function createModelViewer(canvas, { meshEdges = true } = {}) {
     // Solids first, then linework, then see-through glass so it blends over what is behind it.
     const part = (key) => buffers.find((item) => item.key === key),
       layers = [
-        { ...part('solid'), lit: 1, alpha: 1, bias: 0 },
-        { ...(lineOptions.curves ? part('lines') : null), lit: 0, alpha: 1, bias: 1 },
-        { id: edgeBuffer.id, mode: gl.LINES, count: edgeBuffer.count, lit: 0, alpha: 1, bias: 1 },
-        { ...part('glass'), lit: 1, alpha: 0.35, bias: 0, glass: true }
+        { ...part('solid'), lit: 1, alpha: 1 },
+        { ...(lineOptions.curves ? part('lines') : null), lit: 0, alpha: 1 },
+        { id: edgeBuffer.id, mode: gl.LINES, count: edgeBuffer.count, lit: 0, alpha: 1 },
+        { ...part('glass'), lit: 1, alpha: 0.35, glass: true }
       ];
-    // Lines are pulled toward the camera by a small fraction of the view height, which keeps them
-    // from flickering against the faces they bound without showing through walls.
-    const bias = (camera.halfHeight * 0.004) / ((radius + distance) * 1.5 + 1);
     for (const layer of layers) {
       if (!layer.id || !layer.count) continue;
       gl.bindBuffer(gl.ARRAY_BUFFER, layer.id);
@@ -450,11 +448,12 @@ function createModelViewer(canvas, { meshEdges = true } = {}) {
       }
       gl.uniform1f(locations.uLit, layer.lit);
       gl.uniform1f(locations.uAlpha, layer.alpha);
-      gl.uniform1f(locations.uBias, layer.bias * bias);
+      gl.depthFunc(layer.mode === gl.LINES ? gl.LEQUAL : gl.LESS);
       gl.depthMask(!layer.glass);
       gl.drawArrays(layer.mode, 0, layer.count);
     }
     gl.depthMask(true);
+    gl.depthFunc(gl.LESS);
     placeMarker(right, up);
   }
 

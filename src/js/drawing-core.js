@@ -164,7 +164,9 @@ function rasterDrawingFace(depth, width, height, a, b, c, pixels, color, outline
         u = (dx * cy - dy * cx) / denominator,
         v = (bx * dy - by * dx) / denominator;
       if (u < 0 || v < 0 || u + v > 1) continue;
-      const z = a[2] + u * dzB + v * dzC,
+      // Compare at the precision held by the raster. Equal-depth faces retain the
+      // first owner consistently instead of changing owners where a value rounded down.
+      const z = Math.fround(a[2] + u * dzB + v * dzC),
         i = y * width + x;
       // Keep the closest principal body independently. Site furniture and trim still occlude
       // lines in the main depth buffer but cannot punch little holes in the building silhouette.

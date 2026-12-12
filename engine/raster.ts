@@ -15,16 +15,16 @@ export function rasterTriangle(
       const u = (dx * cy - dy * cx) / denominator;
       const v = (bx * dy - by * dx) / denominator;
       if (u < 0 || v < 0 || u + v > 1) continue;
-      const z = az + u * dzB + v * dzC;
+      const z = <f32>(az + u * dzB + v * dzC);
       const pixel = <usize>(y * width + x);
       const slot = pixel << 2;
-      if (outlineDepth && z > <f64>load<f32>(outlineDepth + slot)) {
-        store<f32>(outlineDepth + slot, <f32>z);
+      if (outlineDepth && z > load<f32>(outlineDepth + slot)) {
+        store<f32>(outlineDepth + slot, z);
         store<u16>(outlineOwner + (pixel << 1), <u16>body);
       }
-      if (z <= <f64>load<f32>(depth + slot)) continue;
+      if (z <= load<f32>(depth + slot)) continue;
       visible = true;
-      store<f32>(depth + slot, <f32>z);
+      store<f32>(depth + slot, z);
       if (owners) store<u32>(owners + slot, faceId);
       if (paint) store<u32>(paint + slot, colour);
     }

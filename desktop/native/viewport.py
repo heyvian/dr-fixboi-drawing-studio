@@ -100,8 +100,9 @@ class Viewport(QOpenGLWidget):
         self.update()
 
     def camera_state(self):
-        return {**self.camera, "target": list(self.camera["target"]),
-                "halfWidth": self.camera["halfHeight"] * self.width() / max(1, self.height())}
+        height = float(self.camera["halfHeight"])
+        return {**self.camera, "target": list(self.camera["target"]), "halfHeight": height,
+                "halfWidth": height * self.width() / max(1, self.height())}
 
     def fit(self):
         if self.model:
@@ -200,7 +201,10 @@ class Viewport(QOpenGLWidget):
             GL.glUniform4fv(self.uniforms["planes[0]"], len(planes), planes)
         GL.glBindVertexArray(self.vao)
         triangles, lines = self.draw_lengths
+        GL.glEnable(GL.GL_POLYGON_OFFSET_FILL)
+        GL.glPolygonOffset(0, 1)
         GL.glDrawArrays(GL.GL_TRIANGLES, 0, triangles)
+        GL.glDisable(GL.GL_POLYGON_OFFSET_FILL)
         GL.glDepthFunc(GL.GL_LEQUAL)
         GL.glDrawArrays(GL.GL_LINES, triangles, lines)
         GL.glDepthFunc(GL.GL_LESS)
