@@ -88,6 +88,31 @@ def clipped_panel():
     assert np.allclose(np.subtract(moved, ground), [5, -7, 0])
 
 
+def close_geometry():
+    # A steep panel covers the middle of a wire only 10 mm behind it. Wires on
+    # the panel and in front of it must remain continuous at the same scale.
+    slope = .82
+    a, b, c, d = [(x, y, slope * x) for x, y in [(-3, -1), (3, -1), (3, 1), (-3, 1)]]
+    panel = ModelObject("panel", "Panel", Layer("panel", "Panel"),
+                        np.array([[a, b, c], [a, c, d]]), np.empty((0, 2, 3)))
+    wires = np.array([[(x, y, slope * x + offset) for x in (-extent, extent)]
+                      for y, offset, extent in ((.14, -.01, 4), (-.41, 0, 2.5), (.7, .01, 2.5))])
+    details = ModelObject("wires", "Wires", Layer("wires", "Wires"), np.empty((0, 3, 3)), wires)
+    model = Model("Close panel", [panel, details], [0, 0, 0], 1)
+    project = Project.new("Close panel", b"")
+    project.working["base"] = {"az": pi / 2, "el": 0, "target": [0, 0, 0], "halfHeight": 3}
+    project.settings.update(view="nav", scale="500")
+    scene = make_scene(model)
+    for quality in ("fast", "medium", "detail"):
+        project.working["geometryQuality"] = quality
+        frame = request(model, scene, project.manifest, project.working)
+        origin_x, origin_y, scale = frame["mapping"]
+        ink = frame["ink"][frame["ink"][:, 5] == 1]
+        for y, expected in ((.14, [[-4, -3], [3, 4]]), (-.41, [[-2.5, 2.5]]), (.7, [[-2.5, 2.5]])):
+            spans = (ink[np.isclose(ink[:, 1], origin_y - y * scale)][:, [0, 2]] - origin_x) / scale
+            assert spans.shape == (len(expected), 2) and np.allclose(spans, expected, atol=.03), (quality, y, spans)
+
+
 def sheet_pan_preview():
     viewport = SheetViewport()
     viewport.resize(480, 400)
@@ -188,6 +213,8 @@ def self_test(report, Window, application, project_in=None, project_out=None):
     clipped_panel()
     sheet_pan_preview()
     outcomes["clean_clipped_panel_and_fixed_paper_pan"] = True
+    close_geometry()
+    outcomes["close_geometry_visibility"] = True
     if project_in is not None:
         original = Project.read(project_in)
         window.open_path(project_in)
@@ -352,6 +379,13 @@ def self_test(report, Window, application, project_in=None, project_out=None):
         outcomes["section_perspective"] = True
         wait_for(lambda: not window.rendering and not window.render_timer.isActive())
         outcomes["optics_two_object_clip_seconds"] = optics_clipping(window)
+        sample_file = temp / "sample.fixboi"
+        window.store_camera()
+        window.project.save(sample_file)
+        sample_project = Project.read(sample_file)
+        assert sample_project.manifest == window.project.manifest
+        assert isinstance(sample_project.working["base"]["halfHeight"], float)
+        outcomes["sample_project_saved"] = True
         window.close()
         app.processEvents()
     Path(report).write_text(json.dumps(outcomes, indent=2) + "\n", encoding="utf-8")

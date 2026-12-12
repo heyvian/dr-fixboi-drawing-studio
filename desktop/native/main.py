@@ -13,7 +13,7 @@ import numpy as np
 from PySide6.QtCore import QEvent, QSettings, QTimer, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QKeySequence, QPainter, QPalette, QPen, QPixmap, QSurfaceFormat
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
+    QApplication, QBoxLayout, QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
     QFileDialog, QFormLayout, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
     QListWidget, QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider, QSpinBox, QSplitter,
     QStackedWidget, QTabBar, QTabWidget, QToolButton, QVBoxLayout, QWidget,
@@ -149,7 +149,7 @@ class Window(QMainWindow):
         self.setWindowTitle(APP_NAME)
         self.setWindowIcon(QIcon(str(BRAND / "icon-512.png")))
         self.resize(1430, 920)
-        self.setMinimumSize(680, 525)
+        self.setMinimumSize(800, 525)
         self.setAcceptDrops(True)
         self.preferences = QSettings()
         self.model = self.project = self.scene = None
@@ -314,10 +314,11 @@ class Window(QMainWindow):
         center = QWidget()
         content = QVBoxLayout(center)
         content.setContentsMargins(9, 9, 9, 6)
-        tools = QHBoxLayout()
+        self.workspace_tools = QHBoxLayout()
         self.workspace_title = text_label("Model space", True)
-        tools.addWidget(self.workspace_title)
-        tools.addStretch()
+        self.workspace_tools.addWidget(self.workspace_title)
+        self.workspace_actions = QHBoxLayout()
+        self.workspace_actions.addStretch()
         self.capture = command_button("Capture to sheet", "capture", primary=True)
         self.capture.clicked.connect(self.capture_view)
         self.orbit = command_button("Orbit view", "orbit")
@@ -325,8 +326,9 @@ class Window(QMainWindow):
         self.export = command_button("Export…", "export", primary=True)
         self.export.clicked.connect(self.export_dialog)
         for item in (self.capture, self.orbit, self.export):
-            tools.addWidget(item)
-        content.addLayout(tools)
+            self.workspace_actions.addWidget(item)
+        self.workspace_tools.addLayout(self.workspace_actions)
+        content.addLayout(self.workspace_tools)
         self.toolbar = QWidget()
         toolbar = QHBoxLayout(self.toolbar)
         toolbar.setContentsMargins(0, 0, 0, 0)
@@ -336,8 +338,16 @@ class Window(QMainWindow):
             button.clicked.connect(lambda _checked, k=key: self.projection(k))
             toolbar.addWidget(button)
             self.projections[key] = button
+        self.compact_projection = combo({})
+        self.compact_projection.setAccessibleName("Drawing projection")
+        self.compact_projection.setToolTip("Choose a projection")
+        self.compact_projection.activated.connect(lambda index: self.projection(self.compact_projection.itemData(index)))
+        self.compact_projection.hide()
+        toolbar.addWidget(self.compact_projection)
         toolbar.addStretch()
-        self.scale = combo({key: "Auto fit / match view" if key == "auto" else "1:" + key for key in SCALES})
+        self.scale = combo({key: "Auto scale" if key == "auto" else "1:" + key for key in SCALES})
+        self.scale.setAccessibleName("Drawing scale")
+        self.scale.setToolTip("Choose a scale, fit the drawing to the sheet, or match the captured 3D view")
         self.scale.currentIndexChanged.connect(lambda: self.setting("scale", self.scale.currentData()))
         toolbar.addWidget(self.scale)
         self.fit = command_button("Fit", "fit")
@@ -346,6 +356,7 @@ class Window(QMainWindow):
         self.pick_center = QPushButton("Set orbit centre")
         self.pick_center.clicked.connect(self.place_orbit_focus)
         toolbar.addWidget(self.pick_center)
+        self.toolbar.installEventFilter(self)
         content.addWidget(self.toolbar)
         self.drawings = QStackedWidget()
         self.viewport = Viewport()
@@ -926,12 +937,18 @@ class Window(QMainWindow):
             self.drawings.setCurrentIndex(1 if drawing and not self.sheet_orbit else 0)
             self.display_mode_actions(drawing)
             view = settings.get("view", "axo")
+            self.compact_projection.clear()
             for key, button in self.projections.items():
-                button.setVisible(drawing or key in ("axo", "plan", "elevation"))
                 button.setChecked(view == key)
-                button.setEnabled((key != "aligned" or bool(settings["planes"])) and (key != "nav" or bool(work.get("base"))))
+                enabled = (key != "aligned" or bool(settings["planes"])) and (key != "nav" or bool(work.get("base")))
+                button.setEnabled(enabled)
+                if drawing or key in ("axo", "plan", "elevation"):
+                    self.compact_projection.addItem(VIEWS[key], key)
+                    self.compact_projection.model().item(self.compact_projection.count() - 1).setEnabled(enabled)
+            select(self.compact_projection, view)
             select(self.scale, str(settings.get("scale", "auto")))
             self.scale.setVisible(drawing)
+            self.fit_toolbar()
             select(self.heading, settings.get("viewHeadings", {}).get(view, 0))
             select(self.render_mode, settings.get("mode", "linework"))
             self.glazing.setVisible(any(obj.glazing for obj in self.model.objects))
@@ -1012,6 +1029,27 @@ class Window(QMainWindow):
         self.pick_center.setVisible(not drawing or self.sheet_orbit)
         for mode, button in self.mode_buttons.items():
             button.setChecked(mode == self.view_mode)
+
+    def eventFilter(self, watched, event):
+        if watched is self.toolbar and event.type() == QEvent.Type.Resize and self.project:
+            self.fit_toolbar()
+        return super().eventFilter(watched, event)
+
+    def fit_toolbar(self):
+        space = self.toolbar.width()
+        title_width = self.workspace_title.sizeHint().width()
+        actions_width = self.workspace_actions.sizeHint().width()
+        stacked = space < title_width + self.workspace_tools.spacing() + actions_width
+        self.workspace_tools.setDirection(QBoxLayout.Direction.TopToBottom if stacked else QBoxLayout.Direction.LeftToRight)
+        allowed = [self.compact_projection.itemData(i) for i in range(self.compact_projection.count())]
+        buttons = [self.projections[key] for key in allowed]
+        full = buttons + [control for control in (self.fit, self.pick_center, self.scale) if not control.isHidden()]
+        width = sum(control.sizeHint().width() for control in full)
+        width += self.toolbar.layout().spacing() * len(full)
+        compact = space < width
+        for key, button in self.projections.items():
+            button.setVisible(key in allowed and not compact)
+        self.compact_projection.setVisible(compact)
 
     def setting(self, key, value, annotations=False):
         if self.syncing or not self.project:
@@ -1498,6 +1536,10 @@ class Window(QMainWindow):
         dialog.setStyleSheet(WORKSPACE_STYLE)
         dialog.setMinimumWidth(360)
         fields = QFormLayout(dialog)
+        sheet = self.current_sheet
+        context = text_label(f"{sheet.width:g} × {sheet.height:g} mm · 1:{sheet.denominator}")
+        context.setProperty("panelHint", True)
+        fields.addRow(context)
         formats = QTabBar()
         formats.setAccessibleName("Output format")
         formats.setExpanding(True)
@@ -1512,12 +1554,22 @@ class Window(QMainWindow):
         annotations.setChecked(True)
         options.addRow(annotations)
         floors = QCheckBox("One sheet per floor")
+        storey_height = self.project.settings.get("storey", self.model.storey)
+        floors.setToolTip(f"Make a plan per {storey_height:g} m storey at a common scale.")
         options.addRow(floors)
-        supported = {ppi: f"{ppi} ppi" for ppi in (72, 150, 300, 600)
-                     if math.prod(exports.psd_size(self.current_sheet, ppi)) <= exports.PSD_MAX_PIXELS}
+        supported = {}
+        for ppi in (72, 150, 300, 600):
+            width, height = exports.psd_size(sheet, ppi)
+            if width * height <= exports.PSD_MAX_PIXELS:
+                supported[ppi] = f"{ppi} ppi · {width:,} × {height:,} px"
         resolution = combo(supported)
-        select(resolution, max(ppi for ppi in supported if ppi <= 300))
+        if supported:
+            select(resolution, max(ppi for ppi in supported if ppi <= 300))
         options.addRow("Resolution", resolution)
+        psd_notice = text_label("Use a smaller sheet for PSD, or choose PDF or SVG for this paper size.")
+        psd_notice.setWordWrap(True)
+        psd_notice.setProperty("panelHint", True)
+        options.addRow(psd_notice)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         save = action_style(buttons.button(QDialogButtonBox.StandardButton.Ok))
         buttons.accepted.connect(dialog.accept)
@@ -1529,7 +1581,9 @@ class Window(QMainWindow):
             for field in (paper, annotations):
                 options.setRowVisible(field, kind != "print")
             options.setRowVisible(floors, kind in ("pdf", "print"))
-            options.setRowVisible(resolution, kind == "psd")
+            options.setRowVisible(resolution, kind == "psd" and bool(supported))
+            options.setRowVisible(psd_notice, kind == "psd" and not supported)
+            save.setEnabled(kind != "psd" or bool(supported))
             save.setText("Choose printer…" if kind == "print" else f"Save {kind.upper()}…")
 
         formats.currentChanged.connect(show_output)

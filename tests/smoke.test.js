@@ -1198,6 +1198,54 @@ const { version } = require('../package.json');
     await settingsPage.close();
   }
 
+  const depthPage = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  try {
+    await depthPage.goto(appUrl);
+    // The ends of a wire 5 mm behind the panel are visible. Its middle must stay
+    // hidden when the viewport is fitted to the whole model.
+    const fixture = 'o Panel\nv -3 -2 0\nv 3 -2 0\nv 3 2 0\nv -3 2 0\nf 1 2 3 4\n' +
+      'o Wire\nv -4 0 -0.005\nv 4 0 -0.005\nl 5 6\n';
+    await depthPage.setInputFiles('#fileInput', {
+      name: 'preview-depth.obj', mimeType: 'text/plain', buffer: Buffer.from(fixture)
+    });
+    await depthPage.locator('#navStage').waitFor();
+    const pixels = await depthPage.evaluate(async () => {
+      viewer.plan(0);
+      const canvas = document.querySelector('#navCanvas'), gl = canvas.getContext('webgl');
+      function read(curves) {
+        viewer.setLines({ curves, open: false, creases: false, silhouettes: false, objects: false });
+        return new Promise(resolve => requestAnimationFrame(() => {
+          const pixels = new Uint8Array(canvas.width * canvas.height * 4);
+          gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+          resolve(pixels);
+        }));
+      }
+      const base = await read(false), ink = await read(true);
+      let centre = 0, exterior = 0;
+      for (let i = 0; i < base.length; i += 4) {
+        if (base[i] === ink[i]) continue;
+        const x = (i / 4 % canvas.width) / canvas.width;
+        if (x > .38 && x < .62) centre++;
+        else exterior++;
+      }
+      return { centre, exterior };
+    });
+    assert.equal(pixels.centre, 0, 'the 3D preview hides the wire behind the closely spaced panel');
+    assert(pixels.exterior > 0, 'the uncovered wire ends still appear');
+
+    assert(await depthPage.evaluate(() => {
+      const { depth, pixels, occlusion, kernel } = createDrawingRaster(4, 4, { paint: true, occlusion: true });
+      const triangle = [[0, 0, .7], [4, 0, .7], [0, 4, .7]];
+      // 0.7 rounds down in Float32, so a double-precision comparison would
+      // wrongly allow the second coincident face to overwrite the first.
+      rasterDrawingFace(depth, 4, 4, ...triangle, pixels, [255, 0, 0], null, 0, occlusion, kernel);
+      rasterDrawingFace(depth, 4, 4, ...triangle, pixels, [0, 0, 255], null, 0, occlusion, kernel);
+      return occlusion.owners[0] === 1 && pixels[0] === 255 && pixels[2] === 0;
+    }), 'coincident sheet faces keep a stable colour and depth owner');
+  } finally {
+    await depthPage.close();
+  }
+
   assert.deepStrictEqual(errors, []);
   await browser.close();
   console.log('smoke test passed');

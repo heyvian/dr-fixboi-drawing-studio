@@ -136,15 +136,40 @@ struct Page {
 };
 
 class Depth {
+    struct Surface {
+        Point origin;
+        double ux, uy, vx, vy, dz_b, dz_c;
+
+        bool covers(Point p) const {
+            const double dx = p.x - origin.x, dy = p.y - origin.y;
+            const double u = dx * ux + dy * uy, v = dx * vx + dy * vy;
+            return u >= -epsilon && v >= -epsilon && u + v <= 1 + epsilon &&
+                   origin.z + u * dz_b + v * dz_c > p.z;
+        }
+    };
     int width, height;
     double pixels;
     std::vector<float> values;
+    std::vector<uint32_t> owners;
+    std::vector<Surface> surfaces{{}};
+
+    bool occluded(uint32_t face, Point p) const {
+        return face && surfaces[face].covers(p);
+    }
 
 public:
-    bool visible_at(Point p, double tolerance) const {
-        const int x = std::clamp(int(p.x * pixels), 0, width - 1);
-        const int y = std::clamp(int(p.y * pixels), 0, height - 1);
-        return values[size_t(y) * width + x] <= p.z + tolerance;
+    bool visible_at(Point p) const {
+        // The raster identifies candidate faces. Evaluate them at the stroke, since the
+        // depth at a nearby pixel centre may differ substantially on a sloped face.
+        const int x = int(std::floor(p.x * pixels - .5)), y = int(std::floor(p.y * pixels - .5));
+        const int left = std::clamp(x, 0, width - 1), right = std::clamp(x + 1, 0, width - 1);
+        const auto top = size_t(std::clamp(y, 0, height - 1)) * width;
+        const auto bottom = size_t(std::clamp(y + 1, 0, height - 1)) * width;
+        p.z += 1e-5;
+        const auto first = owners[top + left], second = owners[top + right];
+        const auto third = owners[bottom + left], fourth = owners[bottom + right];
+        return !occluded(first, p) && (second == first || !occluded(second, p)) &&
+               (third == first || !occluded(third, p)) && (fourth == first || !occluded(fourth, p));
     }
 
     Depth(double width_mm, double height_mm, bool detail)
@@ -156,7 +181,8 @@ private:
         : width(static_cast<int>(std::ceil(width_mm * budget))),
           height(static_cast<int>(std::ceil(height_mm * budget))),
           pixels(budget),
-          values(size_t(width) * height, -std::numeric_limits<float>::infinity()) {}
+          values(size_t(width) * height, -std::numeric_limits<float>::infinity()),
+          owners(size_t(width) * height) {}
 
 public:
     void triangle(Point a, Point b, Point c) {
@@ -172,43 +198,61 @@ public:
         const double step_t = (a.y - b.y) / (det * pixels);
         const double bx = b.x - a.x, cx = c.x - a.x, bz = b.z - a.z, cz = c.z - a.z;
         const double offset_x = x0 + .5 - a.x * pixels;
+        uint32_t face = 0;
         for (int y = y0; y <= y1; ++y) {
             const double offset_y = ((y + .5) / pixels - a.y) / det;
             double s = offset_x * step_s - offset_y * cx;
             double t = offset_x * step_t + offset_y * bx;
             float* row = values.data() + size_t(y) * width;
+            auto* face_row = owners.data() + size_t(y) * width;
             for (int x = x0; x <= x1; ++x) {
-                if (s >= -epsilon && t >= -epsilon && s + t <= 1 + epsilon)
-                    row[x] = std::max(row[x], static_cast<float>(a.z + s * bz + t * cz));
+                if (s >= -epsilon && t >= -epsilon && s + t <= 1 + epsilon) {
+                    const float z = static_cast<float>(a.z + s * bz + t * cz);
+                    if (z > row[x]) {
+                        if (!face) {
+                            face = static_cast<uint32_t>(surfaces.size());
+                            surfaces.push_back({a, (c.y - a.y) / det, -cx / det,
+                                                (a.y - b.y) / det, bx / det, bz, cz});
+                        }
+                        row[x] = z;
+                        face_row[x] = face;
+                    }
+                }
                 s += step_s;
                 t += step_t;
             }
         }
     }
 
-    void mark_visible(Point a, Point b, int object, double tolerance, std::vector<Line>& lines) const {
+    void mark_visible(Point a, Point b, int object, std::vector<Line>& lines) const {
         const auto span = b - a;
         const auto length = std::hypot(span.x, span.y);
         if (length < 0.01) return;
         const int steps = std::max(1, int(std::ceil(length * pixels)));
-        const auto depth_tolerance = tolerance + std::abs(span.z) / steps;
-        int start = -1;
-        auto flush = [&](int end) {
-            if (start < 0 || (end - start < 2 && end - start < steps)) return;
-            const auto from = a + span * (double(start) / steps);
-            const auto to = a + span * (double(end) / steps);
+        bool previous = visible_at(a);
+        double start = 0;
+        auto flush = [&](double end) {
+            const bool whole = start == 0 && end == 1;
+            if (!whole && (end - start) * length * pixels < 1) return;
+            const auto from = a + span * start, to = a + span * end;
             lines.push_back({from.x, from.y, to.x, to.y, (from.z + to.z) / 2, double(object)});
         };
-        for (int i = 0; i <= steps; ++i) {
-            const auto p = a + span * (double(i) / steps);
-            if (visible_at(p, depth_tolerance)) {
-                if (start < 0) start = i;
-            } else if (start >= 0) {
-                flush(i);
-                start = -1;
+        for (int i = 1; i <= steps; ++i) {
+            const double t = double(i) / steps;
+            const bool visible = visible_at(a + span * t);
+            if (visible == previous) continue;
+            // End each visible piece on its own side of the occlusion boundary.
+            double low = double(i - 1) / steps, high = t;
+            for (int j = 0; j < 4; ++j) {
+                const double middle = (low + high) * .5;
+                if (visible_at(a + span * middle) == previous) low = middle;
+                else high = middle;
             }
+            if (visible) start = high;
+            else flush(low);
+            previous = visible;
         }
-        flush(steps);
+        if (previous) flush(1);
     }
 };
 
@@ -846,10 +890,9 @@ public:
                 // the result as polygons so a cut fill or hatch exports as editable vectors.
                 auto append_cut = [&](auto&& self, Point a, Point b, Point c, int level) -> void {
                     const auto midpoint = (a + b + c) * (1.0 / 3);
-                    const double tolerance = 0.5 / scale;
-                    const bool center = depth.visible_at(midpoint, tolerance);
-                    const int visible = int(center) + int(depth.visible_at(a, tolerance)) +
-                        int(depth.visible_at(b, tolerance)) + int(depth.visible_at(c, tolerance));
+                    const bool center = depth.visible_at(midpoint);
+                    const int visible = int(center) + int(depth.visible_at(a)) +
+                        int(depth.visible_at(b)) + int(depth.visible_at(c));
                     if (visible == 4 || (level == 3 && center)) {
                         cut_surfaces.push_back({a.x, a.y, b.x, b.y, c.x, c.y});
                     } else if (visible > 0 && level < 3) {
@@ -882,7 +925,7 @@ public:
                     if (!clip_line(a, b)) return;
                     a = page.map(a); b = page.map(b);
                     for (const auto& side : crop) if (!trim_line(a, b, side)) return;
-                    visibility.mark_visible(a, b, object, 0.8 / scale, target_ink);
+                    visibility.mark_visible(a, b, object, target_ink);
                 };
                 for (const auto& edge : edges) {
                     const auto& first = faces[edge.first];
