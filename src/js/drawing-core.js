@@ -140,23 +140,33 @@ function rasterDrawingFace(depth, width, height, a, b, c, pixels, color, outline
     right = Math.min(width - 1, Math.ceil(Math.max(a[0], b[0], c[0]))),
     top = Math.max(0, Math.floor(Math.min(a[1], b[1], c[1]))),
     bottom = Math.min(height - 1, Math.ceil(Math.max(a[1], b[1], c[1])));
-  function recordFace() {
-    occlusion.faces.push({
+  if (left > right || top > bottom) return;
+  let faceId = 0;
+  if (occlusion) {
+    faceId = occlusion.faces.length;
+    const face = {
       origin: a, ux: cy / denominator, uy: -cx / denominator,
-      vx: -by / denominator, vy: bx / denominator, dzB, dzC
-    });
+      vx: -by / denominator, vy: bx / denominator, dzB, dzC, front: Math.max(a[2], b[2], c[2])
+    };
+    occlusion.faces.push(face);
+    const tileLeft = Math.floor(left / drawingDepthTileSize), tileRight = Math.floor(right / drawingDepthTileSize);
+    const tileTop = Math.floor(top / drawingDepthTileSize), tileBottom = Math.floor(bottom / drawingDepthTileSize);
+    for (let row = tileTop; row <= tileBottom; row++) {
+      for (let column = tileLeft; column <= tileRight; column++) {
+        const index = row * occlusion.columns + column;
+        (occlusion.tiles[index] ??= []).push(face);
+      }
+    }
   }
   if (kernel) {
-    const visible = kernel.rasterTriangle(
+    kernel.rasterTriangle(
       width, left, right, top, bottom, a[0], a[1], a[2], bx, by, cx, cy, denominator, dzB, dzC,
       depth.byteOffset, pixels?.byteOffset ?? 0, pixels ? packedDrawingColor(color) : 0,
       outline?.depth.byteOffset ?? 0, outline?.owner.byteOffset ?? 0, body ?? 0,
-      occlusion?.owners.byteOffset ?? 0, occlusion?.faces.length ?? 0
+      occlusion?.owners.byteOffset ?? 0, faceId
     );
-    if (visible && occlusion) recordFace();
     return;
   }
-  let faceId = 0;
   for (let y = top; y <= bottom; y++) {
     const dy = y + 0.5 - a[1];
     for (let x = left; x <= right; x++) {
@@ -176,13 +186,7 @@ function rasterDrawingFace(depth, width, height, a, b, c, pixels, color, outline
       }
       if (z <= depth[i]) continue;
       depth[i] = z;
-      if (occlusion) {
-        if (faceId === 0) {
-          faceId = occlusion.faces.length;
-          recordFace();
-        }
-        occlusion.owners[i] = faceId;
-      }
+      if (occlusion) occlusion.owners[i] = faceId;
       if (pixels) {
         const offset = i * 4;
         pixels[offset] = color[0];
@@ -245,14 +249,23 @@ function drawingFaceOccludes(face, x, y, closestVisibleDepth) {
 
 // Raster depth is measured at pixel centres. Test their faces at the stroke's exact XY so a
 // steep face does not hide its own edge. Nearby pixel centres capture both sides of a boundary.
-function drawingStrokeOccluded({ owners, faces }, width, x, y, closestVisibleDepth) {
+function drawingStrokeOccluded({ owners, faces, tiles, columns }, width, x, y, closestVisibleDepth) {
   const at = Math.floor(y - 0.5) * width + Math.floor(x - 0.5);
   const topLeft = owners[at], topRight = owners[at + 1],
     bottomLeft = owners[at + width], bottomRight = owners[at + width + 1];
-  return drawingFaceOccludes(faces[topLeft], x, y, closestVisibleDepth) ||
+  if (drawingFaceOccludes(faces[topLeft], x, y, closestVisibleDepth) ||
     (topRight !== topLeft && drawingFaceOccludes(faces[topRight], x, y, closestVisibleDepth)) ||
     (bottomLeft !== topLeft && drawingFaceOccludes(faces[bottomLeft], x, y, closestVisibleDepth)) ||
-    (bottomRight !== topLeft && drawingFaceOccludes(faces[bottomRight], x, y, closestVisibleDepth));
+    (bottomRight !== topLeft && drawingFaceOccludes(faces[bottomRight], x, y, closestVisibleDepth))) return true;
+
+  // A thin triangle may cover this point without winning any of its nearby depth samples.
+  const tile = tiles[Math.floor(y / drawingDepthTileSize) * columns + Math.floor(x / drawingDepthTileSize)];
+  if (tile) {
+    for (const face of tile) {
+      if (face.front > closestVisibleDepth && drawingFaceOccludes(face, x, y, closestVisibleDepth)) return true;
+    }
+  }
+  return false;
 }
 
 function drawingBoundary(owner, width, height, from, to, bodies) {

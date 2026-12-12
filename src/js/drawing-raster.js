@@ -1,3 +1,5 @@
+const drawingDepthTileSize = 8;
+
 // A render pass uses temporary buffers. No view into the WebAssembly heap may outlive the pass.
 function createDrawingRaster(width, height, { paint = false, outline = false, occlusion = false } = {}) {
   const pixels = width * height;
@@ -23,11 +25,13 @@ function createDrawingRaster(width, height, { paint = false, outline = false, oc
     offset += result.byteLength;
     return result;
   }
+  const columns = Math.ceil(width / drawingDepthTileSize);
   return {
     kernel: memory ? kernel : null,
     depth: plane(Float32Array, pixels, -Infinity),
     pixels: paint ? plane(Uint8ClampedArray, pixels * 4) : null,
-    occlusion: occlusion ? { owners: plane(Uint32Array), faces: [null] } : null,
+    occlusion: occlusion ? { owners: plane(Uint32Array), faces: [null], columns,
+      tiles: new Array(columns * Math.ceil(height / drawingDepthTileSize)) } : null,
     outline: outline ? { depth: plane(Float32Array, pixels, -Infinity), owner: plane(Uint16Array) } : null
   };
 }
