@@ -188,7 +188,10 @@ class Window(QMainWindow):
         self.site_trace_kind = None
         self.active_cut = None
         self.cut_wires = {}
+        self.volume_sources_model = None
         self.importing = self.rendering = self.syncing = self.closing = False
+        self.exporting = self.deferred_render = False
+        self.close_after_export = False
         self.revision = 0
         self.view_mode = "nav"
         self.sheet_orbit = False
@@ -584,6 +587,7 @@ class Window(QMainWindow):
         form.setRowVisible(self.volume_source, False)
         self.volume_kind.currentIndexChanged.connect(lambda _index, layout=form:
             layout.setRowVisible(self.volume_source, self.volume_kind.currentData() == "model"))
+        self.volume_kind.currentIndexChanged.connect(self.populate_volume_sources)
         self.add_object_button = command_button("Add object", "add")
         self.add_object_button.clicked.connect(self.add_cut_object)
         form.addRow(self.add_object_button)
@@ -852,8 +856,9 @@ class Window(QMainWindow):
             self.importing = False
             try:
                 self.project, self.model, self.scene = result.result()
-            except (OSError, ValueError, RuntimeError, TypeError) as error:
-                self.status_bar(f"Could not open model. {error}")
+            except (OSError, ValueError, RuntimeError, TypeError, MemoryError, OverflowError) as error:
+                issue = "The import ran out of memory." if isinstance(error, MemoryError) else str(error)
+                self.status_bar(f"Could not open model. {issue}")
                 if callback:
                     callback(False)
                 return
@@ -1136,7 +1141,8 @@ class Window(QMainWindow):
         self.orbit.setVisible(drawing)
         self.orbit.setText("Back to sheet" if self.sheet_orbit else "Orbit view")
         self.export.setVisible(drawing and not self.sheet_orbit)
-        ready = drawing and not self.sheet_orbit and self.current_sheet is not None and not self.rendering
+        ready = (drawing and not self.sheet_orbit and self.current_sheet is not None and
+                 not self.rendering and not self.exporting and not self.render_timer.isActive())
         self.export.setEnabled(ready)
         self.print_action.setEnabled(ready)
         self.pick_center.setVisible(not drawing or self.sheet_orbit)
@@ -1472,9 +1478,16 @@ class Window(QMainWindow):
 
     def refresh_volume_sources(self):
         self.volume_source.clear()
+        self.volume_sources_model = None
+        self.populate_volume_sources()
+
+    def populate_volume_sources(self):
+        if self.model is None or self.volume_kind.currentData() != "model" or self.volume_sources_model is self.model:
+            return
         for obj in self.model.objects:
             if len(obj.triangles):
                 self.volume_source.addItem(f"{obj.name} · {obj.layer.label}", obj.id)
+        self.volume_sources_model = self.model
 
     def selected_volume(self):
         if not self.project:
@@ -1607,6 +1620,9 @@ class Window(QMainWindow):
     def render(self):
         if not self.model or self.view_mode != "draw" or self.rendering:
             return
+        if self.exporting:
+            self.deferred_render = True
+            return
         self.rendering = True
         model, engine = self.model, self.scene
         manifest, work = self.project.manifest, deepcopy(self.project.working)
@@ -1616,7 +1632,13 @@ class Window(QMainWindow):
 
         def draw():
             frame = request(model, engine, manifest, work)
-            return frame, sheet_for(model, work, frame) if revision == self.revision else None
+            if revision != self.revision:
+                return None, None
+            sheet = sheet_for(model, work, frame)
+            context = {key: frame[key] for key in ("model", "camera", "mapping", "perspectiveMapping", "paper",
+                                                    "warnings", "siteView", "siteStation")}
+            context["siteMarks"] = {kind for kind, _, _, _ in frame["site"]}
+            return context, sheet
 
         def done(result):
             self.rendering = False
@@ -1629,8 +1651,9 @@ class Window(QMainWindow):
             try:
                 frame, self.current_sheet = result.result()
                 self.current_frame = frame
-            except (ValueError, TypeError, RuntimeError) as error:
-                self.status_bar(f"Could not draw the sheet. {error}")
+            except (ValueError, TypeError, RuntimeError, MemoryError, OverflowError) as error:
+                issue = "The drawing ran out of memory." if isinstance(error, MemoryError) else str(error)
+                self.status_bar(f"Could not draw the sheet. {issue}")
                 self.sync_site_controls()
                 return
             self.sheet_view.set_sheet(self.current_sheet)
@@ -1668,7 +1691,7 @@ class Window(QMainWindow):
             QMessageBox.warning(self, "Could not save project", str(error))
 
     def export_dialog(self, initial=None):
-        if not self.current_sheet or not self.project or self.rendering:
+        if not self.current_sheet or not self.project or self.rendering or self.exporting:
             return
         dialog = QDialog(self)
         dialog.setWindowTitle("Export drawing")
@@ -1819,44 +1842,66 @@ class Window(QMainWindow):
             if not path.lower().endswith("." + ext):
                 path += "." + ext
 
-        def output(sheets):
-            try:
-                options = {"paper": paper.isChecked(), "annotations": annotations.isChecked()}
-                count = len(sheets) * len(plan.tiles) if plan else len(sheets)
-                pages = exports.tiled_sheets(sheets, plan, tile_preferences["marks"]) if plan else sheets
-                if kind == "print":
-                    exports.printer(self, pages)
-                elif kind == "pdf":
-                    exports.pdf(path, pages, **options)
-                elif plan:
-                    exports.tile_archive(path, pages, kind, count, resolution.currentData(), **options)
-                elif kind == "svg":
-                    exports.svg(path, sheets[0], **options)
-                else:
-                    exports.psd(path, sheets[0], resolution.currentData(), **options)
-                self.status_bar(f"Exported {Path(path).name}" if path else "Sent to print")
-            except (OSError, ValueError, RuntimeError) as error:
-                QMessageBox.warning(self, "Output failed", str(error))
-
-        if kind in ("pdf", "print") and floors.isChecked():
-            engine, manifest, work = self.scene, self.project.manifest, deepcopy(self.project.working)
-            work["geometryQuality"] = self.quality.currentData()
+        device = None
+        if kind == "print":
+            size = plan or sheet
+            device = exports.choose_printer(self, size.width, size.height, tiled=plan is not None)
+            if device is None:
+                return
+        options = {"paper": paper.isChecked(), "annotations": annotations.isChecked()}
+        ppi = resolution.currentData()
+        floor_set = kind in ("pdf", "print") and floors.isChecked()
+        if not floor_set:
+            sheet = sheet.snapshot()
+        engine, manifest, work = self.scene, self.project.manifest, deepcopy(self.project.working)
+        work["geometryQuality"] = self.quality.currentData()
+        progress = False
+        if floor_set:
             work["settings"]["view"] = "plan"
             progress = self.progress.begin("Preparing floor set…", model, work["geometryQuality"], work, floors=True)
-
-            def finish(result):
-                if progress:
-                    self.progress.finish(remember=result.exception() is None)
-                try:
-                    output([sheet_for(model, work, frame, "Ground floor" if i == 0 else f"Level {i + 1}")
-                            for i, frame in enumerate(result.result())])
-                except (ValueError, RuntimeError) as error:
-                    QMessageBox.warning(self, "Floor-set output failed", str(error))
-
-            report = self.progress.floor_rendered.emit if progress else None
-            self.dispatch(lambda: floor_requests(model, engine, manifest, work, report), finish)
         else:
-            output([self.current_sheet])
+            self.status_bar("Exporting drawing…" if path else "Sending to printer…")
+        report = self.progress.floor_rendered.emit if progress else None
+
+        def output():
+            if floor_set:
+                frames = floor_requests(model, engine, manifest, work, report)
+                sheets = (sheet_for(model, work, frame, "Ground floor" if i == 0 else f"Level {i + 1}")
+                          for i, frame in enumerate(frames))
+            else:
+                sheets = (sheet,)
+            pages = exports.tiled_sheets(sheets, plan, tile_preferences["marks"]) if plan else sheets
+            if kind == "print":
+                exports.draw_pages(device, pages)
+            elif kind == "pdf":
+                exports.pdf(path, pages, **options)
+            elif plan:
+                exports.tile_archive(path, pages, kind, len(plan.tiles), ppi, **options)
+            elif kind == "svg":
+                exports.svg(path, sheet, **options)
+            else:
+                exports.psd(path, sheet, ppi, **options)
+
+        def finish(result):
+            self.exporting = False
+            if progress:
+                self.progress.finish(remember=result.exception() is None)
+            self.display_mode_actions(self.view_mode == "draw")
+            if self.deferred_render:
+                self.deferred_render = False
+                self.render_timer.start()
+            try:
+                result.result()
+                self.status_bar(f"Exported {Path(path).name}" if path else "Sent to print")
+            except (OSError, ValueError, RuntimeError, MemoryError, OverflowError) as error:
+                issue = "The export ran out of memory." if isinstance(error, MemoryError) else str(error)
+                QMessageBox.warning(self, "Output failed", issue)
+            if self.close_after_export:
+                self.close()
+
+        self.exporting = True
+        self.display_mode_actions(self.view_mode == "draw")
+        self.dispatch(output, finish)
 
     def watch_file(self, path):
         self.stop_link()
@@ -1936,6 +1981,11 @@ class Window(QMainWindow):
             event.acceptProposedAction()
 
     def closeEvent(self, event):
+        if self.exporting:
+            self.close_after_export = True
+            self.status_bar("Finishing the export before closing…")
+            event.ignore()
+            return
         self.closing = True
         self.render_timer.stop()
         self.link_timer.stop()

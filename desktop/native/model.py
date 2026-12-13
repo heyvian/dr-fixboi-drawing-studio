@@ -1,6 +1,7 @@
 """Native model readers and the shared Drawing Studio coordinate system."""
 from collections import Counter
-from dataclasses import dataclass, field
+from functools import cached_property, lru_cache
+from dataclasses import InitVar, dataclass, field
 from io import BytesIO
 import base64
 import gzip
@@ -50,6 +51,20 @@ class ModelObject:
     cut_faces: np.ndarray | None = None
     clipped_strokes: np.ndarray | None = None
 
+    @cached_property
+    def triangle_bounds(self):
+        return self.triangles.min(axis=(0, 1)), self.triangles.max(axis=(0, 1))
+
+    @cached_property
+    def bounds(self):
+        if not len(self.triangles):
+            return self.lines.min(axis=(0, 1)), self.lines.max(axis=(0, 1))
+        low, high = self.triangle_bounds
+        if len(self.lines):
+            low = np.minimum(low, self.lines.min(axis=(0, 1)))
+            high = np.maximum(high, self.lines.max(axis=(0, 1)))
+        return low, high
+
 
 @dataclass
 class Model:
@@ -60,30 +75,47 @@ class Model:
     warnings: list = field(default_factory=list)
     registry: list = field(default_factory=list)
     storey: float = 3.5
+    source_bounds: InitVar[np.ndarray | None] = None
 
-    def __post_init__(self):
-        arrays = [a.reshape(-1, 3) for obj in self.objects for a in (obj.triangles, obj.lines) if len(a)]
-        if not arrays or any(not np.isfinite(a).all() for a in arrays):
+    def __post_init__(self, source_bounds):
+        if not self.objects:
             raise ValueError("The file contains no valid geometry that can be drawn.")
-        self.low = np.min([a.min(axis=0) for a in arrays], axis=0)
-        self.high = np.max([a.max(axis=0) for a in arrays], axis=0)
+        if source_bounds is None:
+            arrays = [a for obj in self.objects for a in (obj.triangles, obj.lines) if len(a)]
+            if not arrays:
+                raise ValueError("The file contains no valid geometry that can be drawn.")
+            self.low = np.min([a.min(axis=(0, 1)) for a in arrays], axis=0)
+            self.high = np.max([a.max(axis=(0, 1)) for a in arrays], axis=0)
+        else:
+            drawing_bounds = drawing_coordinates(source_bounds, self.units, self.datum)
+            self.low, self.high = drawing_bounds.min(axis=0), drawing_bounds.max(axis=0)
+        if not np.isfinite([self.low, self.high]).all():
+            raise ValueError("The file contains coordinates outside the supported range.")
         self.layers = list(dict.fromkeys(obj.layer for obj in self.objects))
         self.triangle_count = sum(len(obj.triangles) for obj in self.objects)
 
-    def buffers(self):
-        previous = getattr(self, "_buffers", None)
-        if previous is not None:
-            return previous
 
-        def collect(attr, shape):
-            empty = np.empty((0, shape, 3))
-            arrays = [getattr(obj, attr) if getattr(obj, attr) is not None else empty for obj in self.objects]
-            array = np.concatenate(arrays, axis=0) if arrays else np.empty((0, shape, 3))
-            ids = np.repeat(np.arange(len(arrays), dtype=np.int32), [len(a) for a in arrays])
-            return array, ids
+def drawing_coordinates(points, units, datum):
+    """Transform directly into the contiguous, double-precision array the engine reads."""
+    relative = np.empty(points.shape, dtype=np.float64)
+    for axis, source in enumerate((0, 2, 1)):
+        column = relative[..., axis]
+        np.multiply(points[..., source], units, out=column)
+        column -= datum[source]
+    relative[..., 0] *= -1
+    return relative
 
-        self._buffers = (*collect("triangles", 3), *collect("lines", 2), *collect("cut_faces", 3))
-        return self._buffers
+
+def normalize_triangle_buffer(triangles, units, datum):
+    """Normalize non-overlapping archive mesh slices with bounded scratch space."""
+    triangles *= units
+    triangles -= datum
+    for start in range(0, len(triangles), 65_536):
+        chunk = triangles[start:start + 65_536]
+        east = chunk[..., 1].copy()
+        chunk[..., 0] *= -1
+        chunk[..., 1] = chunk[..., 2]
+        chunk[..., 2] = east
 
 
 class Builder:
@@ -94,8 +126,9 @@ class Builder:
         self.objects = []
         self.warnings = Counter()
         self.registry = []
+        self.mutable_triangles = set()
 
-    def add(self, layer, name, triangles, lines, *, id=None, color=None, glazing=False, cad=None):
+    def add(self, layer, name, triangles, lines, *, id=None, color=None, glazing=False, cad=None, own_triangles=False):
         triangles = np.asarray(triangles, dtype=np.float64).reshape(-1, 3, 3)
         lines = np.asarray(lines, dtype=np.float64).reshape(-1, 2, 3)
         if not len(triangles) and not len(lines):
@@ -103,24 +136,45 @@ class Builder:
         if id is None:
             id = json.dumps([layer.key, name, len(self.objects)], ensure_ascii=False, separators=(",", ":"))
         self.objects.append(ModelObject(id, name, layer, triangles, lines, color, glazing, cad))
+        if own_triangles:
+            self.mutable_triangles.add(id)
 
     def finish(self):
-        arrays = [a.reshape(-1, 3) for obj in self.objects for a in (obj.triangles, obj.lines) if len(a)]
-        if not arrays:
-            raise ValueError("The file contains no visible geometry that can be drawn.")
-        low = np.min([a.min(axis=0) for a in arrays], axis=0)
-        high = np.max([a.max(axis=0) for a in arrays], axis=0)
+        def extents():
+            arrays = [a for obj in self.objects for a in (obj.triangles, obj.lines) if len(a)]
+            if not arrays:
+                raise ValueError("The file contains no visible geometry that can be drawn.")
+            return (np.min([a.min(axis=(0, 1)) for a in arrays], axis=0),
+                    np.max([a.max(axis=(0, 1)) for a in arrays], axis=0))
+
+        low, high = extents()
+        skipped = 0
+        if not np.isfinite([low, high]).all():
+            for obj in self.objects:
+                for key in ("triangles", "lines"):
+                    primitives = getattr(obj, key)
+                    valid = np.isfinite(primitives).all(axis=(1, 2))
+                    count = len(primitives) - np.count_nonzero(valid)
+                    if count:
+                        setattr(obj, key, primitives[valid])
+                        skipped += count
+            self.objects = [obj for obj in self.objects if len(obj.triangles) or len(obj.lines)]
+            low, high = extents()
         datum = self.reference.get("datum")
         if not isinstance(datum, list) or len(datum) != 3 or not np.isfinite(datum).all():
             mid = (low + high) * self.units / 2
             datum = [mid[0], mid[1], low[2] * self.units]
         for obj in self.objects:
-            for key in ("triangles", "lines"):
-                relative = getattr(obj, key) * self.units - datum
-                setattr(obj, key, relative[..., [0, 2, 1]] * [-1, 1, 1])
+            if obj.id in self.mutable_triangles:
+                normalize_triangle_buffer(obj.triangles, self.units, datum)
+            else:
+                obj.triangles = drawing_coordinates(obj.triangles, self.units, datum)
+            obj.lines = drawing_coordinates(obj.lines, self.units, datum)
         warnings = [f"{count} {kind} object{'s' if count != 1 else ''} could only show edges or could not be drawn."
                     for kind, count in self.warnings.items()]
-        return Model(self.name, self.objects, datum, self.units, warnings, self.registry)
+        if skipped:
+            warnings.append(f"Ignored {skipped:,} triangles or line segments with non-finite coordinates.")
+        return Model(self.name, self.objects, datum, self.units, warnings, self.registry, source_bounds=np.stack((low, high)))
 
 
 def point(value):
@@ -182,24 +236,11 @@ def glazing_name(path):
         r"\b(frames?|mullions?|transoms?|sills?|hardware|trim)\b", path.split("::")[-1], re.I))
 
 
-def open_plain_rhino_meshes(project, reference):
-    from _brep_archive import meshes_only
-
-    result = meshes_only(project.model_bytes)
-    if result is None:
-        return None
+def open_plain_rhino_meshes(project, reference, result):
     triangles = result["triangles"]
     units = UNITS.get(project.manifest.get("units"), RHINO_UNITS.get(result["units"], 1))
     metadata, registry = rhino_layers(result["layers"], reference)
     low, high = triangles.min(axis=(0, 1)), triangles.max(axis=(0, 1))
-    midpoint = (low + high) * units / 2
-    datum = reference.get("datum", [midpoint[0], midpoint[1], low[2] * units])
-    triangles *= units
-    triangles -= datum
-    coordinates = np.empty_like(triangles)
-    coordinates[..., 0] = -triangles[..., 0]
-    coordinates[..., 1] = triangles[..., 2]
-    coordinates[..., 2] = triangles[..., 1]
     default = Layer("Default", "Default")
     layer_glazing = {index: glazing_name(layer.path) for index, layer in metadata.items()}
     lines = np.empty((0, 2, 3))
@@ -207,20 +248,35 @@ def open_plain_rhino_meshes(project, reference):
     objects = []
     for count, index, id, name in result["objects"]:
         layer = metadata.get(index, default)
-        objects.append(ModelObject("/" + id, name or layer.path, layer, coordinates[offset:offset + count],
+        objects.append(ModelObject("/" + id, name or layer.path, layer, triangles[offset:offset + count],
                                    lines, glazing=layer_glazing.get(index, False)))
         offset += count
-    return Model(project.name, objects, datum, units, registry=registry)
+    if not np.isfinite([low, high]).all():
+        builder = Builder(project.name, units, reference)
+        builder.objects, builder.registry = objects, registry
+        return builder.finish()
+    midpoint = (low + high) * units / 2
+    datum = reference.get("datum", [midpoint[0], midpoint[1], low[2] * units])
+    normalize_triangle_buffer(triangles, units, datum)
+    return Model(project.name, objects, datum, units, registry=registry, source_bounds=np.stack((low, high)))
 
 
 def read_rhino(project):
     import rhino3dm as r
 
     reference = project.manifest.get("sourceReference") or {}
+    mesh_by_id = {}
     if len(project.model_bytes) > 1024 * 1024:
-        meshes = open_plain_rhino_meshes(project, reference)
-        if meshes is not None:
-            return meshes
+        from _brep_archive import mesh_buffers
+
+        archived_meshes = mesh_buffers(project.model_bytes)
+        if archived_meshes is not None:
+            if archived_meshes["complete"]:
+                return open_plain_rhino_meshes(project, reference, archived_meshes)
+            offset = 0
+            for count, _, key, _ in archived_meshes["objects"]:
+                mesh_by_id[key.lower()] = archived_meshes["triangles"][offset:offset + count]
+                offset += count
     doc = r.File3dm.FromByteArray(project.model_bytes)
     if doc is None:
         raise ValueError("This does not look like a Rhino .3dm file.")
@@ -236,6 +292,15 @@ def read_rhino(project):
     materials = list(doc.Materials)
     definitions = {item.Id: item for item in doc.InstanceDefinitions}
     default = Layer("Default", "Default")
+    block_geometry = {}
+    cache_bytes = 0
+    empty_mesh = np.empty((0, 3, 3))
+    empty_lines = np.empty((0, 2, 3))
+    identity = np.eye(4)
+
+    @lru_cache(maxsize=512)
+    def block_members(definition_id):
+        return tuple(doc.Objects.FindId(member) for member in definitions[definition_id].GetObjectIds())
 
     def visible(layer):
         for _ in range(32):
@@ -246,13 +311,13 @@ def read_rhino(project):
             layer = parents.get(layer.ParentLayerId)
         return False
 
-    def geometry(shape, triangles, lines, matrix):
+    def geometry(shape, triangles, lines):
         from cad import CadBody
 
         if isinstance(shape, r.Mesh):
             triangles.append(mesh_array(shape))
         elif isinstance(shape, r.Brep):
-            cad = CadBody(shape.Duplicate(), matrix)
+            cad = CadBody(shape.Duplicate(), identity)
             missing = False
             for face in shape.Faces:
                 mesh = face.GetMesh(r.MeshType.Render) or face.GetMesh(r.MeshType.Any)
@@ -271,15 +336,16 @@ def read_rhino(project):
             mesh = shape.GetMesh(r.MeshType.Render) or shape.GetMesh(r.MeshType.Any)
             if mesh is not None:
                 triangles.append(mesh_array(mesh))
-                return CadBody(shape.ToBrep(True), matrix)
+                return CadBody(shape.ToBrep(True), identity)
             else:
-                return geometry(shape.ToBrep(True), triangles, lines, matrix)
+                return geometry(shape.ToBrep(True), triangles, lines)
         elif isinstance(shape, r.Curve):
             lines.append(curve_array(shape))
         else:
             builder.warnings[type(shape).__name__] += 1
 
     def add(item, matrix, path="", inherited=None, depth=0):
+        nonlocal cache_bytes
         attributes = item.Attributes
         original = originals.get(attributes.LayerIndex)
         if not attributes.Visible or not visible(original):
@@ -306,30 +372,57 @@ def read_rhino(project):
                 builder.warnings["Block reference"] += 1
                 return
             transform = np.asarray(shape.Xform.ToFloatArray(True), dtype=np.float64).reshape(4, 4)
-            for member in definition.GetObjectIds():
-                child = doc.Objects.FindId(member)
+            next_matrix = matrix @ transform
+            for child in block_members(shape.ParentIdefId):
                 if child:
-                    add(child, matrix @ transform, id, (color or layer.color, material), depth + 1)
+                    add(child, next_matrix, id, (color or layer.color, material), depth + 1)
             return
-        triangles, lines = [], []
-        cad = geometry(shape, triangles, lines, matrix)
-        if not triangles and not lines:
+        cached = block_geometry.get(attributes.Id) if depth else None
+        archived_mesh = None
+        if cached is None:
+            triangles, lines = [], []
+            warnings_before = builder.warnings.copy() if depth else None
+            archived_mesh = mesh_by_id.get(str(attributes.Id)) if isinstance(shape, r.Mesh) and not depth else None
+            if archived_mesh is None:
+                cad = geometry(shape, triangles, lines)
+            else:
+                triangles.append(archived_mesh)
+                cad = None
+            mesh = np.concatenate(triangles) if len(triangles) > 1 else (triangles[0] if triangles else empty_mesh)
+            curves = np.concatenate(lines) if len(lines) > 1 else (lines[0] if lines else empty_lines)
+            if depth and len(block_geometry) < 512 and cache_bytes + mesh.nbytes + curves.nbytes <= 64 * 1024 ** 2:
+                block_geometry[attributes.Id] = (mesh, curves, cad, builder.warnings - warnings_before)
+                cache_bytes += mesh.nbytes + curves.nbytes
+        else:
+            mesh, curves, cad, warnings = cached
+            builder.warnings.update(warnings)
+        if not len(mesh) and not len(curves):
             return
-
-        def transform(parts):
-            if not parts:
-                return []
-            coordinates = np.concatenate(parts)
-            return coordinates @ matrix[:3, :3].T + matrix[:3, 3] if depth else coordinates
 
         glazing = material.Transparency > .05 if material else glazing_name(layer.path)
-        builder.add(layer, attributes.Name or layer.path, transform(triangles), transform(lines),
-                    id=id, color=color, glazing=glazing, cad=cad)
+        if depth:
+            mesh = mesh @ matrix[:3, :3].T + matrix[:3, 3]
+            curves = curves @ matrix[:3, :3].T + matrix[:3, 3]
+        builder.add(layer, attributes.Name or layer.path, mesh, curves, id=id, color=color,
+                    glazing=glazing, cad=cad.instance(matrix) if depth and cad else cad,
+                    own_triangles=archived_mesh is not None)
 
-    identity = np.eye(4)
-    for item in doc.Objects:
-        if not item.Attributes.IsInstanceDefinitionObject:
-            add(item, identity)
+    def load_objects():
+        for item in doc.Objects:
+            if not item.Attributes.IsInstanceDefinitionObject:
+                add(item, identity)
+
+    load_objects()
+    # Only the drawing arrays and standalone B-rep copies are needed after import.
+    block_members.cache_clear()
+    block_geometry.clear()
+    mesh_by_id.clear()
+    definitions.clear()
+    materials.clear()
+    originals.clear()
+    parents.clear()
+    layers.clear()
+    del doc
     return builder.finish()
 
 

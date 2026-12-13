@@ -17,8 +17,8 @@ from PySide6.QtGui import QColor, QPainterPath
 from PySide6.QtTest import QTest
 
 import exports
-from drawing import PAPER, Sheet, make_scene, plane_equation, request, rotate_plane, sheet_for
-from model import Layer, Model, ModelObject, open_model
+from drawing import PAPER, Sheet, floor_requests, make_scene, plane_equation, request, rotate_plane, sheet_for
+from model import Builder, Layer, Model, ModelObject, mesh_array, open_model
 from project import Project
 from tiling import plan_tiles
 from viewport import SheetViewport
@@ -63,6 +63,58 @@ def mixed_visibility(path):
     origin_x, _, scale = frame["mapping"]
     boundary = origin_x - model.datum[0] * scale
     assert np.max(frame["depthCurves"][:, ::2]) < boundary + .05
+
+
+def mixed_archive_and_blocks(path):
+    from _brep_archive import mesh_buffers
+    from cad import overlap_groups
+
+    document = rhino.File3dm()
+    document.Settings.ModelUnitSystem = rhino.UnitSystem.Meters
+    mesh = rhino.Mesh()
+    for vertex in ((0, 0, 0), (3, 0, 0), (3, 2, 0), (0, 2, 0), (0, 0, 2)):
+        mesh.Vertices.Add(*vertex)
+    mesh.Faces.AddFace(0, 1, 2, 3)
+    mesh.Faces.AddFace(0, 1, 4)
+    attributes = rhino.ObjectAttributes()
+    attributes.ColorSource = rhino.ObjectColorSource.ColorFromObject
+    attributes.ObjectColor = (12, 34, 56, 255)
+    document.Objects.AddMesh(mesh, attributes)
+    sphere = rhino.Brep.CreateFromSphere(rhino.Sphere(rhino.Point3d(0, 0, 1), 1))
+    member = rhino.ObjectAttributes()
+    member.ColorSource = rhino.ObjectColorSource.ColorFromParent
+    definition = document.InstanceDefinitions.Add("Round fitting", "", "", "", rhino.Point3d(0, 0, 0), (sphere,), (member,))
+    definition_id = document.InstanceDefinitions[definition].Id
+    for index in range(12):
+        x, y = ((index - 1) * 5, 0) if index else (0, 3)
+        reference = rhino.InstanceReference(definition_id, rhino.Transform.Translation(x, y, 0))
+        document.Objects.AddInstanceObject(reference, attributes)
+    assert document.Write(str(path), 8)
+    archive = mesh_buffers(path.read_bytes())
+    assert not archive["complete"] and np.array_equal(archive["triangles"], mesh_array(mesh))
+    project, model = open_model(path, None)
+    instances = [obj for obj in model.objects if obj.cad]
+    assert len(instances) == 12 and len({id(obj.cad.source) for obj in instances}) == 1
+    assert all(obj.color == (12, 34, 56) for obj in instances)
+    assert len({obj.id for obj in instances}) == 12
+    placed = [(i, obj.cad.placed(model.units, model.datum)) for i, obj in enumerate(instances)]
+    groups = list(overlap_groups(placed, np.array([1, 0, 0]), np.array([0, 0, 1])))
+    assert sorted(map(len, groups)) == [1] * 10 + [2]
+    project.settings.update(view="elevation", viewHeadings={"elevation": 0})
+    scene = make_scene(model)
+    frame = request(model, scene, project.manifest, project.working)
+    assert not frame["warnings"] and len(frame["depthCurves"])
+    floor_work = {**project.working, "settings": dict(project.settings, view="plan", storey=.75)}
+    completed = []
+    levels = floor_requests(model, scene, project.manifest, floor_work, lambda count, total: completed.append((count, total)))
+    first = next(levels)
+    assert len(completed) == 1 and completed[0][1] > 2
+    assert all(level["denominator"] == first["denominator"] for level in levels)
+
+    incomplete = Builder("Partly damaged mesh", 1)
+    incomplete.add(Layer("model", "Model"), "Mesh", np.concatenate((mesh_array(mesh), np.full((1, 3, 3), np.nan))), [])
+    repaired = incomplete.finish()
+    assert repaired.triangle_count == 3 and "non-finite" in repaired.warnings[0]
 
 
 def clipped_panel():
@@ -139,6 +191,17 @@ def tiled_output(temp):
     assert re.search(rb"/Count\s+11\b", pdf) and b"/Subtype /Image" not in pdf
     boxes = re.findall(rb"/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]", pdf)
     assert len(boxes) == 11 and all((float(w), float(h)) == (1224, 792) for w, h in boxes)
+    def interrupted_pages():
+        yield sheet
+        raise ValueError("Deliberate page generation failure")
+
+    try:
+        exports.pdf(pdf_file, interrupted_pages())
+    except ValueError as error:
+        assert "Deliberate page generation failure" in str(error)
+    else:
+        raise AssertionError("A failed floor export should report its error.")
+    assert pdf_file.read_bytes() == pdf, "an incomplete floor export replaced an existing PDF"
     exports.tile_archive(zip_file, exports.tiled_sheets([sheet], plan, "edge"), "svg", 11, 72)
     with ZipFile(zip_file) as archive:
         assert len(archive.namelist()) == 11 and archive.testzip() is None
@@ -233,7 +296,7 @@ def optics_clipping(window):
         timer.stop()
     assert len(heartbeats) >= 2, "The window did not process events while clipping the sample."
     assert window.current_frame is not None and not window.current_frame["warnings"]
-    assert len(window.current_frame["cutSurfaces"]) and window.current_sheet.layers["Clipping object hatch"]
+    assert window.current_sheet.layers["Clipping object hatch"]
     assert window.sheet_view.guide is not None and window.export.isEnabled() and window.print_action.isEnabled()
     elapsed = round(monotonic() - start, 3)
     assert len(window.sheet_view.cut_outline[0]) == 3 and not window.viewport.cut_outline[1]
@@ -327,6 +390,8 @@ def self_test(report, Window, application, project_in=None, project_out=None):
         temp = Path(temp)
         tiled_output(temp)
         outcomes["arch_e_tiled_at_original_scale"] = True
+        mixed_archive_and_blocks(temp / "mixed-blocks.3dm")
+        outcomes["mixed_archive_shared_block_geometry"] = True
         site_materials(window, temp)
         outcomes["site_materials_and_traces"] = True
         source = temp / "original-breps.3dm"

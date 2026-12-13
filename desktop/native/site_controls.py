@@ -156,9 +156,9 @@ class SiteControls(QWidget):
             elif ready and mode == "trace" and not trace_matches(item["trace"], frame["camera"], frame["siteStation"]):
                 message = ("This trace belongs to a different view or cut position." if item["trace"] else
                            "Trace a profile on the sheet to get started.")
-            elif ready and mode == "trace" and kind == "water" and not any(data[0] == kind for data in frame["site"]):
+            elif ready and mode == "trace" and kind == "water" and kind not in frame["siteMarks"]:
                 message = "For a visible water fill, trace both banks at or above the water level and the basin below it."
-            elif ready and mode == "layer" and item["layer"] and not any(data[0] == kind for data in frame.get("site", [])):
+            elif ready and mode == "layer" and item["layer"] and kind not in frame["siteMarks"]:
                 message = "The selected layer has no visible intersection in this sheet."
             note.setText(message)
             form.setRowVisible(note, bool(message))

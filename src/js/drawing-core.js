@@ -29,6 +29,7 @@ function drawingGeometry(mesh, model) {
     lines = [],
     indices = new Map();
   const bodies = new Map();
+  const edgeKey = vertexPairKey((mesh.solid.length + mesh.glass.length) / 10);
   const bodyIds = groups.map((group) => {
     const body = drawingOutlineBody(group);
     if (!body) return 0;
@@ -45,7 +46,7 @@ function drawingGeometry(mesh, model) {
     return index;
   }
   function linkEdge(start, end, face) {
-    const key = Math.min(start, end) + ':' + Math.max(start, end);
+    const key = edgeKey(start, end);
     const edge = edges.get(key);
     if (edge) edge.faces.push(face);
     else edges.set(key, { start, end, faces: [face] });
@@ -70,8 +71,8 @@ function drawingGeometry(mesh, model) {
       const group = groupAtOffset(i);
       const face = {
         vertices: [a, b, c],
-        normal: data.slice(i + 3, i + 6),
-        color: data.slice(i + 6, i + 9),
+        normal: [data[i + 3], data[i + 4], data[i + 5]],
+        color: [data[i + 6], data[i + 7], data[i + 8]],
         component: parts[group],
         body: bodyIds[group],
         cutGroup: group,
