@@ -300,6 +300,9 @@ class SheetViewport(QWidget):
     handle_moved = Signal(object, float)
     handle_preview = Signal(object, float)
     handle_cancelled = Signal()
+    trace_changed = Signal()
+    trace_finished = Signal(list)
+    trace_cancelled = Signal()
 
     def __init__(self):
         super().__init__()
@@ -315,6 +318,9 @@ class SheetViewport(QWidget):
         self.cut_outline = None
         self.handle_hits = []
         self.drag_handle = None
+        self.trace_points = None
+        self.trace_cursor = None
+        self.setMouseTracking(True)
         self.setMinimumSize(270, 190)
 
     def set_sheet(self, sheet):
@@ -333,6 +339,36 @@ class SheetViewport(QWidget):
     def paper_origin(self):
         return QPointF((self.width() - self.sheet.width * self.factor) / 2,
                        (self.height() - self.sheet.height * self.factor) / 2)
+
+    def begin_trace(self):
+        self.trace_points = []
+        self.trace_cursor = None
+        self.setCursor(Qt.CursorShape.CrossCursor)
+        self.setFocus()
+        self.update()
+        self.trace_changed.emit()
+
+    def stop_trace(self):
+        if self.trace_points is None:
+            return
+        self.trace_points = self.trace_cursor = None
+        self.unsetCursor()
+        self.update()
+        self.trace_changed.emit()
+
+    def can_finish_trace(self):
+        return (self.trace_points is not None and len(self.trace_points) >= 2 and
+                abs(self.trace_points[-1].x() - self.trace_points[0].x()) > .001)
+
+    def finish_trace(self):
+        if self.can_finish_trace():
+            self.trace_finished.emit([[point.x(), point.y()] for point in self.trace_points])
+
+    def undo_trace_point(self):
+        if self.trace_points:
+            self.trace_points.pop()
+            self.update()
+            self.trace_changed.emit()
 
     def paintEvent(self, _event):
         with QPainter(self) as painter:
@@ -357,7 +393,23 @@ class SheetViewport(QWidget):
                 paint_cut_outline(painter, *self.cut_outline)
                 painter.restore()
             self.handle_hits = []
-            if self.guide:
+            if self.trace_points:
+                painter.save()
+                painter.setClipRect(sheet.drawing_rect)
+                pen = QPen(QColor("#53326f"), 2)
+                pen.setCosmetic(True)
+                painter.setPen(pen)
+                path = QPainterPath(self.trace_points[0])
+                for point in self.trace_points[1:]:
+                    path.lineTo(point)
+                if self.trace_cursor is not None:
+                    path.lineTo(self.trace_cursor)
+                painter.drawPath(path)
+                painter.setBrush(QColor("#efe6f4"))
+                for point in self.trace_points:
+                    painter.drawEllipse(point, 2.4 / self.factor, 2.4 / self.factor)
+                painter.restore()
+            if self.guide and self.trace_points is None:
                 painter.resetTransform()
                 center, axes = self.guide
                 centre = origin + (QPointF(*center) + movement) * self.factor
@@ -384,11 +436,25 @@ class SheetViewport(QWidget):
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton and self.sheet:
             point = event.position()
+            if self.trace_points is not None:
+                position = (point - self.paper_origin()) / self.factor
+                if self.sheet.drawing_rect.contains(position):
+                    points = self.trace_points
+                    direction = points[-1].x() - points[0].x() if points else 0
+                    if not points or direction * (position.x() - points[-1].x()) >= 0:
+                        points.append(position)
+                        self.update()
+                        self.trace_changed.emit()
+                return
             self.drag_handle = next((item for item in self.handle_hits if (item[0] - point).manhattanLength() < 11), None)
             if self.drag_handle is not None or self.sheet.drawing_rect.contains((point - self.paper_origin()) / self.factor):
                 self.mouse = point
 
     def mouseMoveEvent(self, event):
+        if self.trace_points is not None and self.sheet:
+            self.trace_cursor = (event.position() - self.paper_origin()) / self.factor
+            self.update()
+            return
         if self.mouse is not None:
             if self.drag_handle is None:
                 self.drag_delta = event.position() - self.mouse
@@ -425,6 +491,9 @@ class SheetViewport(QWidget):
             self.update()
 
     def mouseDoubleClickEvent(self, event):
+        if self.trace_points is not None:
+            self.finish_trace()
+            return
         self.mouse = None
         self.drag_handle = None
         self.drag_delta = QPointF()
@@ -432,6 +501,14 @@ class SheetViewport(QWidget):
             self.orbit.emit()
 
     def keyPressEvent(self, event):
+        if self.trace_points is not None:
+            if event.key() == Qt.Key.Key_Escape:
+                self.trace_cancelled.emit()
+            elif event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+                self.finish_trace()
+            elif event.key() == Qt.Key.Key_Backspace:
+                self.undo_trace_point()
+            return
         if event.key() == Qt.Key.Key_Escape and self.drag_handle is not None:
             self.mouse = self.drag_handle = None
             self.handle_cancelled.emit()

@@ -33,6 +33,8 @@ from model import open_model, read_model
 from project import MODEL_EXTENSIONS
 from progress import DrawingProgress
 from settings_search import SettingsSearch
+from site_controls import SiteControls
+from site_section import read_site_section
 from tiling import plan_tiles
 from updater import Updates
 from viewport import SheetViewport, Viewport
@@ -183,6 +185,7 @@ class Window(QMainWindow):
         self.source_path = None
         self.current_sheet = None
         self.current_frame = None
+        self.site_trace_kind = None
         self.active_cut = None
         self.cut_wires = {}
         self.importing = self.rendering = self.syncing = self.closing = False
@@ -395,6 +398,9 @@ class Window(QMainWindow):
         self.sheet_view.handle_moved.connect(self.move_handle)
         self.sheet_view.handle_preview.connect(self.preview_plane_handle)
         self.sheet_view.handle_cancelled.connect(self.sync_guide)
+        self.sheet_view.trace_changed.connect(self.sync_site_controls)
+        self.sheet_view.trace_finished.connect(self.finish_site_trace)
+        self.sheet_view.trace_cancelled.connect(self.cancel_site_trace)
         self.drawings.addWidget(self.viewport)
         self.drawings.addWidget(self.sheet_view)
         content.addWidget(self.drawings, 1)
@@ -407,7 +413,7 @@ class Window(QMainWindow):
         self.settings_search = SettingsSearch(self)
         inspector.addWidget(self.settings_search)
         self.tabs = QTabWidget()
-        self.tabs.currentChanged.connect(lambda: self.sync_guide())
+        self.tabs.currentChanged.connect(self.inspector_changed)
         inspector.addWidget(self.tabs, 1)
         split.addWidget(right)
         split.setSizes([224, 849, 343])
@@ -557,6 +563,14 @@ class Window(QMainWindow):
         appearance, fill = pane()
         self.cut_tabs.addTab(objects, "Objects")
         self.cut_tabs.addTab(appearance, "Fill and hatch")
+        site_area, site_form = pane()
+        self.site_controls = SiteControls()
+        self.site_controls.changed.connect(self.set_site_value)
+        self.site_controls.start_trace.connect(self.start_site_trace)
+        self.site_controls.trace_action.connect(self.site_trace_action)
+        site_form.addRow(self.site_controls)
+        self.cut_tabs.addTab(site_area, "Ground & water")
+        self.cut_tabs.currentChanged.connect(self.inspector_changed)
 
         form = property_group(cuts, "Clipping objects")
         self.volume_kind = combo({"box": "Rectangular prism", "spheroid": "Spheroid",
@@ -763,6 +777,15 @@ class Window(QMainWindow):
             ("Cut colour", self.cut_ink, "ink fill hatch colour"),
             ("Hatch spacing", self.hatch_spacing, "interval distance millimetres pattern", self.cut_treatment,
              "Choose a hatch treatment to set the spacing."),
+        ])
+        search.add("Cuts › Ground & water", ((self.tabs, 3), (self.cut_tabs, 2)), [
+            (f"{kind.capitalize()} {label}", fields[key], terms, fields["mode"], hint)
+            for kind, (_, fields, *_) in self.site_controls.groups.items()
+            for label, key, terms, hint in (
+                ("source", "mode", "terrain topography site basin waterline profile elevation", "Open an elevation or vertical section."),
+                ("boundary weight", "weight", "cut line thickness outline waterline", f"Choose a {kind} source to style its boundary."),
+                ("fill and hatch", "treatment", "poche material solid pattern", f"Choose a {kind} source to style its hatch."),
+            )
         ])
         search.add("Drawing Sheet › Toolbar", (), [("Drawing scale", self.scale, "ratio print match view 1:50 1:100 auto fit")])
 
@@ -1054,6 +1077,57 @@ class Window(QMainWindow):
             self.syncing = False
         self.update_cut_fields()
         self.sync_guide()
+        self.sync_site_controls()
+
+    def inspector_changed(self):
+        if self.tabs.tabText(self.tabs.currentIndex()) != "Cuts" or self.cut_tabs.currentIndex() != 2:
+            self.cancel_site_trace()
+        self.sync_guide()
+
+    def site_view_ready(self):
+        return (self.project is not None and self.view_mode == "draw" and not self.sheet_orbit and
+                self.current_frame is not None and self.current_frame.get("siteView", False))
+
+    def sync_site_controls(self):
+        ready = self.site_view_ready()
+        settings = self.project.settings.get("siteSection") if self.project else None
+        self.site_controls.sync(self.model, self.current_frame, settings, ready, self.site_trace_kind,
+                                self.sheet_view.can_finish_trace(), len(self.sheet_view.trace_points or []),
+                                ready and not self.rendering and not self.render_timer.isActive())
+
+    def set_site_value(self, kind, key, value):
+        if not self.site_view_ready():
+            return
+        settings = read_site_section(self.project.settings.get("siteSection"))
+        settings[kind][key] = value
+        self.project.settings["siteSection"] = settings
+        self.queue_sheet()
+
+    def start_site_trace(self, kind):
+        if self.site_view_ready() and not self.rendering and not self.render_timer.isActive():
+            self.site_trace_kind = kind
+            self.sheet_view.begin_trace()
+
+    def cancel_site_trace(self):
+        self.site_trace_kind = None
+        self.sheet_view.stop_trace()
+
+    def finish_site_trace(self, points):
+        if self.site_trace_kind and self.site_view_ready():
+            frame = self.current_frame
+            origin_x, origin_y, scale = frame["mapping"]
+            self.set_site_value(self.site_trace_kind, "trace", {
+                "az": frame["camera"]["az"], "station": frame["siteStation"],
+                "points": [[(x - origin_x) / scale, (origin_y - y) / scale] for x, y in points],
+            })
+
+    def site_trace_action(self, action):
+        if action == "finish":
+            self.sheet_view.finish_trace()
+        elif action == "undo":
+            self.sheet_view.undo_trace_point()
+        else:
+            self.cancel_site_trace()
 
     def display_mode_actions(self, drawing):
         self.workspace_title.setText("Sheet orbit" if self.sheet_orbit else "Drawing sheet" if drawing else "Model space")
@@ -1265,6 +1339,7 @@ class Window(QMainWindow):
     def toggle_sheet_orbit(self):
         if self.view_mode != "draw" or not self.project:
             return
+        self.cancel_site_trace()
         self.sheet_orbit = not self.sheet_orbit
         if self.sheet_orbit:
             self.previous_camera = self.viewport.camera.copy()
@@ -1521,11 +1596,13 @@ class Window(QMainWindow):
         self.queue_sheet()
 
     def queue_sheet(self):
+        self.cancel_site_trace()
         self.revision += 1
         if self.view_mode == "draw":
             self.export.setEnabled(False)
             self.print_action.setEnabled(False)
             self.render_timer.start()
+        self.sync_site_controls()
 
     def render(self):
         if not self.model or self.view_mode != "draw" or self.rendering:
@@ -1554,11 +1631,13 @@ class Window(QMainWindow):
                 self.current_frame = frame
             except (ValueError, TypeError, RuntimeError) as error:
                 self.status_bar(f"Could not draw the sheet. {error}")
+                self.sync_site_controls()
                 return
             self.sheet_view.set_sheet(self.current_sheet)
             self.refresh_annotations()
             self.display_mode_actions(True)
             self.sync_guide()
+            self.sync_site_controls()
             warning = f" · {frame['warnings'][0]}" if frame["warnings"] else ""
             self.status_bar(f"{title_for(model, self.project.working)[2]} · 1:{self.current_sheet.denominator}{warning}")
 

@@ -175,6 +175,11 @@
 #drawingPlaneGuides [data-plane-move]:focus .plane-guide-grip { fill: #e6fb57; }
 .plane-rotate-ring { fill: none; stroke: #754398; stroke-width: 2; pointer-events: stroke; }
 .plane-rotate-grip { fill: #e6fb57; stroke: #53326f; stroke-width: 1.5; }
+.drawing-sheet[data-site-tracing='true'], .drawing-sheet[data-site-tracing='true'] * { cursor: crosshair; }
+.site-material { min-width: 0; margin-block: 8px; padding: 8px; border: 1px solid var(--control-border); }
+.site-material legend { padding-inline: 4px; font-weight: 650; }
+.site-material .drawing-view-field { margin-block: 5px; }
+.site-material details { margin-block-start: 6px; }
 [data-plane-rotate] { cursor: grab; outline: none; }
 [data-plane-rotate]:focus .plane-rotate-ring, [data-plane-rotate]:hover .plane-rotate-ring { stroke-width: 4; }
 .clipping-objects:not([hidden]) { display: grid; gap: 8px; }

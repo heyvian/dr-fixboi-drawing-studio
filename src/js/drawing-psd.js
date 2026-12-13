@@ -22,6 +22,7 @@ function drawingPsdGroup(layer) {
   if (name === 'Paper') return '';
   if (name === 'Title and scale' || name === 'Floor labels' || name === 'Tile assembly') return 'Sheet annotations';
   if (name === 'Colour fills' || name === 'Surface texture') return 'Surfaces';
+  if (/^(Ground|Water) (fill|hatch|boundary)$/.test(name)) return 'Ground and water';
   if (name.startsWith('Cut ') || name === 'Section cuts') return 'Sections';
   if (name.startsWith('Pen ') || name.startsWith('Rhino print width')) return 'Pen weights';
   return 'Outlines and ground';

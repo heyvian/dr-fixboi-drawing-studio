@@ -32,6 +32,8 @@
     drawingSectionLensNumber: ['Perspective lens', 'focal length mm', 'drawingSectionProjection', 'Choose Section perspective to adjust the lens.'],
     drawingCutTreatment: ['Cut fill and hatch', 'cut solids poche treatment pattern crosshatch diagonal solid', 'drawingVolumeKind', 'Add a cut to choose how to fill or hatch exposed faces.'],
     drawingHatchSpacing: ['Hatch spacing', 'interval distance millimetres pattern', 'drawingCutTreatment', 'Choose a hatch treatment to set its spacing.'],
+    siteGroundMode: ['Ground source', 'terrain earth soil grade topography elevation ground line ground hatch', 'siteSectionControls', 'Open an Elevation or a vertical section to add ground.'],
+    siteWaterMode: ['Water source', 'waterline water level basin canal pond lake water hatch', 'siteSectionControls', 'Open an Elevation or a vertical section to add water.'],
     drawingStorey: ['Storey height', 'floor levels plan set'],
     drawingPlanSheet: ['Plans on sheet', 'floor set plans layout', 'drawingPaper', 'Switch the drawing to Plan to arrange floor plans.'],
   };

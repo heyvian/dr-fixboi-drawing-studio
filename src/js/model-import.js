@@ -226,6 +226,15 @@ class ModelBuilder {
         return Array.from({ length: object.tris.length / 9 }, (_, index) =>
           [0, 3, 6].map((vertex) => toDrawing(object.tris, index * 9 + vertex)));
       },
+      *siteMeshes(key) {
+        for (const { layer, tris } of builder.objects) {
+          if (!tris.length || builder.layers[layer].key !== key) continue;
+          yield (function* () {
+            for (let start = 0; start < tris.length; start += 9)
+              yield [toDrawing(tris, start), toDrawing(tris, start + 3), toDrawing(tris, start + 6)];
+          })();
+        }
+      },
       // Build the flat vertex buffers drawingGeometry() reads, honouring layer visibility and colour.
       // Each vertex is 10 floats: position (3), normal (3) and colour (4). Triangles go to 'solid'
       // (or 'glass' for glazing objects) and segments to 'lines'. 'groups' records where each Rhino
