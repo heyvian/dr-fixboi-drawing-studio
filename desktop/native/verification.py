@@ -8,6 +8,7 @@ import re
 import sys
 from tempfile import TemporaryDirectory
 from time import monotonic, perf_counter, sleep
+from zipfile import ZipFile
 
 import numpy as np
 import rhino3dm as rhino
@@ -16,9 +17,10 @@ from PySide6.QtGui import QColor, QPainterPath
 from PySide6.QtTest import QTest
 
 import exports
-from drawing import Sheet, make_scene, request, sheet_for
+from drawing import PAPER, Sheet, make_scene, plane_equation, request, rotate_plane, sheet_for
 from model import Layer, Model, ModelObject, open_model
 from project import Project
+from tiling import plan_tiles
 from viewport import SheetViewport
 
 
@@ -116,6 +118,47 @@ def close_geometry():
                             (1.26, [[-4, -3], [-.5, .5], [3, 4]])):
             spans = (ink[np.isclose(ink[:, 1], origin_y - y * scale)][:, [0, 2]] - origin_x) / scale
             assert spans.shape == (len(expected), 2) and np.allclose(spans, expected, atol=.03), (quality, y, spans)
+
+
+def tiled_output(temp):
+    short, long = PAPER["arch-e"]
+    sheet = Sheet(long, short, QColor("#ffffff"), "Tiling test", 100)
+    stroke = QPainterPath()
+    stroke.moveTo(12, 12)
+    stroke.lineTo(long - 30, short - 30)
+    sheet.add("Pen 1", stroke, QColor("#000000"), .2)
+    options = (*PAPER["tabloid"], 6.4, 12.7)
+    plan = plan_tiles(long, short, *options[:2], "auto", *options[2:])
+    reference = plan_tiles(long, short, *options[:2], "landscape", *options[2:])
+    assert plan.mixed and len(plan.tiles) == 11 and len(reference.tiles) == 12
+    assert abs(sum(tile.trim_width * tile.trim_height for tile in plan.tiles) - long * short) < .01
+    assert all(tile.width >= tile.trim_width and tile.height >= tile.trim_height for tile in plan.tiles)
+    pdf_file, zip_file = temp / "tiled.pdf", temp / "tiles.zip"
+    exports.pdf(pdf_file, exports.tiled_sheets([sheet], plan, "full"))
+    pdf = pdf_file.read_bytes()
+    assert re.search(rb"/Count\s+11\b", pdf) and b"/Subtype /Image" not in pdf
+    boxes = re.findall(rb"/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]", pdf)
+    assert len(boxes) == 11 and all((float(w), float(h)) == (1224, 792) for w, h in boxes)
+    exports.tile_archive(zip_file, exports.tiled_sheets([sheet], plan, "edge"), "svg", 11, 72)
+    with ZipFile(zip_file) as archive:
+        assert len(archive.namelist()) == 11 and archive.testzip() is None
+        first = archive.read(archive.namelist()[0])
+        assert b"clipPath" in first and b"Tile assembly" in first
+    psd_file = temp / "tile.psd"
+    exports.psd(psd_file, next(exports.tiled_sheets([sheet], plan, "none")), 72)
+    from psd_tools import PSDImage
+    assert PSDImage.open(psd_file).size == (1224, 792)
+
+
+def plane_rotation():
+    # Rotate about a non-origin point of a floor-based cut and keep the same pivot.
+    plane = {"axis": "horizontal", "floor": 2, "angle": 0, "offset": 1, "flip": True}
+    pivot = np.array([2., 8., -3.])
+    sloped = rotate_plane(plane, {"az": pi / 2, "el": 0}, pi / 4, pivot, 3.5)
+    eq = plane_equation(sloped, 3.5)
+    assert np.isclose(np.array(eq[:3]) @ pivot, eq[3]) and np.isclose(sloped["tilt"], 45)
+    yawed = rotate_plane({"axis": "vertical", "angle": 0, "offset": 2}, {"az": 0, "el": pi / 2}, pi / 4, pivot, 3.5)
+    assert not np.isclose(yawed["angle"], 0) and abs(yawed["tilt"]) < 1e-7
 
 
 def sheet_pan_preview():
@@ -220,6 +263,8 @@ def self_test(report, Window, application, project_in=None, project_out=None):
     outcomes["clean_clipped_panel_and_fixed_paper_pan"] = True
     close_geometry()
     outcomes["close_geometry_visibility"] = True
+    plane_rotation()
+    outcomes["plane_gumball_pivot"] = True
     if project_in is not None:
         original = Project.read(project_in)
         window.open_path(project_in)
@@ -234,6 +279,8 @@ def self_test(report, Window, application, project_in=None, project_out=None):
         outcomes["cross_platform_project"] = True
     with TemporaryDirectory(prefix="native-drawing-studio-") as temp:
         temp = Path(temp)
+        tiled_output(temp)
+        outcomes["arch_e_tiled_at_original_scale"] = True
         source = temp / "original-breps.3dm"
         rhino_fixture(source)
         window.open_path(source)

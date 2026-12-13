@@ -45,13 +45,15 @@ function feedbackOrigin() {
 
 async function build() {
   const feedback = feedbackOrigin();
-  await mkdir(path.join(site, 'tools'), { recursive: true });
+  await Promise.all([mkdir(path.join(site, 'tools'), { recursive: true }), mkdir(vendor, { recursive: true })]);
   await Promise.all([
     ...['site.webmanifest', 'src', 'wiki', 'tools/Poly-Nation-SVG-to-Layers.jsx'].map((name) =>
       cp(path.join(root, name), path.join(site, name), { recursive: true })),
     copyPackageFiles('rhino3dm', ['rhino3dm.module.min.js', 'rhino3dm.wasm', 'README.md']),
     copyPackageFiles('web-ifc', ['web-ifc-api.js', 'web-ifc.wasm', 'LICENSE.md']),
     copyPackageFiles('@gltf-transform/core', ['LICENSE.md'], 'gltf'),
+    cp(path.join(root, 'node_modules/fflate/umd/index.js'), path.join(vendor, 'fflate.js')),
+    cp(path.join(root, 'node_modules/fflate/LICENSE'), path.join(vendor, 'fflate.LICENSE')),
     esbuild.build({
       stdin: { contents: "export { WebIO } from '@gltf-transform/core';", resolveDir: root },
       target: 'es2022', bundle: true, platform: 'browser', format: 'esm', minify: true, external: ['node:*'],

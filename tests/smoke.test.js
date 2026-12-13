@@ -1255,6 +1255,32 @@ const { version } = require('../package.json');
     });
     assert.deepEqual(thinFace, { samples: false, hidden: true, inFront: false, beside: false },
       'a face thinner than one raster sample still hides the stroke behind it');
+
+    await depthPage.click('#modeDraw');
+    await depthPage.click('#paperTab');
+    await depthPage.selectOption('#drawingPaper', 'arch-e');
+    await depthPage.click('#openSheetExport');
+    await depthPage.click('#exportPdfTab');
+    await depthPage.check('#exportTiles');
+    assert.match(await depthPage.textContent('#exportTileSummary'), /11 pages/);
+    await depthPage.selectOption('#exportTileLayout', 'landscape');
+    assert.match(await depthPage.textContent('#exportTileSummary'), /12 pages/);
+    await depthPage.selectOption('#exportTileLayout', 'auto');
+    const [tiles] = await Promise.all([depthPage.waitForEvent('download'), depthPage.click('#confirmSheetExport')]);
+    const pdf = await fs.promises.readFile(await tiles.path(), 'latin1');
+    assert.match(pdf, /\/Count 11\b/);
+    assert.match(pdf, /\/MediaBox \[0 0 1224\.?0* 792\.?0*\]/);
+    assert(!pdf.includes('/Subtype /Image'), 'the tiled PDF stays vector');
+
+    await depthPage.click('[data-sheet-view="plan"]');
+    await depthPage.click('#clipMenuToggle');
+    await depthPage.click('#addDrawingPlane');
+    await depthPage.selectOption('#drawingPlaneAxis', 'vertical');
+    const rotation = depthPage.locator('[data-plane-rotate]');
+    await rotation.waitFor();
+    const previous = await depthPage.inputValue('#drawingPlaneAngle');
+    await rotation.press('Shift+ArrowRight');
+    assert.notEqual(await depthPage.inputValue('#drawingPlaneAngle'), previous, 'the plan gumball can rotate a vertical cut');
   } finally {
     await depthPage.close();
   }

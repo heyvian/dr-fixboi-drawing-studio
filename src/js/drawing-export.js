@@ -118,10 +118,10 @@ function convertDrawingSvgToPoints(root) {
 // Let the browser paint status before geometry preparation and the synchronous encoding step.
 const yieldForDrawingOutput = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
 
-function loadDrawingExportScript(name, errorMessage) {
+function loadDrawingExportScript(name, errorMessage, directory = 'src/vendor/') {
   return new Promise((resolve, reject) => {
     const script = document.createElement('script');
-    script.src = 'src/vendor/' + name;
+    script.src = directory + name;
     script.onload = resolve;
     script.onerror = () => {
       script.remove();
@@ -132,7 +132,7 @@ function loadDrawingExportScript(name, errorMessage) {
 }
 
 let pdfTools;
-async function createBluebeamPdf(pages, { width, height }, title, signal, report) {
+async function createBluebeamPdf(pages, { width, height }, title, signal, report, count = pages.length) {
   const loadScript = (name) => loadDrawingExportScript(name, 'The PDF exporter could not be loaded.');
   pdfTools ??= (async () => {
     if (!window.jspdf?.jsPDF) await loadScript('jspdf.umd.min.js');
@@ -150,14 +150,122 @@ async function createBluebeamPdf(pages, { width, height }, title, signal, report
     format: [width, height],
     compress: true
   });
-  pdf.setProperties({ title: pages[0].querySelector('title')?.textContent ?? title, creator: 'Drawing Studio' });
-  for (const [index, page] of pages.entries()) {
+  pdf.setProperties({ title, creator: 'Drawing Studio' });
+  let index = 0;
+  for (const page of pages) {
     signal.throwIfAborted();
     if (index) pdf.addPage([width, height], orientation);
-    report(`Writing PDF page ${index + 1} of ${pages.length}…`);
+    else pdf.setProperties({ title: page.querySelector('title')?.textContent ?? title });
+    report(`Writing PDF page ${++index} of ${count}…`);
     await yieldForDrawingOutput();
     signal.throwIfAborted();
     await pdf.svg(page, { x: 0, y: 0, width, height, loadExternalStyleSheets: false });
   }
   return pdf.output('blob');
+}
+
+function* tiledDrawingPages(sheets, plan, marks) {
+  for (const [sheetIndex, sheet] of sheets.entries())
+    for (const [tileIndex, tile] of plan.tiles.entries())
+      yield tileDrawingPage(sheet, plan, tile, marks, sheetIndex, tileIndex);
+}
+
+function tileDrawingPage(source, plan, tile, marks, sheetIndex, tileIndex) {
+  const { pageWidth, pageHeight, margin } = plan;
+  const unit = DRAWING_PIXELS_PER_INCH / 25.4;
+  const pt = (value) => value * unit;
+  function element(name, attributes = {}) {
+    const node = document.createElementNS(source.namespaceURI, name);
+    for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+    return node;
+  }
+  const page = source.cloneNode(false);
+  page.setAttribute('x', '0');
+  page.setAttribute('y', '0');
+  page.setAttribute('width', pageWidth / 25.4 + 'in');
+  page.setAttribute('height', pageHeight / 25.4 + 'in');
+  page.setAttribute('viewBox', `0 0 ${pt(pageWidth)} ${pt(pageHeight)}`);
+  const clipId = `tile-crop-${sheetIndex}-${tileIndex}`,
+    definitions = element('defs'), clip = element('clipPath', { id: clipId });
+  const anchor = `translate(${pt(tile.rotated ? pageWidth - margin : margin)} ${pt(margin)})${tile.rotated ? ' rotate(90)' : ''}`;
+  const translate = `translate(${pt(-tile.x)} ${pt(-tile.y)})`;
+  clip.append(element('rect', tile.rotated
+    ? { x: pt(pageWidth - margin - tile.height), y: pt(margin), width: pt(tile.height), height: pt(tile.width) }
+    : { x: pt(margin), y: pt(margin), width: pt(tile.width), height: pt(tile.height) }));
+  definitions.append(clip);
+  page.append(definitions);
+
+  for (const child of source.children) {
+    if (child.localName === 'title' || child.localName === 'defs') {
+      page.append(child.cloneNode(true));
+      continue;
+    }
+    if (child.dataset.layer === 'Paper') {
+      const paper = child.cloneNode(false);
+      paper.append(element('rect', { width: pt(pageWidth), height: pt(pageHeight),
+        fill: child.firstElementChild.getAttribute('fill') }));
+      page.append(paper);
+      continue;
+    }
+    const named = child.localName === 'g' && child.hasAttribute('data-layer');
+    const layer = named ? child.cloneNode(false) : element('g');
+    const cropped = element('g', { 'clip-path': `url(#${clipId})` });
+    const shifted = element('g', { transform: `${anchor} ${translate}` });
+    shifted.append(...(named ? [...child.childNodes] : [child]).map((node) => node.cloneNode(true)));
+    cropped.append(shifted);
+    layer.append(cropped);
+    page.append(layer);
+  }
+
+  const assembly = element('g', { id: 'PN_Tile_assembly', 'data-layer': 'Tile assembly' });
+  const inkNS = 'http://www.inkscape.org/namespaces/inkscape';
+  assembly.setAttributeNS(inkNS, 'inkscape:groupmode', 'layer');
+  assembly.setAttributeNS(inkNS, 'inkscape:label', 'Tile assembly');
+  const trim = element('g', { transform: anchor });
+  const [maxWidth, maxHeight] = tile.rotated ? [pageHeight, pageWidth] : [pageWidth, pageHeight];
+  const lines = tileTrimLines(tile, maxWidth - 2 * margin, maxHeight - 2 * margin, margin, marks);
+  if (lines.length) {
+    const d = lines.map(([a, b, c, d]) => `M${pt(a)} ${pt(b)}L${pt(c)} ${pt(d)}`).join('');
+    trim.append(element('path', { d, fill: 'none', stroke: marks === 'full' ? '#999999' : '#555555', 'stroke-width': pt(.15) }));
+    assembly.append(trim);
+  }
+  if (margin >= 4) {
+    const label = element('text', { x: pt(margin), y: pt(pageHeight - margin + 2.9), fill: '#555555', 'font-size': pt(2.4) });
+    label.textContent = `Tile ${tileIndex + 1} / ${plan.tiles.length}   |   Sheet ${sheetIndex + 1}`;
+    assembly.append(label);
+  }
+  if (assembly.hasChildNodes()) page.append(assembly);
+  outlineDrawingLabels(page);
+  return page;
+}
+
+let tileZipTools;
+async function createTileArchive(pages, count, kind, name, paper, ppi, signal, report) {
+  tileZipTools ??= loadDrawingExportScript('fflate.js', 'The tile archive writer could not be loaded.', 'vendor/').catch((error) => {
+    tileZipTools = null;
+    throw error;
+  });
+  await tileZipTools;
+  const { Zip, ZipDeflate, ZipPassThrough, strToU8 } = window.fflate;
+  const chunks = [];
+  const archive = new Zip((error, data) => {
+    if (error) throw error;
+    chunks.push(data);
+  });
+  let index = 0;
+  for (const page of pages) {
+    report(`Writing tile ${index + 1} of ${count}…`);
+    await yieldForDrawingOutput();
+    signal.throwIfAborted();
+    const entryName = `${name}-tile-${tileFileSuffix(index++, count)}.${kind}`;
+    const file = kind === 'svg'
+      ? strToU8(new XMLSerializer().serializeToString(convertDrawingSvgToPoints(page)))
+      : await createDrawingPsd(page, paper, ppi, signal, (progress) => report(`Tile ${index} of ${count} · ${progress}`),
+        { allowEmpty: true });
+    const entry = kind === 'svg' ? new ZipDeflate(entryName, { level: 2 }) : new ZipPassThrough(entryName);
+    archive.add(entry);
+    entry.push(file, true);
+  }
+  archive.end();
+  return new Blob(chunks, { type: 'application/zip' });
 }

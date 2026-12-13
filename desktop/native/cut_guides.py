@@ -25,13 +25,13 @@ def volume_wire(volume, model_wire):
     return rings
 
 
-def plane_wire(normal, level, model):
+def plane_wire(normal, level, model, pivot=None):
     midpoint = (model.low + model.high) / 2
-    centre = midpoint + normal * (level - normal @ midpoint)
-    if abs(normal[1]) > .5:
-        right, up = np.array([[1, 0, 0], [0, 0, 1]])
-    else:
-        right, up = np.array([normal[2], 0, -normal[0]]), np.array([0, 1, 0])
+    centre = midpoint + normal * (level - normal @ midpoint) if pivot is None else pivot
+    right = np.array([normal[2], 0, -normal[0]])
+    length = np.linalg.norm(right)
+    right = right / length if length > 1e-7 else np.array([1, 0, 0])
+    up = np.cross(normal, right)
     radii = np.maximum((model.high - model.low) * .55, .025)
     side = right * (np.abs(right) @ radii)
     vertical = up * (np.abs(up) @ radii)

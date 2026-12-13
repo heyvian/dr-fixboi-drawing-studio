@@ -1,19 +1,26 @@
 """Write editable SVG, vector PDF, and Photoshop layers from the same native sheet."""
+from itertools import chain
 from pathlib import Path
 from math import ceil, floor
 import re
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 import xml.etree.ElementTree as ET
+from zipfile import ZipFile, ZIP_DEFLATED
 
 from PySide6.QtCore import QMarginsF, QRectF, QSizeF
-from PySide6.QtGui import QImage, QPageLayout, QPageSize, QPainter, QPainterPath, QPdfWriter, QTransform
+from PySide6.QtGui import QColor, QFont, QImage, QPageLayout, QPageSize, QPainter, QPainterPath, QPdfWriter, QTransform
 from PySide6.QtPrintSupport import QPrintDialog, QPrinter
 from PySide6.QtWidgets import QDialog
+
+from drawing import Sheet
+from tiling import trim_lines
 
 PSD_MAX_PIXELS = 48_000_000
 
 
 def draw_pages(device, sheets, *, paper=True, annotations=True):
-    size = sheets[0]
+    sheets = iter(sheets)
+    size = next(sheets)
     page = QPageSize(QSizeF(size.width, size.height), QPageSize.Unit.Millimeter, "Drawing Studio",
                      QPageSize.SizeMatchPolicy.ExactMatch)
     device.setPageLayout(QPageLayout(page, QPageLayout.Orientation.Portrait, QMarginsF(),
@@ -22,7 +29,7 @@ def draw_pages(device, sheets, *, paper=True, annotations=True):
     if not painter.begin(device):
         raise OSError("Could not start printing the drawing.")
     try:
-        for index, sheet in enumerate(sheets):
+        for index, sheet in enumerate(chain((size,), sheets)):
             if index and not device.newPage():
                 raise OSError("Could not write the next sheet.")
             painter.save()
@@ -35,23 +42,98 @@ def draw_pages(device, sheets, *, paper=True, annotations=True):
 
 
 def pdf(path, sheets, *, paper=True, annotations=True):
+    sheets = iter(sheets)
+    first = next(sheets)
     device = QPdfWriter(str(path))
     device.setResolution(720)
-    device.setTitle(sheets[0].title)
+    device.setTitle(first.title)
     device.setCreator("Dr. FixBoi’s Drawing Studio")
-    draw_pages(device, sheets, paper=paper, annotations=annotations)
+    draw_pages(device, chain((first,), sheets), paper=paper, annotations=annotations)
     if Path(path).stat().st_size < 500:
         raise OSError("The drawing PDF could not be written.")
 
 
 def printer(parent, sheets):
+    sheets = iter(sheets)
+    first = next(sheets)
     device = QPrinter(QPrinter.PrinterMode.HighResolution)
-    page = QPageSize(QSizeF(sheets[0].width, sheets[0].height), QPageSize.Unit.Millimeter,
+    if isinstance(first, TiledSheet):
+        device.setFullPage(True)
+    page = QPageSize(QSizeF(first.width, first.height), QPageSize.Unit.Millimeter,
                      "Drawing Studio", QPageSize.SizeMatchPolicy.ExactMatch)
     device.setPageSize(page)
     dialog = QPrintDialog(device, parent)
     if dialog.exec() == QDialog.DialogCode.Accepted:
-        draw_pages(device, sheets)
+        draw_pages(device, chain((first,), sheets))
+
+
+class TiledSheet(Sheet):
+    def __init__(self, source, plan, tile, marks, label):
+        super().__init__(plan.width, plan.height, source.paper, source.title, source.denominator)
+        margin = plan.margin
+        transform = QTransform()
+        transform.translate(plan.width - margin if tile.rotated else margin, margin)
+        if tile.rotated:
+            transform.rotate(90)
+        trim = QPainterPath()
+        w, h = (plan.height, plan.width) if tile.rotated else (plan.width, plan.height)
+        for x1, y1, x2, y2 in trim_lines(tile, w - 2 * margin, h - 2 * margin, margin, marks):
+            trim.moveTo(x1, y1)
+            trim.lineTo(x2, y2)
+        local_trim = transform.map(trim)
+        transform.translate(-tile.x, -tile.y)
+        source_rect = QRectF(tile.x, tile.y, tile.width, tile.height)
+        self.crop = transform.mapRect(source_rect)
+        self.artwork_clip = transform.mapRect(source_rect.intersected(source.drawing_rect))
+        for name, entries in source.layers.items():
+            for mark in entries:
+                padding = mark.width / 2 + .01
+                bounds = mark.path.boundingRect().adjusted(-padding, -padding, padding, padding)
+                if source_rect.intersects(bounds):
+                    self.add(name, transform.map(mark.path), mark.color, mark.width)
+        self.add("Tile assembly", local_trim, QColor("#999999" if marks == "full" else "#555555"), .15)
+        if margin >= 4:
+            font = QFont("Sans Serif")
+            font.setPixelSize(24)
+            caption = QPainterPath()
+            caption.addText(0, 0, font, label)
+            caption = QTransform.fromScale(.1, .1).map(caption)
+            caption.translate(margin, self.height - margin + 2.9)
+            self.add("Tile assembly", caption, QColor("#555555"))
+
+    def layer_clip(self, name):
+        if name == "Tile assembly":
+            return None
+        if name == "Title and scale":
+            return self.crop
+        return self.artwork_clip
+
+
+def tiled_sheets(sheets, plan, marks):
+    for floor, sheet in enumerate(sheets, 1):
+        for index, tile in enumerate(plan.tiles, 1):
+            label = f"Tile {index} / {len(plan.tiles)}   |   Sheet {floor}   |   1:{sheet.denominator}"
+            yield TiledSheet(sheet, plan, tile, marks, label)
+
+
+def tile_archive(path, sheets, kind, count, ppi, **options):
+    target = Path(path)
+    with NamedTemporaryFile(dir=target.parent, suffix=".zip", delete=False) as pending:
+        archive = Path(pending.name)
+    try:
+        with TemporaryDirectory() as staging, ZipFile(archive, "w", ZIP_DEFLATED, compresslevel=2) as output:
+            for index, sheet in enumerate(sheets, 1):
+                name = f"{target.stem}-tile-{index:0{max(2, len(str(count)))}d}.{kind}"
+                tile = Path(staging, name)
+                if kind == "svg":
+                    svg(tile, sheet, **options)
+                else:
+                    psd(tile, sheet, ppi, **options)
+                output.write(tile, name)
+                tile.unlink()
+        archive.replace(target)
+    finally:
+        archive.unlink(missing_ok=True)
 
 
 def path_data(path):
@@ -91,9 +173,7 @@ def svg(path, sheet, *, paper=True, annotations=True):
         ET.SubElement(layer, "rect", width=str(width), height=str(height), fill=sheet.paper.name())
         order += 1
     defs = ET.SubElement(root, "defs")
-    clip = ET.SubElement(defs, "clipPath", id="drawing-area")
-    ET.SubElement(clip, "rect", x=str(8 * points_per_mm), y=str(8 * points_per_mm),
-                  width=str((sheet.width - 16) * points_per_mm), height=str((sheet.height - 24) * points_per_mm))
+    clips = {}
     for name, marks in sheet.layers.items():
         if name == "Title and scale" and not annotations:
             continue
@@ -102,7 +182,16 @@ def svg(path, sheet, *, paper=True, annotations=True):
         attributes = {"id": f"PN_{order:02d}_{slug}", "data-layer": name,
                       layer_ns + "groupmode": "layer", layer_ns + "label": name}
         layer = ET.SubElement(root, "g", attributes)
-        strokes = layer if name == "Title and scale" else ET.SubElement(layer, "g", {"clip-path": "url(#drawing-area)"})
+        strokes = layer
+        if (crop := sheet.layer_clip(name)) is not None:
+            bounds = crop.getRect()
+            if bounds not in clips:
+                clip_id = "drawing-area" if not clips else f"drawing-area-{len(clips)}"
+                clips[bounds] = clip_id
+                clip = ET.SubElement(defs, "clipPath", id=clip_id)
+                ET.SubElement(clip, "rect", {key: str(value * points_per_mm)
+                              for key, value in zip(("x", "y", "width", "height"), bounds)})
+            strokes = ET.SubElement(layer, "g", {"clip-path": f"url(#{clips[bounds]})"})
         for mark in marks:
             style = {"d": path_data(transform.map(mark.path))}
             if mark.width:
@@ -149,6 +238,8 @@ def psd(path, sheet, ppi=300, *, paper=True, annotations=True):
         for mark in marks:
             padding = max(.1, mark.width * 2)
             bounds = bounds.united(mark.path.boundingRect().adjusted(-padding, -padding, padding, padding))
+        if (clip := sheet.layer_clip(name)) is not None:
+            bounds = bounds.intersected(clip)
         left, top = max(0, floor(bounds.left() * scale)), max(0, floor(bounds.top() * scale))
         right, bottom = min(size[0], ceil(bounds.right() * scale)), min(size[1], ceil(bounds.bottom() * scale))
         dimensions = right - left, bottom - top
@@ -164,7 +255,7 @@ def psd(path, sheet, ppi=300, *, paper=True, annotations=True):
         pixels = Image.frombytes("RGBA", dimensions, bytes(image.constBits()))
         group_name = ("Pen weights" if name.startswith(("Pen ", "Rhino print width")) else
                       "Sections" if name.startswith(("Section", "Clipping object")) else
-                      "Sheet annotations" if name == "Title and scale" else "Surfaces")
+                      "Sheet annotations" if name in ("Title and scale", "Tile assembly") else "Surfaces")
         if group_name not in groups:
             groups[group_name] = Group.new(document, group_name)
         PixelLayer.frompil(pixels, groups[group_name], name, top=top, left=left)
