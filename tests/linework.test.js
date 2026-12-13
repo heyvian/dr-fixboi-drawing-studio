@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const renderer = ['util.js', 'project-file.js', 'contrast.js', 'drawing-raster.js', 'drawing-core.js', 'drawing-volumes.js', 'drawing-render.js']
+const renderer = ['util.js', 'project-file.js', 'contrast.js', 'drawing-raster.js', 'drawing-core.js', 'drawing-volumes.js', 'drawing-site.js', 'drawing-render.js']
   .map((file) => fs.readFileSync(path.join(__dirname, '..', 'src', 'js', file), 'utf8'))
   .join('\n');
 const { drawingPens, drawingDepthBand, renderDrawing, sectionHatch, paperContrast, accessibleInk } = vm.runInNewContext(
@@ -11,6 +11,25 @@ const { drawingPens, drawingDepthBand, renderDrawing, sectionHatch, paperContras
 );
 const { modelVolumeShape, prepareClippingVolumes, clipDrawingVolumes } = vm.runInNewContext(
   renderer + '\n({ modelVolumeShape, prepareClippingVolumes, clipDrawingVolumes });');
+const { readSiteSection, siteRegions, siteWaterContours } = vm.runInNewContext(
+  renderer + '\n({ readSiteSection, siteRegions, siteWaterContours });');
+
+const surfaceStrip = (a, b) => [[[a, 2, -1], [b, 4, -1], [b, 4, 1]], [[a, 2, -1], [b, 4, 1], [a, 2, 1]]];
+const siteRun = { model: { siteMeshes: () => [surfaceStrip(-4, -2), surfaceStrip(2, 4)] },
+  camera: { az: Math.PI / 2 }, station: 0, left: -10, rightEdge: 10, bottom: -3, right: [1, 0, 0], normal: [0, 0, 1] };
+const site = readSiteSection({ ground: { mode: 'layer' }, water: { mode: 'trace', level: 1,
+  trace: { az: Math.PI / 2, station: 0, points: [[-5, 0], [-4, 2], [-2, 0], [0, 2], [2, 0], [4, 2], [5, 0]] } } });
+assert.equal(site.ground.weight, .5);
+const terrain = siteRegions('ground', site.ground, siteRun);
+assert.equal(terrain.lines.length, 4);
+assert(terrain.lines.every(([a, b]) => a[0] >= 2 || b[0] <= -2), 'terrain hatch stays on either side of a gap');
+const basin = siteRegions('water', site.water, siteRun);
+assert.equal(JSON.stringify(basin.lines), '[[[-3,1],[-1,1]],[[1,1],[3,1]]]');
+assert.equal(basin.areas.length, 2, 'water fills only fully bounded pockets');
+assert.equal(siteRegions('water', site.water, { ...siteRun, station: 1 }).areas.length, 0);
+const waterContour = siteWaterContours([[[0, 0], [2, 0]], [[2, 0], [2, 2]], [[2, 2], [0, 2]], [[0, 2], [0, 0]]]);
+assert.equal(waterContour.closed[0].length, 4);
+assert.equal(waterContour.open.length, 0);
 
 const defaultPens = drawingPens();
 assert.deepEqual(Array.from(defaultPens.widths), [0.20, 0.15, 0.10]);

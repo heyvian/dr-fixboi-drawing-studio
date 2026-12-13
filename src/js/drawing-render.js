@@ -249,8 +249,9 @@ function sheetOrbitMesh(geometry, planes, seeThrough, cutColor) {
   return mesh;
 }
 
-function sectionHatch(groups, spacing, [originX, originY], rising) {
-  const cos = Math.SQRT1_2, sin = rising ? -cos : cos;
+function sectionHatch(groups, spacing, [originX, originY], rising, evenOdd = false) {
+  const cos = rising === null ? 1 : Math.SQRT1_2, sin = rising === null ? 0 : rising ? -cos : cos;
+  const filled = (winding) => evenOdd ? Math.abs(winding) % 2 : winding;
   const phase = mod(-sin * originX + cos * originY, spacing);
   const rows = new Map();
   for (const loops of groups) {
@@ -275,9 +276,9 @@ function sectionHatch(groups, spacing, [originX, originY], rising) {
       events.sort(([a], [b]) => a - b);
       let winding = 0, start;
       for (const [x, direction] of events) {
-        if (!winding) start = x;
+        if (!filled(winding)) start = x;
         winding += direction;
-        if (!winding && x - start > 0.001) {
+        if (!filled(winding) && x - start > 0.001) {
           if (!rows.has(row)) rows.set(row, []);
           rows.get(row).push([start, x]);
         }
@@ -431,6 +432,11 @@ function renderDrawing(
     { x: 0, y: -1, z: 0, level: -crop.y },
     { x: 0, y: 1, z: 0, level: crop.y + crop.height }
   ];
+  const siteStation = sectionView?.siteAtCut ? cutDepth : 0;
+  const siteView = Boolean(sectionView?.site && Math.abs(camera.el) <= 1e-7 && (!sectionView.siteAtCut || cutPlane));
+  const site = siteView && Object.values(sectionView.site).some(({ mode }) => mode !== 'off')
+    ? renderSiteSection(sectionView.site, geometry.model, camera, basis, siteStation, scale, originX, originY,
+      crop, sheetEdges, pixelsPerMillimetre) : [];
   const volumeCaps = treatment === 'none' ? [] : geometry.cutSurfaces ?? [];
   const firstCap = occlusion.faces.length;
   function rasterCap(polygon) {
@@ -599,7 +605,7 @@ function renderDrawing(
     else ink[index].push(mark.command);
   }
   let groundLine = '';
-  if (pens.groundLine && hasBounds && Math.abs(Math.sin(camera.el)) < 0.01) {
+  if (pens.groundLine && !site.some(({ kind }) => kind === 'ground') && hasBounds && Math.abs(Math.sin(camera.el)) < 0.01) {
     const gap = 5 * pixelsPerMillimetre;
     const inset = pens.detailPens.groundLine.width * pixelsPerMillimetre / 2 + 0.1;
     const left = Math.max(margin + inset, originX + bounds.left * scale - gap);
@@ -631,10 +637,13 @@ function renderDrawing(
     cutFills,
     cutHatch,
     groundLine,
+    site,
+    siteView,
+    siteStation,
     pens,
     palette,
     heaviest: ranked[0],
-    populated: marks.length > 0 || section.length > 0 || recedingSection.length > 0 || cutFills.length > 0 || Boolean(groundLine),
+    populated: marks.length > 0 || section.length > 0 || recedingSection.length > 0 || cutFills.length > 0 || Boolean(groundLine) || site.length > 0,
     basis,
     scale,
     originX,

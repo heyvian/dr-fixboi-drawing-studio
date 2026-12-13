@@ -41,6 +41,7 @@
         <li><a href="#volume-exercises">Try a façade opening and a rounded cutaway</a></li>
         <li><a href="#model-cutter">Reuse a closed object from the imported model</a></li>
         <li><a href="#hatches">Fill or hatch the exposed faces</a></li>
+        <li><a href="#ground-water">Draw ground and water</a></li>
       </ul></nav>
     <article>
 <section id="which-cut">
@@ -156,6 +157,17 @@
 <p>If there is no fill where you expected one, check that the cutter intersects a closed body, that the cut faces are visible in this projection, and that a fill or hatch treatment is selected. An open surface can give an edge without enclosing a fill.</p>
 
 <figure class="figure "><a href="images/cut-hatch-fields.webp"><img src="images/cut-hatch-fields.webp" width="510" height="294" alt="Web Cut solids panel with treatment, cut colour and hatch spacing" loading="lazy" /></a><figcaption>Cut solids controls.</figcaption></figure>
+        </section>
+        <section id="ground-water">
+          <h2>Draw ground and water</h2>
+          <ol>
+            <li>In <strong>Drawing Sheet</strong>, select <strong>Elevation</strong> or align the view to a vertical clipping plane. In <strong>Cuts</strong>, expand <strong>Ground &amp; water</strong>.</li>
+            <li>Choose <strong>Terrain layer</strong> to follow an imported surface. A section samples the layer at the cut. An elevation samples it through the model datum. Layer names such as Terrain and Topography are marked as suggestions. You can hide the source layer in <strong>Model layers</strong> to keep just its section profile.</li>
+            <li>For a level site, choose <strong>Flat elevation</strong> and enter metres relative to the model datum. For a custom grade, choose <strong>Traced ground line</strong>, select <strong>Trace ground on sheet</strong>, and click along the profile from one side to the other. Press <kbd>Enter</kbd> to finish.</li>
+            <li>Choose <strong>Water layer</strong> to use imported water geometry. A closed section uses its actual depth. Set <strong>Surface hatch depth</strong> for an open water surface. To draw a basin by hand, choose <strong>Water level and traced basin</strong>, enter the water elevation, and trace down one bank, along the bed, and up the other bank. Both banks must reach the water elevation.</li>
+            <li>Expand <strong>Ground line, fill and hatch</strong> or <strong>Water line, fill and hatch</strong> to adjust treatment, colours, line weight, and printed hatch spacing. The default boundary is 0.50 mm for ground and 0.20 mm for water.</li>
+          </ol>
+          <p>A trace follows the direction and cut position where you drew it and moves with the drawing on the sheet. Save your view and save the <code>.fixboi</code> project to keep the trace.</p>
         </section>
 <nav class="related" aria-label="Related guides"><h2>Related guides</h2><ul><li><a href="first-drawing.html">Make a three-sheet set</a></li>
 <li><a href="drawings.html">Set up and style sheets</a></li>

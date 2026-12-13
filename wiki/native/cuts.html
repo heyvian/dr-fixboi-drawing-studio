@@ -38,6 +38,7 @@
         <li><a href="#perspective">Set up a section perspective</a></li>
         <li><a href="#volumes">Create and edit clipping volumes</a></li>
         <li><a href="#hatches">Add a solid fill or hatch</a></li>
+        <li><a href="#ground-water">Draw ground and water</a></li>
       </ul></nav>
     <article>
         <section id="find-controls">
@@ -102,6 +103,17 @@
   <li>Export a PDF and check that the cut material reads clearly at the printed size. If there is no fill, verify that the plane intersects a closed body and that the active projection shows the cut face.</li>
 </ol>
 <figure class="figure compact-figure"><a href="../images/cut-native-hatch.webp"><img src="../images/cut-native-hatch.webp" width="341" height="225" alt="Native Fill and hatch tab with diagonal hatch and 2.0 mm spacing" loading="lazy" /></a><figcaption>Treatment, colour, and hatch spacing are together in the native inspector.</figcaption></figure>
+        </section>
+        <section id="ground-water">
+          <h2>Draw ground and water</h2>
+          <ol>
+            <li>In <strong>Drawing Sheet</strong>, select <strong>Elevation</strong> or align to a vertical clipping plane. Open the <strong>Ground &amp; water</strong> tab under <strong>Properties → Cuts</strong>.</li>
+            <li>Under <strong>Ground</strong>, choose a <strong>Terrain layer</strong>, enter a <strong>Flat elevation</strong> in metres relative to the model datum, or choose <strong>Traced ground line</strong>. A selected layer is sampled at the cut or through the model datum for an elevation. Suggested layers are marked in the list.</li>
+            <li>To trace by hand, select <strong>Trace ground on sheet</strong>, click from one side to the other on the sheet, and select <strong>Finish trace</strong> or press <kbd>Enter</kbd>. Press <kbd>Backspace</kbd> to undo a point.</li>
+            <li>Under <strong>Water</strong>, use a <strong>Water layer</strong> or choose <strong>Water level and traced basin</strong>. A closed water section uses its actual depth, while an open surface uses <strong>Surface hatch depth</strong>. For a traced basin, enter the water elevation and trace the two banks and bed. Both banks must reach the water elevation.</li>
+            <li>Set each material’s treatment, colours, boundary weight, and hatch spacing below its source. Ground starts at 0.50 mm and water at 0.20 mm. The widths and hatch spacing are measured on paper.</li>
+          </ol>
+          <p>Save your view and save the <code>.fixboi</code> project to keep the trace. A trace appears when the sheet matches its saved view direction and cut position.</p>
         </section>
 <nav class="related" aria-label="Related guides"><h2>Related guides</h2><ul>
 <li><a href="first-drawing.html">Make a three-sheet set</a></li>

@@ -1285,6 +1285,50 @@ const { version } = require('../package.json');
     await depthPage.close();
   }
 
+  const sitePage = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  try {
+    await sitePage.goto(appUrl);
+    const fixture = 'o Terrain\nv -6 -4 0\nv 6 -4 1\nv 6 4 1\nv -6 4 0\nf 1 2 3 4\n' +
+      'o Pond\nv -3 -2 1.5\nv 3 -2 1.5\nv 3 2 1.5\nv -3 2 1.5\nf 5 6 7 8\n' +
+      'o Building\nv -2 0 0\nv 2 0 0\nv 2 0 6\nv -2 0 6\nf 9 10 11 12\n';
+    await sitePage.setInputFiles('#fileInput', {
+      name: 'site-section.obj', mimeType: 'text/plain', buffer: Buffer.from(fixture)
+    });
+    await sitePage.locator('#navStage').waitFor();
+    await sitePage.getByRole('button', { name: 'Drawing Sheet', exact: true }).click();
+    await sitePage.click('[data-sheet-view="elevation"]');
+    await sitePage.click('#clipMenuToggle');
+    await sitePage.click('#siteSectionControls > summary');
+    await sitePage.selectOption('#siteGroundMode', 'layer');
+    await sitePage.selectOption('#siteGroundLayer', { label: 'Terrain · Suggested' });
+    const ground = sitePage.locator('[data-layer="Ground boundary"] path');
+    await ground.waitFor();
+    assert.equal(Number(await ground.getAttribute('stroke-width')), .5 * 88 / 25.4);
+    await sitePage.selectOption('#siteWaterMode', 'layer');
+    await sitePage.selectOption('#siteWaterLayer', { label: 'Pond · Suggested' });
+    await sitePage.locator('[data-layer="Water hatch"] path').waitFor();
+    await sitePage.selectOption('#siteWaterMode', 'off');
+    await sitePage.selectOption('#siteGroundMode', 'trace');
+    await sitePage.click('#siteGroundTrace');
+    const points = await sitePage.locator('#drawingSheet').evaluate((sheet) => {
+      const rect = sheet.querySelector('#drawingSheetClip rect');
+      const local = (axis, field, factor) => Number(rect.getAttribute(axis)) + Number(rect.getAttribute(field)) * factor;
+      return [[.25, .65], [.5, .72], [.75, .65]].map(([u, v]) => {
+        const p = new DOMPoint(local('x', 'width', u), local('y', 'height', v)).matrixTransform(sheet.getScreenCTM());
+        return [p.x, p.y];
+      });
+    });
+    for (const [x, y] of points) await sitePage.mouse.click(x, y);
+    await sitePage.getByRole('button', { name: 'Finish trace' }).click();
+    await ground.waitFor();
+    assert.equal((await ground.getAttribute('d')).match(/M/g).length, 2);
+    await openOutput(sitePage, 'svg');
+    const [svg] = await Promise.all([sitePage.waitForEvent('download'), sitePage.click('#confirmSheetExport')]);
+    assert.match(await fs.promises.readFile(await svg.path(), 'utf8'), /Ground boundary/);
+  } finally {
+    await sitePage.close();
+  }
+
   assert.deepStrictEqual(errors, []);
   await browser.close();
   console.log('smoke test passed');

@@ -11,6 +11,7 @@ from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 
 from _drawing_engine import Scene
+from site_section import read_site_section, site_drawing
 
 PAPER = {
     "letter": (215.9, 279.4), "tabloid": (279.4, 431.8),
@@ -164,6 +165,7 @@ def title_for(model, working, suffix=""):
 
 def request(model, scene, manifest, working, *, floor_height=None, denominator=None):
     settings = working["settings"]
+    source_model = model
     quality = working.get("geometryQuality", "detail")
     model, scene = resolved_mesh(model, scene, quality)
     clipping_warnings = []
@@ -260,6 +262,13 @@ def request(model, scene, manifest, working, *, floor_height=None, denominator=N
     )
     result.update({"paper": (width, height), "camera": camera, "cadSections": len(exact),
                    "curves": curves, "outlines": outlines, "warnings": warnings, "model": model})
+    is_section = settings.get("view") == "aligned" and cut_plane(settings) is not None
+    site_view = floor_height is None and abs(camera["el"]) <= 1e-7 and (is_section or settings.get("view") == "elevation")
+    station = plane_equation(cut_plane(settings), storey)[3] if site_view and is_section else 0
+    site = read_site_section(settings.get("siteSection")) if site_view and settings.get("siteSection") else {}
+    result.update(siteView=site_view, siteStation=station,
+                  site=site_drawing(site, source_model, camera, camera_axes(camera), station,
+                                    result["mapping"], width, height) if site else [])
     return result
 
 
@@ -331,11 +340,11 @@ def contours(cuts):
 
 
 def hatch_path(loops, spacing, ascending):
-    slope = 1 if ascending else -1
+    slope = 0 if ascending is None else 1 if ascending else -1
     sides = [(*a, *b) for loop in loops for a, b in zip(loop, loop[1:] + loop[:1])]
     bounds = [y - slope * x for loop in loops for x, y in loop]
     path = QPainterPath()
-    step = max(.5, spacing) * 2 ** .5
+    step = max(.5, spacing) * (2 ** .5 if slope else 1)
     for i in range(ceil(min(bounds) / step), floor(max(bounds) / step) + 1):
         level = i * step
         crossings = []
@@ -470,6 +479,22 @@ def sheet_for(model, working, result, floor_label=""):
                 last, path = color, QPainterPath()
             path.addPath(polygon_path([(x1, y1), (x2, y2), (x3, y3)]))
         sheet.add("Colour fills", path, last)
+
+    for kind, style, lines, areas in result.get("site", []):
+        name = kind.capitalize()
+        if style["treatment"] in ("solid", "both"):
+            for loops in areas:
+                fill = QPainterPath()
+                fill.setFillRule(Qt.FillRule.OddEvenFill)
+                for loop in loops:
+                    fill.addPath(polygon_path(loop))
+                sheet.add(f"{name} fill", fill, QColor(style["fill"]))
+        if style["treatment"] in ("hatch", "both"):
+            hatch = QPainterPath()
+            for loops in areas:
+                hatch.addPath(hatch_path(loops, style["spacing"], True if kind == "ground" else None))
+            sheet.add(f"{name} hatch", hatch, QColor(style["hatch"]), .13)
+        sheet.add(f"{name} boundary", stroke_path(lines), QColor(style["line"]), style["weight"])
 
     if treatment != "none" and len(result["cutSurfaces"]):
         triangles = result["cutSurfaces"].reshape(-1, 3, 2)

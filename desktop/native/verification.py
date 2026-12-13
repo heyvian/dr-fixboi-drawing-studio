@@ -250,6 +250,52 @@ def optics_clipping(window):
     return elapsed
 
 
+def site_materials(window, folder):
+    source = folder / "site.obj"
+    source.write_text("o Terrain\nv -6 -4 0\nv 6 -4 1\nv 6 4 1\nv -6 4 0\nf 1 2 3 4\n"
+                      "o Pond\nv -3 -2 1.5\nv 3 -2 1.5\nv 3 2 1.5\nv -3 2 1.5\nf 5 6 7 8\n"
+                      "o Building\nv -2 0 0\nv 2 0 0\nv 2 0 6\nv -2 0 6\nf 9 10 11 12\n", encoding="utf-8")
+    window.open_path(source)
+    wait_for(lambda: not window.importing)
+    window.project.settings.update(view="elevation", viewHeadings={"elevation": 0})
+    window.show_mode("draw")
+    window.tabs.setCurrentIndex(3)
+    window.cut_tabs.setCurrentIndex(2)
+    wait_for(lambda: window.current_frame and window.current_frame["siteView"])
+
+    ground = window.site_controls.groups["ground"]
+    water = window.site_controls.groups["water"]
+    for controls, label in ((ground, "Terrain"), (water, "Pond")):
+        fields = controls[1]
+        fields["mode"].setCurrentIndex(fields["mode"].findData("layer"))
+        index = fields["layer"].findData(label)
+        assert index >= 0 and "Suggested" in fields["layer"].itemText(index)
+        fields["layer"].setCurrentIndex(index)
+    wait_for(lambda: "Water hatch" in window.current_sheet.layers)
+    assert window.current_sheet.layers["Ground boundary"][0].width == .5
+
+    ground[1]["mode"].setCurrentIndex(ground[1]["mode"].findData("trace"))
+    wait_for(ground[3].isEnabled)
+    ground[3].click()
+    viewport = window.sheet_view
+    origin, rect = viewport.paper_origin(), window.current_sheet.drawing_rect
+    points = [(rect.x() + rect.width() * x, rect.y() + rect.height() * y)
+              for x, y in ((.25, .65), (.5, .72), (.75, .65))]
+    for x, y in points:
+        position = (origin + QPointF(x, y) * viewport.factor).toPoint()
+        QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=position)
+    assert viewport.can_finish_trace()
+    QTest.keyClick(viewport, Qt.Key.Key_Return)
+    wait_for(lambda: "Ground boundary" in window.current_sheet.layers and not window.rendering and not window.render_timer.isActive())
+    assert len(window.project.settings["siteSection"]["ground"]["trace"]["points"]) == 3
+    export = folder / "site.svg"
+    exports.svg(export, window.current_sheet)
+    assert "Ground boundary" in export.read_text(encoding="utf-8")
+    saved = folder / "site.fixboi"
+    window.project.save(saved)
+    assert Project.read(saved).settings["siteSection"] == window.project.settings["siteSection"]
+
+
 def self_test(report, Window, application, project_in=None, project_out=None):
     # The test drives the actual widgets and drawing pipeline. It can run without a windowing
     # session on hosted build workers, where hardware OpenGL may be unavailable.
@@ -281,6 +327,8 @@ def self_test(report, Window, application, project_in=None, project_out=None):
         temp = Path(temp)
         tiled_output(temp)
         outcomes["arch_e_tiled_at_original_scale"] = True
+        site_materials(window, temp)
+        outcomes["site_materials_and_traces"] = True
         source = temp / "original-breps.3dm"
         rhino_fixture(source)
         window.open_path(source)

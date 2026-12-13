@@ -93,6 +93,7 @@ const openDrawingWorkspace = (() => {
   const orbitViewport = $('drawingOrbitViewport'), orbitCanvas = $('drawingOrbitCanvas');
   let sheetViewer, sheetOrbit = null;
   let planeDrag = null;
+  let siteEditor = null;
   sheet.append(clip, paperLayer, drawingArea, footer, perspectiveMarker, planeGuides, volumeGuides);
   document.head.append(pageStyle);
   const scaleButton = $('drawingScale'), scaleMenu = $('drawingScaleChoices');
@@ -180,6 +181,7 @@ const openDrawingWorkspace = (() => {
       ...sectionPreferences(),
       ...sheetAnnotationPreferences(),
     ...readClippingVolumes(),
+      siteSection: readSiteSection(),
       view: 'axo',
       orbitLocked: true,
       azimuth: 5,
@@ -230,6 +232,7 @@ const openDrawingWorkspace = (() => {
       ...sectionPreferences(saved),
       ...sheetAnnotationPreferences(saved),
       ...readClippingVolumes(saved),
+      siteSection: readSiteSection(saved.siteSection),
       view: previousElevation ? 'elevation' : viewNames.includes(saved.view) ? saved.view : 'axo',
       viewHeadings: headings,
       orbitLocked: saved.orbitLocked === true,
@@ -349,6 +352,14 @@ const openDrawingWorkspace = (() => {
     for (const volume of settings.volumes) {
       volume.center = volume.center.map((value) => value * ratio);
       volume.size = volume.size.map((value) => Math.max(0.001, value * ratio));
+    }
+    for (const site of Object.values(settings.siteSection)) {
+      site.level *= ratio;
+      site.depth *= ratio;
+      if (site.trace) {
+        site.trace.station *= ratio;
+        site.trace.points = site.trace.points.map((point) => point.map((value) => value * ratio));
+      }
     }
     for (const camera of [base, settings.sectionCamera]) {
       if (!camera) continue;
@@ -626,6 +637,7 @@ const openDrawingWorkspace = (() => {
     const page = sheet.cloneNode(true);
     page.querySelector('#perspectiveOriginMarker').remove();
     page.querySelector('#drawingPlaneGuides').remove();
+    page.querySelector('#drawingSiteGuide')?.remove();
     page.querySelector('#drawingVolumeGuides').remove();
     for (const attribute of ['id', 'style', 'tabindex', 'aria-describedby', 'data-dragging', 'data-placing'])
       page.removeAttribute(attribute);
@@ -830,7 +842,9 @@ const openDrawingWorkspace = (() => {
       useCamera: settings.sectionOrigin === 'camera',
       camera: settings.sectionCamera ?? base,
       cutTreatment: settings.cutTreatment,
-      hatchSpacing: settings.hatchSpacing
+      hatchSpacing: settings.hatchSpacing,
+      site: (settings.view === 'elevation' || plane) ? settings.siteSection : null,
+      siteAtCut: Boolean(plane)
     };
   }
   function syncCutStyle() {
@@ -1108,7 +1122,23 @@ const openDrawingWorkspace = (() => {
       }
       return line;
     }
-    const layers = [colorLayer, textureLayer];
+    const layers = [colorLayer];
+    for (const { kind, style, fills, line, hatch } of frame.site ?? []) {
+      const name = kind === 'ground' ? 'Ground' : 'Water';
+      if (fills.length) {
+        const layer = markSvgLayer(svgElement('g', { fill: style.fill }), `${name} fill`);
+        for (const d of fills) layer.append(svgElement('path', { d, 'fill-rule': 'evenodd' }));
+        layers.push(layer);
+      }
+      for (const [d, label, colour, weight] of [[hatch, 'hatch', style.hatch, .13], [line, 'boundary', style.line, style.weight]]) {
+        if (!d) continue;
+        const layer = markSvgLayer(svgElement('g', {}), `${name} ${label}`);
+        layer.append(svgElement('path', { d, fill: 'none', stroke: colour, 'stroke-width': weight * DRAWING_PIXELS_PER_INCH / 25.4,
+          'stroke-linecap': 'butt' }));
+        layers.push(layer);
+      }
+    }
+    layers.push(textureLayer);
     const firstInk = ink.findIndex((mark, i) => mark || perspective?.ink[i]);
     const order = widths.map((_, i) => i).sort((a, b) => widths[a] - widths[b]);
     const penKey = (i) => `pen-${pens.mode === 'rhino' ? 0 : i}`;
@@ -1412,6 +1442,7 @@ const openDrawingWorkspace = (() => {
       resizePaperPreview();
       setDrawingProgress('');
       updatePlaneGuides();
+      siteEditor.sync();
       const cameraNote = next.perspectiveCameraFallback
         ? 'The camera is unavailable or behind the cut. Using the point on the sheet.'
         : next.optics && section?.useCamera ? 'Using the captured 3D camera.' : '';
@@ -1469,6 +1500,7 @@ const openDrawingWorkspace = (() => {
     exportPanel.setAvailable(available, ready && settings.view === 'plan' ? floorCount() : 0);
   }
   function queueDrawing() {
+    siteEditor?.cancel(false);
     closeSheetOrbit();
     saveDrawing();
     setDrawingOutputAvailable(false);
@@ -1508,6 +1540,7 @@ const openDrawingWorkspace = (() => {
     }));
   }
   function setPlacementMode(mode) {
+    siteEditor?.cancel();
     placing = mode;
     perspectivePickPoint = mode === 'eye' ? [...settings.sectionPoint] : null;
     $('placeDrawingPlane').setAttribute('aria-pressed', String(mode === 'plane'));
@@ -1942,6 +1975,7 @@ const openDrawingWorkspace = (() => {
     $('drawingStorey').value = Number(settings.storey.toFixed(3));
     $('drawingBodies').value = settings.bodies;
     syncCompass();
+    siteEditor?.sync();
     $('drawingRendering').value = settings.mode;
     syncPenControls();
     paperPicker.value = settings.paper;
@@ -2284,7 +2318,20 @@ const openDrawingWorkspace = (() => {
       sheet.getScreenCTM().inverse()
     );
   }
-  new MutationObserver(updatePlaneGuides).observe(cutsPanel, { attributes: true, attributeFilter: ['hidden'] });
+  siteEditor = createSiteSectionEditor({
+    sheet, svg: svgElement, controls: $('siteSectionMaterials'), getSite: () => settings.siteSection,
+    model: () => sourceModel, frame: () => rendered, camera: viewCamera,
+    readable: () => Boolean(sourceModel && !sheetOrbit && loading.hidden && ['elevation', 'aligned'].includes(settings.view) &&
+      Math.abs(viewCamera().el) <= 1e-7),
+    onChange: queueDrawing, stopPlacement: stopPlacing
+  });
+  new MutationObserver(() => {
+    if (cutsPanel.hidden) siteEditor.cancel();
+    updatePlaneGuides();
+  }).observe(cutsPanel, { attributes: true, attributeFilter: ['hidden'] });
+  $('siteSectionControls').addEventListener('toggle', (event) => {
+    if (!event.currentTarget.open) siteEditor.cancel();
+  });
   planeGuides.addEventListener('pointerdown', (event) => {
     const guide = event.target.closest('[data-plane-guide]');
     const plane = settings.planes.find(({ id }) => id === Number(guide?.dataset.planeGuide));
@@ -2672,6 +2719,7 @@ const openDrawingWorkspace = (() => {
       settings.viewHeadings = {};
       settings.sectionCamera = null;
       Object.assign(settings, readClippingVolumes(), sheetAnnotationPreferences());
+      settings.siteSection = readSiteSection();
       if (model.defaultStoreyHeight) settings.storey = model.defaultStoreyHeight;
       if (project) {
         restoreProjectDrawings(project);
