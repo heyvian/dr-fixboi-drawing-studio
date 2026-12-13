@@ -70,7 +70,7 @@ async function editClippingPlanes(page) {
   const initial = Number(await horizontal.getAttribute('aria-valuenow'));
   await dragLine(page, horizontal, 0, -18);
   await page.waitForFunction((previous) =>
-    Number(document.querySelector('[data-plane-guide="2"]')?.getAttribute('aria-valuenow')) > previous, initial);
+    Number(document.querySelector('[data-plane-guide="2"] [data-plane-move]')?.getAttribute('aria-valuenow')) > previous, initial);
   const offset = await horizontal.getAttribute('aria-valuenow');
   assert.equal(Number(await page.inputValue('#drawingPlaneOffset')), 0, 'Dragging a secondary cut does not change the active section plane');
   await page.click('#paperTab');
