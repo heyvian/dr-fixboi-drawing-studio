@@ -1,8 +1,8 @@
 """Native drawing requests, shared paper coordinates, and vector sheet construction."""
 from collections import defaultdict
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from copy import copy
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from math import atan2, ceil, cos, degrees, floor, hypot, log10, pi, radians, sin
 import re
 
@@ -28,11 +28,11 @@ DEFAULT_WIDTHS = [0.2, 0.15, 0.1]
 
 
 def make_scene(model):
-    clipped = [obj.clipped_strokes is not None for obj in model.objects]
-    strokes = [(i, obj.clipped_strokes) for i, obj in enumerate(model.objects) if clipped[i]]
-    points = np.concatenate([data for _, data in strokes]) if strokes else np.empty((0, 4, 3))
-    ids = np.repeat(np.asarray([i for i, _ in strokes], dtype=np.int32), [len(data) for _, data in strokes])
-    return Scene(*model.buffers(), len(model.objects), points, ids, clipped)
+    no_caps = np.empty((0, 3, 3))
+    no_strokes = np.empty((0, 4, 3))
+    objects = [(obj.triangles, obj.lines, no_caps if obj.cut_faces is None else obj.cut_faces,
+                no_strokes if obj.clipped_strokes is None else obj.clipped_strokes) for obj in model.objects]
+    return Scene(objects, [obj.clipped_strokes is not None for obj in model.objects])
 
 
 def resolved_mesh(model, scene, quality):
@@ -40,17 +40,24 @@ def resolved_mesh(model, scene, quality):
         return model, scene
     cached = getattr(model, "refined", None)
     if cached is None:
+        @lru_cache(maxsize=16)
+        def instance_mesh(source):
+            with source.lock:
+                from cad import tessellate
+                return tessellate(source.get_shape(), .0008 / model.units)
+
         objects = []
         for obj in model.objects:
             if obj.cad:
                 try:
-                    obj = replace(obj, triangles=obj.cad.refined_mesh(model.units, model.datum))
+                    cad = obj.cad
+                    mesh = instance_mesh(cad.source) if cad.source.instanced else cad.mesh(model.units, tolerance=.0008)
+                    obj = replace(obj, triangles=cad.refined_mesh(model.units, model.datum, mesh))
                 except (ValueError, RuntimeError, ImportError):
                     pass
             objects.append(obj)
         refined = copy(model)
         refined.objects = objects
-        refined.__dict__.pop("_buffers", None)
         cached = model.refined = refined, make_scene(refined)
     return cached
 
@@ -214,7 +221,7 @@ def request(model, scene, manifest, working, *, floor_height=None, denominator=N
         for index, obj in enumerate(model.objects):
             if not obj.cad or not styles[index] or not len(obj.triangles):
                 continue
-            low, high = obj.triangles.min(axis=(0, 1)), obj.triangles.max(axis=(0, 1))
+            low, high = obj.triangle_bounds
             for plane_index, plane in enumerate(planes):
                 normal = np.asarray(plane[:3])
                 if normal @ np.where(normal >= 0, low, high) > plane[3]:
@@ -280,21 +287,18 @@ def floor_requests(model, scene, manifest, working, progress=None):
     highest = request(model, scene, manifest, working, floor_height=heights[-1])
     if progress:
         progress(1, len(heights))
-    if len(heights) == 1:
-        return [highest]
-    with ThreadPoolExecutor(max_workers=min(4, len(heights) - 1)) as pool:
-        jobs = {pool.submit(request, model, scene, manifest, working, floor_height=height,
-                            denominator=highest["denominator"]): i for i, height in enumerate(heights[:-1])}
-        result = [None] * (len(heights) - 1) + [highest]
-        for count, job in enumerate(as_completed(jobs), 2):
-            result[jobs[job]] = job.result()
-            if progress:
-                progress(count, len(heights))
-        return result
+    # The top floor determines the common scale. Retain it and render the remaining pages in
+    # output order so a floor set never holds every depth buffer or drawing in memory.
+    for count, height in enumerate(heights[:-1], 2):
+        yield request(model, scene, manifest, working, floor_height=height, denominator=highest["denominator"])
+        if progress:
+            progress(count, len(heights))
+    yield highest
 
 
 def stroke_path(rows):
     path = QPainterPath()
+    path.reserve(len(rows) * 2)
     for x1, y1, x2, y2 in rows:
         path.moveTo(x1, y1)
         path.lineTo(x2, y2)
@@ -425,6 +429,12 @@ class Sheet:
         if not path.isEmpty():
             self.layers.setdefault(layer, []).append(Mark(path, color, width))
 
+    def snapshot(self):
+        # Qt's implicitly shared values have independent wrappers in the export thread.
+        layers = {name: [Mark(QPainterPath(mark.path), QColor(mark.color), mark.width) for mark in marks]
+                  for name, marks in self.layers.items()}
+        return Sheet(self.width, self.height, QColor(self.paper), self.title, self.denominator, layers)
+
     @property
     def drawing_rect(self):
         return QRectF(8, 8, self.width - 16, self.height - 24)
@@ -471,13 +481,20 @@ def sheet_for(model, working, result, floor_label=""):
     if len(colored):
         last = None
         path = QPainterPath()
+        palette = {}
         for x1, y1, x2, y2, x3, y3, _, object in colored:
-            color = object_color(model.objects[int(object)], working)
-            if color != last or path.elementCount() >= 12000:
+            index = int(object)
+            if index not in palette:
+                palette[index] = object_color(model.objects[index], working)
+            color = palette[index]
+            if last is None or color != last or path.elementCount() >= 12000:
                 if last is not None:
                     sheet.add("Colour fills", path, last)
                 last, path = color, QPainterPath()
-            path.addPath(polygon_path([(x1, y1), (x2, y2), (x3, y3)]))
+            path.moveTo(x1, y1)
+            path.lineTo(x2, y2)
+            path.lineTo(x3, y3)
+            path.closeSubpath()
         sheet.add("Colour fills", path, last)
 
     for kind, style, lines, areas in result.get("site", []):
@@ -565,7 +582,8 @@ def sheet_for(model, working, result, floor_label=""):
                 if treatment == "crosshatch":
                     sheet.add("Section hatch", hatch_path(loops, spacing, False), cut_color, min(widths))
     curve_groups = result["curves"]
-    cuts = [line[:4] for line in result["cuts"] if (int(line[4]), int(line[5])) not in curve_groups]
+    cuts = result["cuts"][:, :4] if not curve_groups else [
+        line[:4] for line in result["cuts"] if (int(line[4]), int(line[5])) not in curve_groups]
     edges = stroke_path(cuts)
     if curve_groups:
         az, el = result["camera"]["az"], result["camera"]["el"]

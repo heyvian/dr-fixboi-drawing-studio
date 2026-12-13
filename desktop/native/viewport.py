@@ -83,6 +83,7 @@ class Viewport(QOpenGLWidget):
         self.camera = {"az": 0.0, "el": .57, "target": [0, 0, 0], "halfHeight": 1.0}
         self.working = {}
         self.dirty = True
+        self.display_style = None
         self.program = 0
         self.draw_lengths = (0, 0)
         self.mouse = None
@@ -94,9 +95,11 @@ class Viewport(QOpenGLWidget):
         self.cut_outline = None
 
     def change_model(self, model, working):
+        style = (frozenset(working.get("hiddenLayers", ())), dict(working.get("layerColours", {})))
+        self.dirty |= model is not self.model or style != self.display_style
+        self.display_style = style
         self.model = model
         self.working = working
-        self.dirty = True
         self.update()
 
     def camera_state(self):
@@ -142,51 +145,68 @@ class Viewport(QOpenGLWidget):
     def upload(self):
         from ctypes import c_void_p
         from OpenGL import GL
-        buffers = []
-        triangles, lines = 0, 0
-        if self.model:
-            hidden = set(self.working.get("hiddenLayers", ()))
-            visibility = np.asarray([obj.layer.key not in hidden for obj in self.model.objects], dtype=bool)
-            colors = {}
-            for obj in self.model.objects:
+        hidden = self.display_style[0]
+        objects = [obj for obj in self.model.objects if obj.layer.key not in hidden]
+        triangles = sum(len(obj.triangles) for obj in objects) * 3
+        lines = sum(len(obj.lines) for obj in objects) * 2
+        stride = 36
+        GL.glBindVertexArray(self.vao)
+        GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self.vbo)
+        GL.glBufferData(GL.GL_ARRAY_BUFFER, (triangles + lines) * stride, None, GL.GL_STATIC_DRAW)
+        offset = used = 0
+        data = np.empty((98_304, 9), dtype=np.float32)
+        colors = {}
+        for key, corners in (("triangles", 3), ("lines", 2)):
+            for obj in objects:
+                positions = getattr(obj, key)
+                if not len(positions):
+                    continue
                 signature = (obj.color, obj.layer)
                 if signature not in colors:
                     colors[signature] = object_color(obj, self.working).getRgbF()[:3]
-            palette = np.asarray([colors[obj.color, obj.layer] for obj in self.model.objects], dtype=np.float32).reshape(-1, 3)
-            faces, face_ids, segments, line_ids, _, _ = self.model.buffers()
-            for positions, ids, vertices in ((faces, face_ids, 3), (segments, line_ids, 2)):
-                if hidden:
-                    selected = visibility[ids]
-                    positions, ids = positions[selected], ids[selected]
-                data = np.empty((len(positions), vertices, 9), dtype=np.float32)
-                data[..., :3] = positions
-                data[..., 6:] = palette[ids, None, :]
-                if vertices == 3:
-                    normals = np.cross(positions[:, 1] - positions[:, 0], positions[:, 2] - positions[:, 0])
-                    normals /= np.maximum(np.linalg.norm(normals, axis=1)[:, None], 1e-15)
-                    data[..., 3:6] = normals[:, None, :]
-                else:
-                    data[..., 3:6] = 0
-                buffers.append(data.reshape(-1, 9))
-            triangles, lines = (len(chunk) for chunk in buffers)
-        data = np.concatenate(buffers) if buffers else np.empty((0, 9), dtype=np.float32)
-        GL.glBindVertexArray(self.vao)
-        GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self.vbo)
-        GL.glBufferData(GL.GL_ARRAY_BUFFER, data.nbytes, data if data.size else None, GL.GL_STATIC_DRAW)
+                start = 0
+                while start < len(positions):
+                    count = min((len(data) - used) // corners, len(positions) - start)
+                    end = used + count * corners
+                    source = positions[start:start + count]
+                    chunk = data[used:end].reshape(-1, corners, 9)
+                    chunk[..., :3] = source
+                    chunk[..., 6:] = colors[signature]
+                    if corners == 3:
+                        normals = np.cross(source[:, 1] - source[:, 0], source[:, 2] - source[:, 0])
+                        normals /= np.maximum(np.linalg.norm(normals, axis=1)[:, None], 1e-15)
+                        chunk[..., 3:6] = normals[:, None, :]
+                    else:
+                        chunk[..., 3:6] = 0
+                    start += count
+                    used = end
+                    if len(data) - used < corners:
+                        GL.glBufferSubData(GL.GL_ARRAY_BUFFER, offset * stride, used * stride, data[:used])
+                        offset += used
+                        used = 0
+        if used:
+            GL.glBufferSubData(GL.GL_ARRAY_BUFFER, offset * stride, used * stride, data[:used])
         for i in range(3):
             GL.glEnableVertexAttribArray(i)
-            GL.glVertexAttribPointer(i, 3, GL.GL_FLOAT, GL.GL_FALSE, 36, c_void_p(12 * i))
+            GL.glVertexAttribPointer(i, 3, GL.GL_FLOAT, GL.GL_FALSE, stride, c_void_p(12 * i))
         self.draw_lengths = triangles, lines
         self.dirty = False
 
     def paintGL(self):
         from OpenGL import GL
+        from OpenGL.error import GLError
         GL.glClearColor(.95, .96, .93, 1)
         GL.glClear(GL.GL_COLOR_BUFFER_BIT | GL.GL_DEPTH_BUFFER_BIT)
         if not self.model or not self.program:
             return
         if self.dirty:
-            self.upload()
+            try:
+                self.upload()
+            except (GLError, MemoryError, OverflowError) as error:
+                self.dirty = False
+                self.draw_lengths = (0, 0)
+                self.failed.emit(f"Could not upload the model to the GPU. {error}")
+                return
         camera = self.camera_state()
         basis_vectors = basis(camera)
         depth = max(np.linalg.norm(self.model.high - self.model.low), 1)

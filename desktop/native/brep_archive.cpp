@@ -2,6 +2,7 @@
 #include "opennurbs.h"
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -108,9 +109,9 @@ std::string id(ON_UUID uuid) {
     return value;
 }
 
-// Large Rhino exports often contain only meshes. Read their vertex and face buffers in
-// one native pass instead of creating a Python object for each coordinate and triangle.
-py::object meshes_only(const py::bytes& archive) {
+// Extract indexed meshes in one native pass, including in archives that also
+// need the Python reader for B-reps, curves, blocks, and per-object appearances.
+py::object mesh_buffers(const py::bytes& archive) {
     char* content = nullptr;
     Py_ssize_t length = 0;
     if (PyBytes_AsStringAndSize(archive.ptr(), &content, &length) != 0)
@@ -122,8 +123,13 @@ py::object meshes_only(const py::bytes& archive) {
         const ON_3dmObjectAttributes* attributes;
         py::ssize_t count;
     };
+    auto valid = [](const ON_Mesh& mesh, int a, int b, int c) {
+        const auto n = mesh.VertexCount();
+        return a >= 0 && b >= 0 && c >= 0 && a < n && b < n && c < n;
+    };
     std::vector<Item> items;
     py::ssize_t triangle_count = 0;
+    bool complete = true;
     {
         py::gil_scoped_release release;
         if (model.Read(reader)) {
@@ -131,26 +137,31 @@ py::object meshes_only(const py::bytes& archive) {
             for (auto component = iterator.FirstComponent(); component; component = iterator.NextComponent()) {
                 const auto* object = ON_ModelGeometryComponent::Cast(component);
                 const auto* attributes = object ? object->Attributes(nullptr) : nullptr;
-                if (!attributes || !attributes->IsVisible()) continue;
-                const auto* mesh = ON_Mesh::Cast(object->Geometry(nullptr));
-                if (!mesh || attributes->Mode() == ON::idef_object ||
-                    attributes->ColorSource() != ON::color_from_layer ||
-                    attributes->MaterialSource() != ON::material_from_layer) {
-                    items.clear();
-                    break;
-                }
+                if (!attributes || !attributes->IsVisible() || attributes->Mode() == ON::idef_object) continue;
                 const auto* layer = ON_Layer::Cast(model.LayerFromIndex(attributes->m_layer_index).ModelComponent());
-                if (layer && layer->RenderMaterialIndex() >= 0) {
-                    items.clear();
-                    break;
-                }
+                const auto* parent = layer;
                 bool visible = true;
-                for (unsigned depth = 0; layer && depth < 32; ++depth) {
-                    visible = visible && layer->IsVisible();
-                    layer = ON_Layer::Cast(model.LayerFromId(layer->ParentLayerId()).ModelComponent());
+                unsigned depth = 0;
+                for (; parent && depth < 32; ++depth) {
+                    visible = visible && parent->IsVisible();
+                    const auto parent_id = parent->ParentLayerId();
+                    parent = ON_UuidIsNil(parent_id) ? nullptr : ON_Layer::Cast(model.LayerFromId(parent_id).ModelComponent());
                 }
-                if (!visible || !mesh->m_F.Count()) continue;
-                const py::ssize_t count = mesh->m_F.Count() + mesh->QuadCount();
+                if (!visible || parent) continue;
+                const auto* mesh = ON_Mesh::Cast(object->Geometry(nullptr));
+                if (!mesh || attributes->ColorSource() != ON::color_from_layer ||
+                    attributes->MaterialSource() != ON::material_from_layer ||
+                    (layer && layer->RenderMaterialIndex() >= 0)) complete = false;
+                if (!mesh) continue;
+                py::ssize_t count = 0;
+                for (int i = 0; i < mesh->m_F.Count(); ++i) {
+                    const auto& face = mesh->m_F[i];
+                    count += valid(*mesh, face.vi[0], face.vi[1], face.vi[2]);
+                    count += face.IsQuad() && valid(*mesh, face.vi[0], face.vi[2], face.vi[3]);
+                }
+                if (!count) continue;
+                if (count > std::numeric_limits<py::ssize_t>::max() - triangle_count)
+                    throw std::overflow_error("The Rhino mesh has too many triangles.");
                 items.push_back({mesh, attributes, count});
                 triangle_count += count;
             }
@@ -164,9 +175,11 @@ py::object meshes_only(const py::bytes& archive) {
         py::gil_scoped_release release;
         for (const auto& item : items) {
             auto emit = [&](int a, int b, int c) {
+                if (!valid(*item.mesh, a, b, c)) return;
                 const int vertices[] = {a, b, c};
                 for (int v = 0; v < 3; ++v) {
-                    const auto point = item.mesh->Vertex(vertices[v]);
+                    // The Python mesh reader uses the Rhino MeshVertexList's single-precision points.
+                    const auto point = complete ? item.mesh->Vertex(vertices[v]) : ON_3dPoint(item.mesh->m_V[vertices[v]]);
                     buffer(triangle, v, 0) = point.x;
                     buffer(triangle, v, 1) = point.y;
                     buffer(triangle, v, 2) = point.z;
@@ -176,7 +189,14 @@ py::object meshes_only(const py::bytes& archive) {
             for (int index = 0; index < item.mesh->m_F.Count(); ++index) {
                 const auto& face = item.mesh->m_F[index];
                 emit(face.vi[0], face.vi[1], face.vi[2]);
-                if (face.IsQuad()) emit(face.vi[0], face.vi[2], face.vi[3]);
+                if (complete && face.IsQuad()) emit(face.vi[0], face.vi[2], face.vi[3]);
+            }
+            if (!complete) {
+                // Match the Python reader's ordering in mixed archives.
+                for (int index = 0; index < item.mesh->m_F.Count(); ++index) {
+                    const auto& face = item.mesh->m_F[index];
+                    if (face.IsQuad()) emit(face.vi[0], face.vi[2], face.vi[3]);
+                }
             }
         }
     }
@@ -203,12 +223,13 @@ py::object meshes_only(const py::bytes& archive) {
                                     py::make_tuple(color.Red(), color.Green(), color.Blue()), layer->PlotWeight()));
     }
     return py::dict("triangles"_a=triangles, "objects"_a=objects, "layers"_a=layers,
-                    "units"_a=static_cast<int>(model.m_settings.m_ModelUnitsAndTolerances.m_unit_system.UnitSystem()));
+                    "units"_a=static_cast<int>(model.m_settings.m_ModelUnitsAndTolerances.m_unit_system.UnitSystem()),
+                    "complete"_a=complete);
 }
 } // namespace
 
 PYBIND11_MODULE(_brep_archive, module) {
     ON::Begin();
     module.def("surfaces", &surfaces);
-    module.def("meshes_only", &meshes_only);
+    module.def("mesh_buffers", &mesh_buffers);
 }

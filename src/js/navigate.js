@@ -93,11 +93,11 @@ function createModelViewer(canvas, { meshEdges = true } = {}) {
   function setModel(model, resetView, unitRatio = 1) {
     for (const buffer of buffers) gl.deleteBuffer(buffer.id);
     buffers = [];
-    const mesh = model.assemble(),
+    const mesh = model.assemble(undefined, undefined, undefined, Float32Array),
       lo = [Infinity, Infinity, Infinity],
       hi = [-Infinity, -Infinity, -Infinity];
     for (const [key, mode] of [['solid', gl.TRIANGLES], ['glass', gl.TRIANGLES], ['lines', gl.LINES]]) {
-      const data = Float32Array.from(mesh[key]);
+      const data = mesh[key] instanceof Float32Array ? mesh[key] : Float32Array.from(mesh[key]);
       if (!data.length) continue;
       for (let i = 0; i < data.length; i += 10)
         for (let k = 0; k < 3; k++) {
@@ -149,6 +149,7 @@ function createModelViewer(canvas, { meshEdges = true } = {}) {
   //   2 faces, folded   -> crease when the faces differ by at least the crease angle
   //   2 faces, one facing the camera and one away -> silhouette (re-evaluated whenever the view turns)
   function buildEdges(datas, tolerance) {
+    const edgeKey = vertexPairKey(datas.reduce((count, data) => count + data.length / 10, 0));
     const ids = new Map(),
       points = [],
       found = new Map(),
@@ -175,7 +176,7 @@ function createModelViewer(canvas, { meshEdges = true } = {}) {
         for (let k = 0; k < 3; k++) {
           const a = corner[k],
             b = corner[(k + 1) % 3],
-            key = Math.min(a, b) * 4194304 + Math.max(a, b);
+            key = edgeKey(a, b);
           const edge = found.get(key);
           if (edge) edge.faces.push(face);
           else found.set(key, { a: points[a], b: points[b], faces: [face] });

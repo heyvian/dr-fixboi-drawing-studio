@@ -36,6 +36,13 @@ const sub = (a, b) => a.map((v, i) => v - b[i]),
     return a.map((v) => v / l);
   };
 
+// A numeric key keeps the adjacency map compact. The stride includes every possible vertex ID.
+function vertexPairKey(vertexCount) {
+  if (vertexCount <= Math.floor(Math.sqrt(Number.MAX_SAFE_INTEGER)))
+    return (a, b) => Math.min(a, b) * vertexCount + Math.max(a, b);
+  return (a, b) => `${Math.min(a, b)}:${Math.max(a, b)}`;
+}
+
 // Camera axes for an orbit angle: azimuth 'az' around the vertical (Y) axis and elevation 'el'.
 // 'back' points from the model toward the viewer; 'right' and 'up' span the sheet plane.
 function orbitBasis({ az, el }) {

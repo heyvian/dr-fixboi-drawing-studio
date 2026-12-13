@@ -8,10 +8,10 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -61,6 +61,52 @@ struct Face {
 struct Edge {
     uint32_t a, b;
     int first, second;
+};
+
+// The edge vector owns the keys. Each hash slot needs only its index into that vector.
+class EdgeLookup {
+    std::vector<Edge>& edges;
+    std::vector<uint32_t> slots;
+
+    size_t locate(uint32_t a, uint32_t b) const {
+        auto key = (uint64_t(a) << 32) | b;
+        key = (key ^ (key >> 33)) * 0xff51afd7ed558ccdULL;
+        key = (key ^ (key >> 33)) * 0xc4ceb9fe1a85ec53ULL;
+        const size_t mask = slots.size() - 1;
+        size_t slot = (key ^ (key >> 33)) & mask;
+        while (slots[slot]) {
+            const auto& edge = edges[slots[slot] - 1];
+            if (edge.a == a && edge.b == b) break;
+            slot = (slot + 1) & mask;
+        }
+        return slot;
+    }
+
+public:
+    explicit EdgeLookup(std::vector<Edge>& storage) : edges(storage) {}
+
+    void reserve(size_t expected) {
+        size_t capacity = 16;
+        while (capacity - capacity / 4 <= expected) capacity *= 2;
+        slots.assign(capacity, 0);
+        for (size_t i = 0; i < edges.size(); ++i)
+            slots[locate(edges[i].a, edges[i].b)] = uint32_t(i + 1);
+    }
+
+    void add(uint32_t a, uint32_t b, int face) {
+        auto slot = locate(a, b);
+        if (slots[slot]) {
+            auto& edge = edges[slots[slot] - 1];
+            if (edge.second < 0) edge.second = face;
+            return;
+        }
+        if (edges.size() >= slots.size() - slots.size() / 4) {
+            reserve(edges.size());
+            slot = locate(a, b);
+        }
+        edges.push_back({a, b, face, -1});
+        slots[slot] = uint32_t(edges.size());
+    }
 };
 
 struct Segment {
@@ -136,7 +182,22 @@ struct Page {
 };
 
 class Depth {
-    static constexpr int tile_size = 8;
+    struct Tile {
+        double front = -std::numeric_limits<double>::infinity();
+        std::vector<uint32_t> faces;
+    };
+
+    struct Candidates {
+        int shift, columns;
+        std::vector<Tile> tiles;
+
+        Candidates(int width, int height, int shift)
+            : shift(shift), columns(((width - 1) >> shift) + 1),
+              tiles(size_t(((height - 1) >> shift) + 1) * columns) {}
+
+        Tile& tile(int x, int y) { return tiles[size_t(y) * columns + x]; }
+        const Tile& at(int x, int y) const { return tiles[size_t(y >> shift) * columns + (x >> shift)]; }
+    };
 
     struct Surface {
         Point origin;
@@ -149,19 +210,22 @@ class Depth {
                    origin.z + u * dz_b + v * dz_c > p.z;
         }
     };
-    int width, height, columns;
+    int width, height;
     double pixels;
     std::vector<float> values;
     std::vector<uint32_t> owners;
+    std::vector<float> mesh_values;
+    std::vector<uint32_t> mesh_owners;
+    std::vector<uint8_t> analytic_surfaces;
     std::vector<Surface> surfaces{{}};
-    std::vector<std::vector<uint32_t>> tiles;
+    std::array<Candidates, 3> grids;
 
     bool occluded(uint32_t face, Point p) const {
         return face && surfaces[face].covers(p);
     }
 
 public:
-    bool visible_at(Point p) const {
+    bool visible_at(Point p, bool mesh_only = false) const {
         // The raster identifies candidate faces. Evaluate them at the stroke, since the
         // depth at a nearby pixel centre may differ substantially on a sloped face.
         const int x = int(std::floor(p.x * pixels - .5)), y = int(std::floor(p.y * pixels - .5));
@@ -169,38 +233,51 @@ public:
         const auto top = size_t(std::clamp(y, 0, height - 1)) * width;
         const auto bottom = size_t(std::clamp(y + 1, 0, height - 1)) * width;
         p.z += 1e-5;
-        const auto first = owners[top + left], second = owners[top + right];
-        const auto third = owners[bottom + left], fourth = owners[bottom + right];
+        const auto& samples = mesh_only ? mesh_owners : owners;
+        const auto first = samples[top + left], second = samples[top + right];
+        const auto third = samples[bottom + left], fourth = samples[bottom + right];
         if (occluded(first, p) || (second != first && occluded(second, p)) ||
             (third != first && occluded(third, p)) || (fourth != first && occluded(fourth, p))) return false;
 
         // A visible gap between the four raster samples can actually fall on a thin
         // triangle or on the next facet of a densely tessellated surface.
-        const int column = std::clamp(int(p.x * pixels), 0, width - 1) / tile_size;
-        const int row = std::clamp(int(p.y * pixels), 0, height - 1) / tile_size;
-        for (auto face : tiles[size_t(row) * columns + column]) {
-            const auto& surface = surfaces[face];
-            if (surface.front > p.z && surface.covers(p)) return false;
+        const int column = std::clamp(int(p.x * pixels), 0, width - 1);
+        const int row = std::clamp(int(p.y * pixels), 0, height - 1);
+        for (const auto& grid : grids) {
+            const auto& tile = grid.at(column, row);
+            if (tile.front <= p.z) continue;
+            for (auto face : tile.faces) {
+                if (mesh_only && analytic_surfaces[face]) continue;
+                const auto& surface = surfaces[face];
+                if (surface.front > p.z && surface.covers(p)) return false;
+            }
         }
         return true;
     }
 
-    Depth(double width_mm, double height_mm, bool detail)
+    Depth(double width_mm, double height_mm, bool detail, bool mixed)
         : Depth(width_mm, height_mm, std::min(detail ? 5.0 : 3.5,
-                                             (detail ? 2300 : 1600) / std::max(width_mm, height_mm))) {}
+                                             (detail ? 2300 : 1600) / std::max(width_mm, height_mm)), mixed) {}
 
 private:
-    Depth(double width_mm, double height_mm, double budget)
+    Depth(double width_mm, double height_mm, double budget, bool mixed)
         : width(static_cast<int>(std::ceil(width_mm * budget))),
           height(static_cast<int>(std::ceil(height_mm * budget))),
-          columns((width + tile_size - 1) / tile_size),
           pixels(budget),
           values(size_t(width) * height, -std::numeric_limits<float>::infinity()),
           owners(size_t(width) * height),
-          tiles(size_t((height + tile_size - 1) / tile_size) * columns) {}
+          mesh_values(mixed ? values.size() : 0, -std::numeric_limits<float>::infinity()),
+          mesh_owners(mesh_values.size()),
+          analytic_surfaces(mixed ? 1 : 0),
+          grids{{{width, height, 3}, {width, height, 6}, {width, height, 9}}} {}
 
 public:
-    void triangle(Point a, Point b, Point c) {
+    void reserve_surfaces(size_t count) {
+        surfaces.reserve(count + 1);
+        if (!analytic_surfaces.empty()) analytic_surfaces.reserve(count + 1);
+    }
+
+    void triangle(Point a, Point b, Point c, bool analytic) {
         const double det = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
         if (std::abs(det) < epsilon) return;
         const auto lowest_x = std::max(0.0, std::floor(std::min({a.x, b.x, c.x}) * pixels));
@@ -214,37 +291,62 @@ public:
         const double bx = b.x - a.x, cx = c.x - a.x, bz = b.z - a.z, cz = c.z - a.z;
         const double offset_x = x0 + .5 - a.x * pixels;
         const auto face = static_cast<uint32_t>(surfaces.size());
-        surfaces.push_back({a, (c.y - a.y) / det, -cx / det, (a.y - b.y) / det, bx / det,
-                            bz, cz, std::max({a.z, b.z, c.z})});
-        for (int y = y0 / tile_size; y <= y1 / tile_size; ++y)
-            for (int x = x0 / tile_size; x <= x1 / tile_size; ++x)
-                tiles[size_t(y) * columns + x].push_back(face);
-        for (int y = y0; y <= y1; ++y) {
-            const double offset_y = ((y + .5) / pixels - a.y) / det;
-            double s = offset_x * step_s - offset_y * cx;
-            double t = offset_x * step_t + offset_y * bx;
-            float* row = values.data() + size_t(y) * width;
-            auto* face_row = owners.data() + size_t(y) * width;
-            for (int x = x0; x <= x1; ++x) {
-                if (s >= -epsilon && t >= -epsilon && s + t <= 1 + epsilon) {
-                    const float z = static_cast<float>(a.z + s * bz + t * cz);
-                    if (z > row[x]) {
-                        row[x] = z;
-                        face_row[x] = face;
-                    }
+        const double front = std::max({a.z, b.z, c.z});
+        surfaces.push_back({a, (c.y - a.y) / det, -cx / det, (a.y - b.y) / det, bx / det, bz, cz, front});
+        const bool mixed = !mesh_values.empty();
+        if (mixed) analytic_surfaces.push_back(analytic);
+        // Page-spanning faces would otherwise be duplicated in thousands of bins.
+        // Store each triangle at one level and use the same exact face test at every level.
+        for (auto& grid : grids) {
+            const int first_x = x0 >> grid.shift, last_x = x1 >> grid.shift;
+            const int first_y = y0 >> grid.shift, last_y = y1 >> grid.shift;
+            if ((last_x - first_x + 1) * (last_y - first_y + 1) > 64 && &grid != &grids.back()) continue;
+            for (int y = first_y; y <= last_y; ++y)
+                for (int x = first_x; x <= last_x; ++x) {
+                    auto& tile = grid.tile(x, y);
+                    tile.front = std::max(tile.front, front);
+                    tile.faces.push_back(face);
                 }
-                s += step_s;
-                t += step_t;
-            }
+            break;
         }
+        auto rasterize = [&](auto mesh_samples) {
+            for (int y = y0; y <= y1; ++y) {
+                const double offset_y = ((y + .5) / pixels - a.y) / det;
+                double s = offset_x * step_s - offset_y * cx;
+                double t = offset_x * step_t + offset_y * bx;
+                const auto row_offset = size_t(y) * width;
+                float* row = values.data() + row_offset;
+                auto* face_row = owners.data() + row_offset;
+                for (int x = x0; x <= x1; ++x) {
+                    if (s >= -epsilon && t >= -epsilon && s + t <= 1 + epsilon) {
+                        const float z = static_cast<float>(a.z + s * bz + t * cz);
+                        if (z > row[x]) {
+                            row[x] = z;
+                            face_row[x] = face;
+                        }
+                        if constexpr (decltype(mesh_samples)::value) {
+                            const auto index = row_offset + x;
+                            if (z > mesh_values[index]) {
+                                mesh_values[index] = z;
+                                mesh_owners[index] = face;
+                            }
+                        }
+                    }
+                    s += step_s;
+                    t += step_t;
+                }
+            }
+        };
+        if (mixed && !analytic) rasterize(std::true_type{});
+        else rasterize(std::false_type{});
     }
 
-    void mark_visible(Point a, Point b, int object, std::vector<Line>& lines) const {
+    void mark_visible(Point a, Point b, int object, std::vector<Line>& lines, bool mesh_only) const {
         const auto span = b - a;
         const auto length = std::hypot(span.x, span.y);
         if (length < 0.01) return;
         const int steps = std::max(1, int(std::ceil(length * pixels)));
-        bool previous = visible_at(a);
+        bool previous = visible_at(a, mesh_only);
         double start = 0;
         auto flush = [&](double end) {
             const bool whole = start == 0 && end == 1;
@@ -254,13 +356,13 @@ public:
         };
         for (int i = 1; i <= steps; ++i) {
             const double t = double(i) / steps;
-            const bool visible = visible_at(a + span * t);
+            const bool visible = visible_at(a + span * t, mesh_only);
             if (visible == previous) continue;
             // End each visible piece on its own side of the occlusion boundary.
             double low = double(i - 1) / steps, high = t;
             for (int j = 0; j < 4; ++j) {
                 const double middle = (low + high) * .5;
-                if (visible_at(a + span * middle) == previous) low = middle;
+                if (visible_at(a + span * middle, mesh_only) == previous) low = middle;
                 else high = middle;
             }
             if (visible) start = high;
@@ -272,13 +374,19 @@ public:
 };
 
 using CoordinateArray = py::array_t<double, py::array::c_style | py::array::forcecast>;
-using IndexArray = py::array_t<int, py::array::c_style | py::array::forcecast>;
+using ObjectGeometry = std::array<CoordinateArray, 4>;
 
 template<size_t N>
-py::array_t<double> rows(const std::vector<std::array<double, N>>& values) {
-    py::array_t<double> result({static_cast<py::ssize_t>(values.size()), static_cast<py::ssize_t>(N)});
-    if (!values.empty()) std::memcpy(result.mutable_data(), values.data(), values.size() * sizeof(values.front()));
-    return result;
+py::array_t<double> rows(std::vector<std::array<double, N>>&& values) {
+    using Rows = std::vector<std::array<double, N>>;
+    const auto size = static_cast<py::ssize_t>(values.size());
+    const auto width = static_cast<py::ssize_t>(N);
+    if (!size) return py::array_t<double>({size, width});
+    auto buffer = std::make_unique<Rows>(std::move(values));
+    auto data = buffer->front().data();
+    py::capsule owner(buffer.get(), [](void* source) { delete static_cast<Rows*>(source); });
+    buffer.release();
+    return py::array_t<double>({size, width}, data, owner);
 }
 
 // Mesh clipping uses the same surface partition as the web app. The tree keeps
@@ -601,7 +709,7 @@ public:
                 });
             }
         }
-        return py::make_tuple(rows(triangles), rows(lines), rows(caps), rows(strokes));
+        return py::make_tuple(rows(std::move(triangles)), rows(std::move(lines)), rows(std::move(caps)), rows(std::move(strokes)));
     }
 };
 
@@ -615,90 +723,82 @@ class Scene {
     size_t object_count;
 
 public:
-    Scene(const CoordinateArray& triangles, const IndexArray& triangle_objects,
-          const CoordinateArray& lines, const IndexArray& line_objects,
-          const CoordinateArray& caps, const IndexArray& cap_objects, size_t objects,
-          const CoordinateArray& strokes, const IndexArray& stroke_objects,
-          const std::vector<bool>& clipped_objects)
-        : object_count(objects) {
-        if (triangles.ndim() != 3 || triangles.shape(1) != 3 || triangles.shape(2) != 3 ||
-            lines.ndim() != 3 || lines.shape(1) != 2 || lines.shape(2) != 3 ||
-            caps.ndim() != 3 || caps.shape(1) != 3 || caps.shape(2) != 3 ||
-            strokes.ndim() != 3 || strokes.shape(1) != 4 || strokes.shape(2) != 3 ||
-            triangle_objects.ndim() != 1 || line_objects.ndim() != 1 || cap_objects.ndim() != 1 ||
-            triangles.shape(0) != triangle_objects.size() || lines.shape(0) != line_objects.size() ||
-            caps.shape(0) != cap_objects.size() || strokes.shape(0) != stroke_objects.size() ||
-            stroke_objects.ndim() != 1 || clipped_objects.size() != object_count)
-            throw std::invalid_argument("Unexpected shape for model geometry.");
-        auto mesh = triangles.unchecked<3>();
-        auto mesh_ids = triangle_objects.unchecked<1>();
-        auto wire = lines.unchecked<3>();
-        auto wire_ids = line_objects.unchecked<1>();
-        auto cap_mesh = caps.unchecked<3>();
-        auto cap_ids = cap_objects.unchecked<1>();
-        auto trace_values = strokes.unchecked<3>();
-        auto trace_ids = stroke_objects.unchecked<1>();
+    Scene(const std::vector<ObjectGeometry>& objects, const std::vector<bool>& clipped_objects)
+        : object_count(objects.size()) {
+        if (clipped_objects.size() != object_count || object_count > size_t(std::numeric_limits<int>::max()))
+            throw std::invalid_argument("Unexpected object count in model geometry.");
+        std::array<size_t, 4> counts{};
+        for (const auto& object : objects) {
+            const std::array<py::ssize_t, 4> corners{3, 2, 3, 4};
+            for (size_t i = 0; i < corners.size(); ++i) {
+                const auto& coordinates = object[i];
+                if (coordinates.ndim() != 3 || coordinates.shape(1) != corners[i] || coordinates.shape(2) != 3)
+                    throw std::invalid_argument("Unexpected shape for model geometry.");
+                counts[i] += coordinates.shape(0);
+            }
+        }
+        if (counts[0] > size_t(std::numeric_limits<uint32_t>::max() / 3))
+            throw std::invalid_argument("The model exceeds the native geometry index range.");
         py::gil_scoped_release release;
-        points.reserve(triangles.shape(0));
-        faces.reserve(triangles.shape(0));
-        edges.reserve(triangles.shape(0) * 3 / 2);
-        curves.reserve(lines.shape(0));
-        std::unordered_map<PointKey, uint32_t, PointHash> vertices;
-        vertices.reserve(triangles.shape(0));
-        std::unordered_map<uint64_t, size_t> adjacency;
-        adjacency.reserve(triangles.shape(0) * 3 / 2);
-        auto check_object = [&](int object) {
-            if (object < 0 || size_t(object) >= object_count)
-                throw std::invalid_argument("Unexpected object number in model geometry.");
+        points.reserve(counts[0]);
+        faces.reserve(counts[0]);
+        curves.reserve(counts[1]);
+        volume_caps.reserve(counts[2]);
+        clipped_strokes.reserve(counts[3]);
+        {
+            std::unordered_map<PointKey, uint32_t, PointHash> vertices;
+            vertices.reserve(counts[0]);
+            for (size_t id = 0; id < object_count; ++id) {
+                const int object = static_cast<int>(id);
+                const auto mesh = objects[id][0].unchecked<3>();
+                for (py::ssize_t i = 0; i < mesh.shape(0); ++i) {
+                    std::array<uint32_t, 3> corners{};
+                    for (unsigned j = 0; j < corners.size(); ++j) {
+                        const Point point{mesh(i, j, 0), mesh(i, j, 1), mesh(i, j, 2)};
+                        const auto [at, inserted] = vertices.try_emplace(PointKey(point), uint32_t(points.size()));
+                        if (inserted) points.push_back(point);
+                        corners[j] = at->second;
+                    }
+                    const auto a = points[corners[0]], b = points[corners[1]], c = points[corners[2]];
+                    const auto normal = (b - a).cross(c - a).unit();
+                    if (normal.dot(normal) < epsilon) continue;
+                    faces.push_back({corners, normal, object});
+                }
+            }
+        }
+        {
+            // Release the vertex welding table before allocating the edge adjacency table.
+            size_t uncut = 0;
+            for (const auto& face : faces) uncut += !clipped_objects[face.object];
+            edges.reserve(uncut * 3 / 2);
+            EdgeLookup adjacency(edges);
+            adjacency.reserve(uncut * 3 / 2);
+            for (size_t i = 0; i < faces.size(); ++i) {
+                const auto& face = faces[i];
+                // Clipped triangles supply surfaces for depth and fill; their seams are not strokes.
+                if (clipped_objects[face.object]) continue;
+                const auto& corners = face.points;
+                for (unsigned j = 0; j < corners.size(); ++j) {
+                    const auto [low, high] = std::minmax(corners[j], corners[(j + 1) % corners.size()]);
+                    adjacency.add(low, high, static_cast<int>(i));
+                }
+            }
+        }
+        auto read = [](const auto& values, py::ssize_t i, py::ssize_t corner) {
+            return Point{values(i, corner, 0), values(i, corner, 1), values(i, corner, 2)};
         };
-        for (py::ssize_t i = 0; i < triangles.shape(0); ++i) {
-            const int object = mesh_ids(i);
-            check_object(object);
-            std::array<uint32_t, 3> corners{};
-            for (unsigned j = 0; j < corners.size(); ++j) {
-                const Point point{mesh(i, j, 0), mesh(i, j, 1), mesh(i, j, 2)};
-                const auto [at, inserted] = vertices.try_emplace(PointKey(point), uint32_t(points.size()));
-                if (inserted) points.push_back(point);
-                corners[j] = at->second;
-            }
-            const auto a = points[corners[0]], b = points[corners[1]], c = points[corners[2]];
-            const auto normal = (b - a).cross(c - a).unit();
-            if (normal.dot(normal) < epsilon) continue;
-            const int face = int(faces.size());
-            faces.push_back({corners, normal, object});
-            // The clipped triangles supply surfaces for depth and fill. Their
-            // temporary seams are never used as drawing strokes.
-            if (clipped_objects[object]) continue;
-            for (unsigned j = 0; j < corners.size(); ++j) {
-                const auto [low, high] = std::minmax(corners[j], corners[(j + 1) % corners.size()]);
-                const auto key = uint64_t(low) << 32 | high;
-                const auto [at, inserted] = adjacency.try_emplace(key, edges.size());
-                if (inserted) edges.push_back({low, high, face, -1});
-                else if (edges[at->second].second < 0) edges[at->second].second = face;
-            }
-        }
-        for (py::ssize_t i = 0; i < lines.shape(0); ++i) {
-            const int object = wire_ids(i);
-            check_object(object);
-            curves.push_back({{wire(i, 0, 0), wire(i, 0, 1), wire(i, 0, 2)},
-                              {wire(i, 1, 0), wire(i, 1, 1), wire(i, 1, 2)}, object});
-        }
-        clipped_strokes.reserve(strokes.shape(0));
-        for (py::ssize_t i = 0; i < strokes.shape(0); ++i) {
-            const int object = trace_ids(i);
-            check_object(object);
-            auto point = [&](int j) {
-                return Point{trace_values(i, j, 0), trace_values(i, j, 1), trace_values(i, j, 2)};
-            };
-            clipped_strokes.push_back({point(0), point(1), point(2), point(3), object});
-        }
-        volume_caps.reserve(caps.shape(0));
-        for (py::ssize_t i = 0; i < caps.shape(0); ++i) {
-            const int object = cap_ids(i);
-            check_object(object);
-            volume_caps.push_back({{{{cap_mesh(i, 0, 0), cap_mesh(i, 0, 1), cap_mesh(i, 0, 2)},
-                                     {cap_mesh(i, 1, 0), cap_mesh(i, 1, 1), cap_mesh(i, 1, 2)},
-                                     {cap_mesh(i, 2, 0), cap_mesh(i, 2, 1), cap_mesh(i, 2, 2)}}}, object});
+        for (size_t id = 0; id < object_count; ++id) {
+            const int object = static_cast<int>(id);
+            const auto wire = objects[id][1].unchecked<3>();
+            const auto caps = objects[id][2].unchecked<3>();
+            const auto strokes = objects[id][3].unchecked<3>();
+            for (py::ssize_t i = 0; i < wire.shape(0); ++i)
+                curves.push_back({read(wire, i, 0), read(wire, i, 1), object});
+            for (py::ssize_t i = 0; i < caps.shape(0); ++i)
+                volume_caps.push_back({{read(caps, i, 0), read(caps, i, 1), read(caps, i, 2)}, object});
+            for (py::ssize_t i = 0; i < strokes.shape(0); ++i)
+                clipped_strokes.push_back({read(strokes, i, 0), read(strokes, i, 1),
+                                            read(strokes, i, 2), read(strokes, i, 3), object});
         }
     }
 
@@ -724,7 +824,7 @@ public:
                 preview.push_back({a.x, a.y, a.z, b.x, b.y, b.z});
             }
         }
-        return rows(preview);
+        return rows(std::move(preview));
     }
 
     py::object pick(std::array<double, 3> point, std::array<double, 3> direction,
@@ -822,8 +922,16 @@ public:
                 for (const auto& clip : projected_clips) if (!trim_line(a, b, clip)) return false;
                 return true;
             };
-            for (const auto& face : faces)
-                if (styles[face.object]) for (Point point : cropped(face)) bound(point);
+            size_t depth_faces = 0, fill_faces = 0;
+            for (const auto& face : faces) {
+                if (!styles[face.object]) continue;
+                const auto& corners = cropped(face);
+                for (Point point : corners) bound(point);
+                if (corners.size() >= 3) {
+                    if (styles[face.object] == 1) depth_faces += corners.size() - 2;
+                    if (fills) fill_faces += corners.size() - 2;
+                }
+            }
             for (const auto& curve : curves) if (styles[curve.object]) {
                 auto a = camera.project(curve.a), b = camera.project(curve.b);
                 if (clip_line(a, b)) { bound(a); bound(b); }
@@ -853,8 +961,11 @@ public:
                 const Page page{width, height, scale, origin_x, origin_y, focal_distance, perspective[1], pivot_x, pivot_y};
                 mapping = {page.origin_x, page.origin_y, page.scale};
                 perspective_mapping = {page.focal_distance, page.cut_depth, page.pivot_x, page.pivot_y};
-                Depth depth(width, height, detail_depth);
-                auto mesh_depth = spatial_curves.empty() ? nullptr : std::make_unique<Depth>(width, height, detail_depth);
+                // Exact CAD edges need a mesh-only visibility test. Both tests use the same
+                // projected faces and bins, with independent nearest-face samples.
+                Depth depth(width, height, detail_depth, !spatial_curves.empty());
+                depth.reserve_surfaces(depth_faces);
+                fill.reserve(fill_faces);
                 for (const auto& face : faces) {
                     if (!styles[face.object]) continue;
                     const auto& p = cropped(face);
@@ -862,10 +973,7 @@ public:
                         const auto a = page.map(p[0]);
                         for (size_t j = 2; j < p.size(); ++j) {
                             const auto b = page.map(p[j - 1]), c = page.map(p[j]);
-                            if (styles[face.object] == 1) {
-                                depth.triangle(a, b, c);
-                                if (mesh_depth && !analytic[face.object]) mesh_depth->triangle(a, b, c);
-                            }
+                            if (styles[face.object] == 1) depth.triangle(a, b, c, analytic[face.object]);
                             if (fills) fill.push_back({a.x, a.y, b.x, b.y, c.x, c.y, (a.z + b.z + c.z) / 3,
                                                       double(face.object)});
                         }
@@ -936,11 +1044,11 @@ public:
                     for (size_t j = 2; j < polygon.size(); ++j)
                         append_cut(append_cut, polygon[0], polygon[j - 1], polygon[j], 0);
                 }
-                auto emit = [&](Point a, Point b, int object, std::vector<Line>& target_ink, const Depth& visibility) {
+                auto emit = [&](Point a, Point b, int object, std::vector<Line>& target_ink, bool mesh_only = false) {
                     if (!clip_line(a, b)) return;
                     a = page.map(a); b = page.map(b);
                     for (const auto& side : crop) if (!trim_line(a, b, side)) return;
-                    visibility.mark_visible(a, b, object, target_ink);
+                    depth.mark_visible(a, b, object, target_ink, mesh_only);
                 };
                 for (const auto& edge : edges) {
                     const auto& first = faces[edge.first];
@@ -950,15 +1058,15 @@ public:
                     if ((!a || analytic[a->object]) && (!b || analytic[b->object])) continue;
                     if (a && b && a->object == b->object && std::abs(a->normal.dot(b->normal)) > 0.9986 &&
                         !(outlines && a->normal.dot(camera.back) * b->normal.dot(camera.back) < 0)) continue;
-                    emit(projected[edge.a], projected[edge.b], a ? a->object : b->object, ink, depth);
+                    emit(projected[edge.a], projected[edge.b], a ? a->object : b->object, ink);
                 }
                 for (const auto& curve : curves) if (styles[curve.object])
-                    emit(camera.project(curve.a), camera.project(curve.b), curve.object, ink, depth);
+                    emit(camera.project(curve.a), camera.project(curve.b), curve.object, ink);
                 for (const auto& stroke : clipped_strokes) {
                     if (!styles[stroke.object]) continue;
                     if (stroke.first.dot(stroke.first) > 0 &&
                         (!outlines || stroke.first.dot(camera.back) * stroke.second.dot(camera.back) >= 0)) continue;
-                    emit(camera.project(stroke.a), camera.project(stroke.b), stroke.object, ink, depth);
+                    emit(camera.project(stroke.a), camera.project(stroke.b), stroke.object, ink);
                 }
                 std::vector<Line> visible;
                 for (const auto& curve : spatial_curves) {
@@ -979,7 +1087,7 @@ public:
                         const auto end = a * (s * s * s) + b * (3 * s * s * t) + c * (3 * s * t * t) + d * (t * t * t);
                         const auto first = page.map(start), last = page.map(end);
                         const auto before = visible.size();
-                        emit(start, end, int(curve[12]), visible, *mesh_depth);
+                        emit(start, end, int(curve[12]), visible, true);
                         full = full && visible.size() == before + 1 &&
                             std::hypot(visible.back()[0] - first.x, visible.back()[1] - first.y) < epsilon &&
                             std::hypot(visible.back()[2] - last.x, visible.back()[3] - last.y) < epsilon;
@@ -998,16 +1106,16 @@ public:
             }
         }
         py::dict result;
-        result["ink"] = rows(ink);
-        result["cuts"] = rows(cuts);
-        result["fills"] = rows(fill);
+        result["ink"] = rows(std::move(ink));
+        result["cuts"] = rows(std::move(cuts));
+        result["fills"] = rows(std::move(fill));
         result["denominator"] = denominator;
         result["near"] = near;
         result["far"] = far;
         result["mapping"] = mapping;
         result["perspectiveMapping"] = perspective_mapping;
-        result["depthCurves"] = rows(depth_curves);
-        result["cutSurfaces"] = rows(cut_surfaces);
+        result["depthCurves"] = rows(std::move(depth_curves));
+        result["cutSurfaces"] = rows(std::move(cut_surfaces));
         return result;
     }
 };
@@ -1019,9 +1127,7 @@ PYBIND11_MODULE(_drawing_engine, module) {
         .def(py::init<const CoordinateArray&>())
         .def("apply", &MeshClip::apply);
     py::class_<Scene>(module, "Scene")
-        .def(py::init<const CoordinateArray&, const IndexArray&, const CoordinateArray&, const IndexArray&,
-                     const CoordinateArray&, const IndexArray&, size_t, const CoordinateArray&,
-                     const IndexArray&, const std::vector<bool>&>())
+        .def(py::init<const std::vector<ObjectGeometry>&, const std::vector<bool>&>())
         .def("render", &Scene::render)
         .def("object_wire", &Scene::object_wire)
         .def("pick", &Scene::pick);

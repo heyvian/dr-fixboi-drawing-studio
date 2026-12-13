@@ -7,7 +7,7 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile, ZIP_DEFLATED
 
-from PySide6.QtCore import QMarginsF, QRectF, QSizeF
+from PySide6.QtCore import QIODevice, QMarginsF, QRectF, QSaveFile, QSizeF
 from PySide6.QtGui import QColor, QFont, QImage, QPageLayout, QPageSize, QPainter, QPainterPath, QPdfWriter, QTransform
 from PySide6.QtPrintSupport import QPrintDialog, QPrinter
 from PySide6.QtWidgets import QDialog
@@ -44,27 +44,34 @@ def draw_pages(device, sheets, *, paper=True, annotations=True):
 def pdf(path, sheets, *, paper=True, annotations=True):
     sheets = iter(sheets)
     first = next(sheets)
-    device = QPdfWriter(str(path))
-    device.setResolution(720)
-    device.setTitle(first.title)
-    device.setCreator("Dr. FixBoi’s Drawing Studio")
-    draw_pages(device, chain((first,), sheets), paper=paper, annotations=annotations)
-    if Path(path).stat().st_size < 500:
-        raise OSError("The drawing PDF could not be written.")
+    file = QSaveFile(str(path))
+    if not file.open(QIODevice.OpenModeFlag.WriteOnly):
+        raise OSError(file.errorString())
+    try:
+        device = QPdfWriter(file)
+        device.setResolution(720)
+        device.setTitle(first.title)
+        device.setCreator("Dr. FixBoi’s Drawing Studio")
+        draw_pages(device, chain((first,), sheets), paper=paper, annotations=annotations)
+        del device
+        if file.size() < 500:
+            raise OSError("The drawing PDF could not be written.")
+    except BaseException:
+        file.cancelWriting()
+        raise
+    if not file.commit():
+        raise OSError(file.errorString())
 
 
-def printer(parent, sheets):
-    sheets = iter(sheets)
-    first = next(sheets)
+def choose_printer(parent, width, height, tiled=False):
     device = QPrinter(QPrinter.PrinterMode.HighResolution)
-    if isinstance(first, TiledSheet):
+    if tiled:
         device.setFullPage(True)
-    page = QPageSize(QSizeF(first.width, first.height), QPageSize.Unit.Millimeter,
+    page = QPageSize(QSizeF(width, height), QPageSize.Unit.Millimeter,
                      "Drawing Studio", QPageSize.SizeMatchPolicy.ExactMatch)
     device.setPageSize(page)
     dialog = QPrintDialog(device, parent)
-    if dialog.exec() == QDialog.DialogCode.Accepted:
-        draw_pages(device, chain((first,), sheets))
+    return device if dialog.exec() == QDialog.DialogCode.Accepted else None
 
 
 class TiledSheet(Sheet):

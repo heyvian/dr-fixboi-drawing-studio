@@ -239,8 +239,8 @@ class ModelBuilder {
       // Each vertex is 10 floats: position (3), normal (3) and colour (4). Triangles go to 'solid'
       // (or 'glass' for glazing objects) and segments to 'lines'. 'groups' records where each Rhino
       // object starts in every buffer.
-      assemble(includeStudioFloor, includeLayer, excludeObjects) {
-        const mesh = { solid: [], glass: [], lines: [], groups: [] };
+      assemble(includeStudioFloor, includeLayer, excludeObjects, BufferType = Float64Array) {
+        const groups = [], objects = [], offsets = { solid: 0, glass: 0, lines: 0 };
         const layerColors = builder.layers.map((layer) => layer.overrideColor ? rgb(layer.overrideColor) : layer.color);
         for (const object of builder.objects) {
           if (excludeObjects?.has(object.id)) continue;
@@ -248,25 +248,40 @@ class ModelBuilder {
           if (!layer.visible || (includeLayer && !includeLayer(layer))) continue;
           const studio = object.studioFloor !== undefined;
           if (studio && includeStudioFloor && !includeStudioFloor(object.studioFloor)) continue;
-          const colour = [...(object.color ?? layerColors[object.colorLayer ?? object.layer]), 1];
-          const buffer = object.glazing ? mesh.glass : mesh.solid;
-          mesh.groups.push({
-            layer: layer.key,
-            name: object.name,
-            studio,
-            solid: mesh.solid.length,
-            glass: mesh.glass.length,
-            lines: mesh.lines.length
-          });
+          groups.push({ layer: layer.key, name: object.name, studio, ...offsets });
+          objects.push(object);
+          offsets[object.glazing ? 'glass' : 'solid'] += object.tris.length / 3 * 10;
+          offsets.lines += object.segs.length / 3 * 10;
+        }
+        const mesh = { solid: new BufferType(offsets.solid), glass: new BufferType(offsets.glass),
+          lines: new BufferType(offsets.lines), groups };
+        function vertex(buffer, offset, point, normal, colour) {
+          buffer.set(point, offset);
+          buffer.set(normal, offset + 3);
+          buffer.set(colour, offset + 6);
+          buffer[offset + 9] = 1;
+        }
+        const up = [0, 1, 0];
+        for (let group = 0; group < objects.length; group++) {
+          const object = objects[group], kind = object.glazing ? 'glass' : 'solid';
+          const colour = object.color ?? layerColors[object.colorLayer ?? object.layer];
+          const buffer = mesh[kind];
+          let offset = groups[group][kind];
           for (let i = 0; i < object.tris.length; i += 9) {
             const a = toDrawing(object.tris, i),
               b = toDrawing(object.tris, i + 3),
               c = toDrawing(object.tris, i + 6),
               n = unit(cross(sub(b, a), sub(c, a)));
-            for (const p of [a, b, c]) buffer.push(...p, ...n, ...colour);
+            vertex(buffer, offset, a, n, colour);
+            vertex(buffer, offset + 10, b, n, colour);
+            vertex(buffer, offset + 20, c, n, colour);
+            offset += 30;
           }
-          for (let i = 0; i < object.segs.length; i += 6)
-            for (const at of [i, i + 3]) mesh.lines.push(...toDrawing(object.segs, at), 0, 1, 0, ...colour);
+          offset = groups[group].lines;
+          for (let i = 0; i < object.segs.length; i += 3) {
+            vertex(mesh.lines, offset, toDrawing(object.segs, i), up, colour);
+            offset += 10;
+          }
         }
         // Outline bodies are numbered per object; fall back to layers when there are too many.
         if (mesh.groups.length > IMPORT_BODY_LIMIT && drawingBodyMode === 'object') drawingBodyMode = 'layer';
@@ -449,7 +464,23 @@ async function importRhino(r, bytes, name, unitChoice = 'auto', progress = () =>
       }
       const record = builder.object(layerIdx, attributes.name || layer?.path || key, appearance.color, sourceId, appearance.material?.glazing);
       record.colorLayer = appearance.colorLayer;
-      addGeometry(record, geometry, matrix);
+      const parts = [];
+      addGeometry(record, geometry, matrix, parts);
+      if (!parts.length) return;
+      const length = parts.reduce((sum, part) => sum + part.length, 0);
+      if (parts.length === 1) record.tris = parts[0];
+      else {
+        record.tris = new Float64Array(length);
+        let offset = 0;
+        for (const part of parts) {
+          record.tris.set(part, offset);
+          offset += part.length;
+        }
+      }
+      const triangles = length / 9;
+      builder.triangleCount += triangles;
+      builder.layers[layerIdx].triangles += triangles;
+      if (record.glazing) builder.layers[layerIdx].glazingTriangles += triangles;
     }
 
     function expandBlock(geometry, matrix, depth, appearance, instancePath) {
@@ -477,17 +508,37 @@ async function importRhino(r, bytes, name, unitChoice = 'auto', progress = () =>
     }
 
     // Triangulate every face of a Rhino mesh (quads become two triangles).
-    function addMesh(record, mesh, matrix) {
-      const vertices = mesh.vertices(),
-        faces = mesh.faces(),
-        point = (i) => scale(applyMatrix(matrix, vertices.get(i)));
-      for (let i = 0; i < faces.count; i++) {
-        const [a, b, c, d] = faces.get(i);
-        builder.tri(record, point(a), point(b), point(c));
-        if (d !== c) builder.tri(record, point(a), point(c), point(d));
+    function addMesh(parts, mesh, matrix) {
+      const vertices = mesh.vertices(), faces = mesh.faces();
+      try {
+        const coordinates = new Float64Array(vertices.count * 3);
+        for (let i = 0; i < vertices.count; i++)
+          coordinates.set(scale(applyMatrix(matrix, vertices.get(i))), i * 3);
+        const triangles = new Float64Array((faces.count + faces.quadCount) * 9);
+        let offset = 0;
+        function triangle(a, b, c) {
+          for (const vertex of [a, b, c]) {
+            const i = vertex * 3;
+            if (vertex < 0 || i >= coordinates.length ||
+                !Number.isFinite(coordinates[i]) || !Number.isFinite(coordinates[i + 1]) || !Number.isFinite(coordinates[i + 2])) return;
+          }
+          for (const vertex of [a, b, c]) {
+            const i = vertex * 3;
+            triangles[offset++] = coordinates[i];
+            triangles[offset++] = coordinates[i + 1];
+            triangles[offset++] = coordinates[i + 2];
+          }
+        }
+        for (let i = 0; i < faces.count; i++) {
+          const [a, b, c, d] = faces.get(i);
+          triangle(a, b, c);
+          if (d !== c) triangle(a, c, d);
+        }
+        if (offset) parts.push(triangles.subarray(0, offset));
+      } finally {
+        dispose(vertices);
+        dispose(faces);
       }
-      dispose(vertices);
-      dispose(faces);
     }
 
     // Sample a curve into straight segments.
@@ -511,16 +562,16 @@ async function importRhino(r, bytes, name, unitChoice = 'auto', progress = () =>
     }
 
     // Draw one piece of geometry. Returns nothing; unsupported types are counted.
-    function addGeometry(record, geometry, matrix) {
+    function addGeometry(record, geometry, matrix, parts) {
       const type = geometry.constructor.name;
-      if (type === 'Mesh') return addMesh(record, geometry, matrix);
+      if (type === 'Mesh') return addMesh(parts, geometry, matrix);
       if (type === 'Brep') {
         const faces = geometry.faces();
         let missing = false;
         for (let i = 0; i < faces.count; i++) {
           const face = faces.get(i);
           const mesh = face.getMesh(r.MeshType.Render) || face.getMesh(r.MeshType.Any);
-          if (mesh) addMesh(record, mesh, matrix);
+          if (mesh) addMesh(parts, mesh, matrix);
           else missing = true;
           dispose(mesh);
           dispose(face);
@@ -542,12 +593,12 @@ async function importRhino(r, bytes, name, unitChoice = 'auto', progress = () =>
       if (type === 'Extrusion') {
         const mesh = geometry.getMesh(r.MeshType.Render) || geometry.getMesh(r.MeshType.Any);
         if (mesh) {
-          addMesh(record, mesh, matrix);
+          addMesh(parts, mesh, matrix);
           dispose(mesh);
         } else {
           const brep = geometry.toBrep(true);
           if (brep) {
-            addGeometry(record, brep, matrix);
+            addGeometry(record, brep, matrix, parts);
             dispose(brep);
           } else skip('Extrusion');
         }
@@ -557,6 +608,7 @@ async function importRhino(r, bytes, name, unitChoice = 'auto', progress = () =>
       skip(type);
     }
 
+    const world = identity();
     for (let i = 0; i < total; i++) {
       if (i % 100 === 0) {
         progress(i, total);
@@ -568,7 +620,7 @@ async function importRhino(r, bytes, name, unitChoice = 'auto', progress = () =>
       try {
         // Block definitions are drawn through their instance references, not directly.
         if (attributes.isInstanceDefinitionObject) continue;
-        addRhinoObject(attributes, geometry, identity(), 0);
+        addRhinoObject(attributes, geometry, world, 0);
       } catch (error) {
         console.warn('Skipped a Rhino object', error);
         skip('Unreadable object');

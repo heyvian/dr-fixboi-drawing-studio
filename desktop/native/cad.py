@@ -1,49 +1,64 @@
 """Convert Rhino's original trim curves and surfaces into Open CASCADE faces."""
 import base64
+from copy import copy
 from itertools import groupby
 from threading import Lock
 
 import numpy as np
 
+from model import drawing_coordinates
 
-class CadBody:
-    def __init__(self, brep, matrix):
+
+class CadGeometry:
+    def __init__(self, brep):
         self.brep = brep
-        self.matrix = matrix
         self.shape = None
         self.lock = Lock()
+        self.instanced = False
 
     def get_shape(self):
         if self.shape is None:
             self.shape = shape_from_rhino(self.brep)
+            self.brep = None
         return self.shape
+
+
+class CadBody:
+    def __init__(self, brep, matrix):
+        self.source = CadGeometry(brep)
+        self.matrix = matrix
+
+    def instance(self, matrix):
+        self.source.instanced = True
+        body = copy(self)
+        body.matrix = matrix
+        return body
 
     def model_coordinates(self, points):
         return points @ self.matrix[:3, :3].T + self.matrix[:3, 3]
 
     def mesh(self, metres_per_unit, tolerance=.004):
-        with self.lock:
-            return tessellate(self.get_shape(), tolerance / metres_per_unit)
+        with self.source.lock:
+            return tessellate(self.source.get_shape(), tolerance / metres_per_unit)
 
     def placed(self, units, datum):
         axes = np.asarray([[-1, 0, 0], [0, 0, 1], [0, 1, 0]])
         placement = np.eye(4)
         placement[:3, :3] = axes @ self.matrix[:3, :3] * units
         placement[:3, 3] = axes @ (self.matrix[:3, 3] * units - datum)
-        with self.lock:
-            return transform_shape(self.get_shape(), placement)
+        with self.source.lock:
+            return transform_shape(self.source.get_shape(), placement)
 
-    def refined_mesh(self, units, datum):
-        raw = self.mesh(units, tolerance=.0008)
-        return (self.model_coordinates(raw) * units - datum)[..., [0, 2, 1]] * [-1, 1, 1]
+    def refined_mesh(self, units, datum, raw):
+        return drawing_coordinates(self.model_coordinates(raw), units, datum)
 
     def cut(self, equation, units, datum):
         normal = np.asarray([-equation[0], equation[2], equation[1]])
         local = units * (self.matrix[:3, :3].T @ normal)
         level = equation[3] + normal @ datum - units * (normal @ self.matrix[:3, 3])
         origin = local * (level / (local @ local))
-        with self.lock:
-            raw, curves = section(self.get_shape(), local, origin, .0002 / units, curved=True)
+        with self.source.lock:
+            raw, curves = section(self.source.get_shape(), local, origin, .0002 / units, curved=True)
 
         def to_drawing(points):
             return (self.model_coordinates(points) * units - datum)[..., [0, 2, 1]] * [-1, 1, 1]
@@ -311,14 +326,39 @@ def closed_solid(shape):
     return output if count else shape
 
 
+def shape_bounds(shape):
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepBndLib import BRepBndLib
+
+    box = Bnd_Box()
+    BRepBndLib.Add_s(shape, box, False)
+    if box.IsVoid() or box.IsOpen():
+        return None
+    limits = np.asarray(box.Get()).reshape(2, 3)
+    return limits if np.isfinite(limits).all() else None
+
+
 def apply_halfspaces(shape, planes):
     from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
     from OCP.BRepPrimAPI import BRepPrimAPI_MakeHalfSpace
+    from OCP.TopoDS import TopoDS_Shape
     from OCP.gp import gp_Dir, gp_Pln, gp_Pnt
 
     if not planes:
         return shape
+    limits = shape_bounds(shape)
+    if limits is not None:
+        low, high = limits
+        crossing_planes = []
+        for plane in planes:
+            normal, level = np.asarray(plane[:3]), plane[3]
+            # A strictly separated analytical bound makes the halfspace Boolean redundant.
+            if normal @ np.where(normal >= 0, low, high) > level + 1e-6:
+                return TopoDS_Shape()
+            if normal @ np.where(normal >= 0, high, low) >= level - 1e-6:
+                crossing_planes.append(plane)
+        planes = crossing_planes
     shape = closed_solid(shape)
     for x, y, z, level in planes:
         normal = np.asarray([x, y, z])
@@ -335,9 +375,48 @@ def apply_halfspaces(shape, planes):
     return shape
 
 
+def overlap_groups(shapes, right, back):
+    """Find sets of shapes that could hide one another in an orthographic projection."""
+    if len(shapes) < 8:
+        return [shapes]
+    axes = np.stack((right, np.cross(back, right)), axis=1)
+    bounds = []
+    for i, (_, shape) in enumerate(shapes):
+        limits = shape_bounds(shape)
+        if limits is None:
+            return [shapes]
+        low, high = limits
+        midpoint = ((low + high) * .5) @ axes
+        reach = ((high - low) * .5) @ np.abs(axes) + 1e-6
+        bounds.append((*(midpoint - reach), *(midpoint + reach), i))
+
+    parents = list(range(len(shapes)))
+
+    def root(index):
+        while parents[index] != index:
+            parents[index] = parents[parents[index]]
+            index = parents[index]
+        return index
+
+    active = []
+    for bound in sorted(bounds):
+        x0, y0, _, y1, i = bound
+        active = [other for other in active if other[2] >= x0]
+        for _, low, _, high, j in active:
+            if low <= y1 and high >= y0:
+                parents[root(j)] = root(i)
+        active.append(bound)
+
+    groups = {}
+    for i, shape in enumerate(shapes):
+        groups.setdefault(root(i), []).append(shape)
+    return groups.values()
+
+
 def visible_curves(shapes, right, back, planes, spatial=False):
     """Return projected visible hard edges and silhouettes of the original CAD surfaces."""
     from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
     from OCP.HLRAlgo import HLRAlgo_Projector
     from OCP.HLRBRep import HLRBRep_Algo, HLRBRep_HLRToShape, HLRBRep_TypeOfResultingEdge
     from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
@@ -345,34 +424,40 @@ def visible_curves(shapes, right, back, planes, spatial=False):
     from OCP.TopoDS import TopoDS
     from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
-    algorithm = HLRBRep_Algo()
     valid_shapes = []
-    # Hold independent copies so the HLR algorithm doesn't write to shared B-rep faces.
-    from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
     for index, shape in shapes:
-        shape = apply_halfspaces(BRepBuilderAPI_Copy(shape).Shape(), planes)
+        if planes:
+            shape = apply_halfspaces(BRepBuilderAPI_Copy(shape).Shape(), planes)
         if shape.IsNull() or not TopExp_Explorer(shape, TopAbs_FACE).More():
             continue
-        algorithm.Add(shape)
         valid_shapes.append((index, shape))
     if not valid_shapes:
         return {}
-    algorithm.Projector(HLRAlgo_Projector(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(*back), gp_Dir(*right))))
-    algorithm.Update()
-    algorithm.Hide()
-    projected = HLRBRep_HLRToShape(algorithm)
+    projector = HLRAlgo_Projector(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(*back), gp_Dir(*right)))
     curves = {}
-    for index, shape in valid_shapes:
-        result = []
-        for kind in (HLRBRep_TypeOfResultingEdge.HLRBRep_Sharp, HLRBRep_TypeOfResultingEdge.HLRBRep_OutLine):
-            edges = projected.CompoundOfEdges(shape, kind, True, spatial)
-            if edges.IsNull():
-                continue
-            explorer = TopExp_Explorer(edges, TopAbs_EDGE)
-            while explorer.More():
-                curve = BRepAdaptor_Curve(TopoDS.Edge_s(explorer.Current()))
-                result.extend(cubic_spans(curve, .00005))
-                explorer.Next()
-        paths = np.asarray(result).reshape(-1, 4, 3)
-        curves[index] = paths if spatial else paths[..., :2]
-    return curves
+    # Separated projected bounds cannot occlude one another. Each intersecting set still
+    # uses the exact CAD algorithm and the original surfaces, including partial overlaps.
+    for group in overlap_groups(valid_shapes, right, back):
+        algorithm = HLRBRep_Algo()
+        # HLR can modify its inputs. Copy just the active group when there was no section to clip.
+        drawing_group = group if planes else [(index, BRepBuilderAPI_Copy(shape).Shape()) for index, shape in group]
+        for _, shape in drawing_group:
+            algorithm.Add(shape)
+        algorithm.Projector(projector)
+        algorithm.Update()
+        algorithm.Hide()
+        projected = HLRBRep_HLRToShape(algorithm)
+        for index, shape in drawing_group:
+            result = []
+            for kind in (HLRBRep_TypeOfResultingEdge.HLRBRep_Sharp, HLRBRep_TypeOfResultingEdge.HLRBRep_OutLine):
+                edges = projected.CompoundOfEdges(shape, kind, True, spatial)
+                if edges.IsNull():
+                    continue
+                explorer = TopExp_Explorer(edges, TopAbs_EDGE)
+                while explorer.More():
+                    curve = BRepAdaptor_Curve(TopoDS.Edge_s(explorer.Current()))
+                    result.extend(cubic_spans(curve, .00005))
+                    explorer.Next()
+            paths = np.asarray(result).reshape(-1, 4, 3)
+            curves[index] = paths if spatial else paths[..., :2]
+    return {index: curves[index] for index, _ in valid_shapes}

@@ -179,8 +179,7 @@ def clip_model(model, volumes, mode, quality):
     for obj in model.objects:
         if obj.id in omit:
             continue
-        arrays = [a.reshape(-1, 3) for a in (obj.triangles, obj.lines) if len(a)]
-        limits = bounds(np.concatenate(arrays))
+        limits = obj.bounds
         relations = [volume_overlap(limits, kind, box) for kind, box in extents]
         if not any(intersects for intersects, _ in relations):
             if not keep_inside:
@@ -228,6 +227,5 @@ def clip_model(model, volumes, mode, quality):
     # Do not retain refinement or clipping caches on the short-lived variant.
     model_variant.__dict__.pop("refined", None)
     model_variant.__dict__.pop("cut_variant", None)
-    model_variant.__dict__.pop("_buffers", None)
     model.cut_variant = signature, (model_variant, warning)
     return model_variant, warning
