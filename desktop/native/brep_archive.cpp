@@ -160,7 +160,7 @@ py::object mesh_buffers(const py::bytes& archive) {
                     count += face.IsQuad() && valid(*mesh, face.vi[0], face.vi[2], face.vi[3]);
                 }
                 if (!count) continue;
-                if (count > std::numeric_limits<py::ssize_t>::max() - triangle_count)
+                if (count > (std::numeric_limits<py::ssize_t>::max)() - triangle_count)
                     throw std::overflow_error("The Rhino mesh has too many triangles.");
                 items.push_back({mesh, attributes, count});
                 triangle_count += count;
