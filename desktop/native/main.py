@@ -10,7 +10,7 @@ import sys
 from uuid import uuid4
 
 import numpy as np
-from PySide6.QtCore import QEvent, QSettings, QTimer, Qt, QUrl, Signal
+from PySide6.QtCore import QEvent, QRectF, QSettings, QTimer, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QKeySequence, QPainter, QPalette, QPen, QPixmap, QSurfaceFormat
 from PySide6.QtWidgets import (
     QApplication, QBoxLayout, QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
@@ -26,13 +26,14 @@ import exports
 from cut_guides import plane_wire, sheet_projector, volume_wire
 from drawing import (
     DEFAULT_WIDTHS, PAPER, SCALES, VIEWS, annotate, camera_for, cut_plane, floor_requests,
-    make_scene, perspective_for, plane_equation, request, sheet_for, title_for,
+    make_scene, perspective_for, plane_equation, plane_tilt, request, rotate_plane, sheet_for, title_for,
 )
 from feedback_dialog import FeedbackDialog
 from model import open_model, read_model
 from project import MODEL_EXTENSIONS
 from progress import DrawingProgress
 from settings_search import SettingsSearch
+from tiling import plan_tiles
 from updater import Updates
 from viewport import SheetViewport, Viewport
 from workspace_style import ColourSwatch, PenSample, WORKSPACE_STYLE, action_style, icon, theme
@@ -46,7 +47,9 @@ MODEL_FILTER = "3D models (*.3dm *.obj *.ifc *.gltf *.glb)"
 PROJECT_FILTER = "Drawing Studio projects (*.fixboi)"
 PAPER_LABELS = {"letter": "Letter · 8.5 × 11 in", "tabloid": "Tabloid · 11 × 17 in",
                 **{key: f"{key.upper()} · {width} × {height} mm"
-                   for key, (width, height) in PAPER.items() if key.startswith("a")}}
+                   for key, (width, height) in PAPER.items() if key in ("a0", "a1", "a2", "a3", "a4")},
+                **{key: f"ARCH {key[5:].upper()} · {width / 25.4:g} × {height / 25.4:g} in"
+                   for key, (width, height) in PAPER.items() if key.startswith("arch-")}}
 
 
 def command_button(text, glyph=None, primary=False):
@@ -139,6 +142,30 @@ class SplashArt(QWidget):
             painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
             scaled = self.picture.scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatioByExpanding)
             painter.drawPixmap((self.width() - scaled.width()) // 2, (self.height() - scaled.height()) // 2, scaled)
+
+
+class TilePreview(QWidget):
+    def __init__(self, sheet):
+        super().__init__()
+        self.sheet = sheet
+        self.plan = None
+        self.setFixedSize(100, 74)
+
+    def set_plan(self, plan):
+        self.plan = plan
+        self.update()
+
+    def paintEvent(self, _event):
+        if not self.plan:
+            return
+        scale = min((self.width() - 4) / self.sheet.width, (self.height() - 4) / self.sheet.height)
+        with QPainter(self) as painter:
+            painter.translate((self.width() - self.sheet.width * scale) / 2,
+                              (self.height() - self.sheet.height * scale) / 2)
+            painter.setPen(QPen(QColor("#754398"), 1))
+            for tile in self.plan.tiles:
+                painter.setBrush(QColor("#d6bfe3" if tile.rotated else "#eee5f2"))
+                painter.drawRect(QRectF(tile.x * scale, tile.y * scale, tile.trim_width * scale, tile.trim_height * scale))
 
 
 class Window(QMainWindow):
@@ -366,6 +393,8 @@ class Window(QMainWindow):
         self.sheet_view.orbit.connect(self.toggle_sheet_orbit)
         self.sheet_view.moved.connect(self.move_sheet)
         self.sheet_view.handle_moved.connect(self.move_handle)
+        self.sheet_view.handle_preview.connect(self.preview_plane_handle)
+        self.sheet_view.handle_cancelled.connect(self.sync_guide)
         self.drawings.addWidget(self.viewport)
         self.drawings.addWidget(self.sheet_view)
         content.addWidget(self.drawings, 1)
@@ -575,7 +604,14 @@ class Window(QMainWindow):
         form.addRow("Orientation", self.axis)
         self.angle = numeric(0, 360, 5, 1)
         self.angle.valueChanged.connect(lambda value: self.plane_setting("angle", value))
-        form.addRow("Angle (°)", self.angle)
+        form.addRow("Direction (°)", self.angle)
+        self.tilt = numeric(-90, 90, 1, 1)
+        self.tilt.valueChanged.connect(lambda value: self.plane_setting("tilt", value))
+        form.addRow("Normal elevation (°)", self.tilt)
+        plane_help = text_label("Drag the arrow to move the plane. In Plan or Elevation, drag the ring to rotate. Hold Shift to snap by 15°.")
+        plane_help.setProperty("panelHint", True)
+        plane_help.setWordWrap(True)
+        form.addRow(plane_help)
         self.offset = numeric(-1000000, 1000000, .1)
         self.offset.valueChanged.connect(lambda value: self.plane_setting("offset", value))
         form.addRow("Offset (m)", self.offset)
@@ -700,8 +736,10 @@ class Window(QMainWindow):
              "Add or select a clipping volume to choose what to keep."),
             ("Clipping plane orientation", self.axis, "horizontal vertical section", self.volume_kind,
              "Add or select a plane to change its orientation."),
-            ("Clipping plane angle", self.angle, "rotate plane degrees", self.volume_kind,
-             "Select a vertical plane to change its angle."),
+            ("Clipping plane direction", self.angle, "rotate plane angle degrees", self.volume_kind,
+             "Select a plane with a visible direction in plan."),
+            ("Clipping plane normal elevation", self.tilt, "rotate tilt gumball", self.volume_kind,
+             "Add or select a clipping plane to change its tilt."),
             ("Clipping plane offset", self.offset, "move cut position", self.volume_kind,
              "Add or select a plane to set its offset."),
             ("Flip kept side", self.flip, "reverse clipping plane inside outside", self.volume_kind,
@@ -989,13 +1027,14 @@ class Window(QMainWindow):
             if plane:
                 select(self.axis, plane["axis"])
                 self.angle.setValue(plane["angle"])
+                self.tilt.setValue(plane_tilt(plane))
                 self.offset.setValue(plane["offset"])
                 extent = min(1_000_000, math.ceil(max(abs(plane["offset"]), np.max(np.abs(self.model.low)),
                                                       np.max(np.abs(self.model.high)), 1) + 2))
                 self.cut_slider.setRange(-extent * 1000, extent * 1000)
                 self.cut_slider.setValue(round(plane["offset"] * 1000))
                 self.flip.setChecked(bool(plane.get("flip")))
-            self.angle.setEnabled(bool(plane) and plane["axis"] == "vertical")
+            self.angle.setEnabled(bool(plane) and abs(plane_tilt(plane)) != 90)
             select(self.cut_treatment, settings.get("cutTreatment", "solid"))
             self.hatch_spacing.setValue(settings.get("hatchSpacing", 2))
             self.storey.setValue(settings.get("storey", self.model.storey))
@@ -1334,7 +1373,9 @@ class Window(QMainWindow):
     def plane_setting(self, key, value):
         if not self.syncing and self.project and (plane := cut_plane(self.project.settings)):
             plane[key] = value
-            if key in ("axis", "offset"):
+            if key == "axis":
+                plane.pop("tilt", None)
+            if key in ("axis", "offset", "tilt"):
                 self.sync_controls()
             else:
                 self.sync_guide()
@@ -1409,18 +1450,19 @@ class Window(QMainWindow):
         self.sync_guide()
         self.queue_sheet()
 
-    def sync_guide(self):
+    def sync_guide(self, preview=None, pivot=None):
         if not hasattr(self, "cut_tabs"):
             return
         self.sheet_view.guide = None
+        self.sheet_view.plane_rotation = None
         self.sheet_view.cut_outline = self.viewport.cut_outline = None
         if self.active_cut and self.project and self.tabs.currentWidget() is self.cut_tabs:
             is_plane = self.active_cut.startswith("plane:")
             if is_plane:
-                plane = cut_plane(self.project.settings)
+                plane = preview if preview is not None else cut_plane(self.project.settings)
                 equation = plane_equation(plane, self.project.settings.get("storey", self.model.storey))
                 normal = np.asarray(equation[:3])
-                center, paths = plane_wire(normal, equation[3], self.model)
+                center, paths = plane_wire(normal, equation[3], self.model, pivot)
                 axes = [(normal, "#593572")]
             else:
                 volume = self.selected_volume()
@@ -1433,8 +1475,11 @@ class Window(QMainWindow):
                 project = sheet_projector(self.current_frame, self.model)
                 self.sheet_view.cut_outline = [project(path) for path in paths], is_plane
                 origin = project(center)
-                self.sheet_view.guide = (origin, [((self.active_cut, i), (project(center + .01 * direction) - origin) * 100, color)
-                    for i, (direction, color) in enumerate(axes)])
+                directions = [((self.active_cut, i), (project(center + .01 * direction) - origin) * 100, color)
+                              for i, (direction, color) in enumerate(axes)]
+                self.sheet_view.guide = origin, directions
+                if is_plane and self.project.settings.get("view") in ("plan", "elevation") and np.linalg.norm(directions[0][1]) > .01:
+                    self.sheet_view.plane_rotation = self.active_cut, "rotate"
         self.sheet_view.update()
         self.viewport.update()
 
@@ -1450,13 +1495,28 @@ class Window(QMainWindow):
             self.cut_wires[object_id] = wire
         return self.cut_wires[object_id]
 
+    def plane_handle(self, plane, command, amount):
+        if command[1] != "rotate":
+            offset = plane["offset"] + (-amount if plane.get("flip") else amount)
+            return dict(plane, offset=0 if abs(offset) < .05 else offset), None
+        storey = self.project.settings.get("storey", self.model.storey)
+        equation = plane_equation(plane, storey)
+        normal = np.asarray(equation[:3])
+        midpoint = (self.model.low + self.model.high) / 2
+        pivot = midpoint + normal * (equation[3] - normal @ midpoint)
+        return rotate_plane(plane, self.current_frame["camera"], amount, pivot, storey), pivot
+
+    def preview_plane_handle(self, command, amount):
+        if command[0] == self.active_cut and (plane := cut_plane(self.project.settings)):
+            self.sync_guide(*self.plane_handle(plane, command, amount))
+
     def move_handle(self, command, amount):
         if command[0] != self.active_cut:
             return
         if self.active_cut.startswith("volume:") and (volume := self.selected_volume()):
             volume["center"][command[1]] += amount
         elif (plane := cut_plane(self.project.settings)):
-            plane["offset"] += -amount if plane.get("flip") else amount
+            plane.update(self.plane_handle(plane, command, amount)[0])
         self.sync_controls()
         self.queue_sheet()
 
@@ -1557,61 +1617,140 @@ class Window(QMainWindow):
         storey_height = self.project.settings.get("storey", self.model.storey)
         floors.setToolTip(f"Make a plan per {storey_height:g} m storey at a common scale.")
         options.addRow(floors)
-        supported = {}
-        for ppi in (72, 150, 300, 600):
-            width, height = exports.psd_size(sheet, ppi)
-            if width * height <= exports.PSD_MAX_PIXELS:
-                supported[ppi] = f"{ppi} ppi · {width:,} × {height:,} px"
-        resolution = combo(supported)
-        if supported:
-            select(resolution, max(ppi for ppi in supported if ppi <= 300))
+        resolution = combo({})
         options.addRow("Resolution", resolution)
         psd_notice = text_label("Use a smaller sheet for PSD, or choose PDF or SVG for this paper size.")
         psd_notice.setWordWrap(True)
         psd_notice.setProperty("panelHint", True)
         options.addRow(psd_notice)
+        tile_enabled = QCheckBox("Tile across smaller sheets")
+        options.addRow(tile_enabled)
+        tile_panel = QWidget()
+        tile_fields = QFormLayout(tile_panel)
+        tile_fields.setContentsMargins(0, 0, 0, 0)
+        tile_fields.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        sizes, size_labels = dict(PAPER), dict(PAPER_LABELS)
+        for preset in self.project.manifest["drawings"].get("papers", []):
+            sizes[preset["id"]] = sorted([preset["width"] * 25.4, preset["height"] * 25.4])
+            size_labels[preset["id"]] = preset["name"]
+        tile_paper = combo(size_labels)
+        tile_layout = combo({"auto": "Fewest sheets", "portrait": "Portrait grid", "landscape": "Landscape grid"})
+        tile_margin, tile_overlap = numeric(0, 25, .5, 1), numeric(0, 50, .5, 1)
+        tile_marks = combo({"edge": "Edge ticks", "full": "Light lines across the page", "none": "None"})
+        for label, control in (("Tile paper", tile_paper), ("Layout", tile_layout), ("Printer margin (mm)", tile_margin),
+                               ("Overlap (mm)", tile_overlap), ("Trim marks", tile_marks)):
+            tile_fields.addRow(label, control)
+        tile_preview = TilePreview(sheet)
+        tile_summary = text_label("")
+        tile_summary.setWordWrap(True)
+        tile_summary.setProperty("panelHint", True)
+        preview = QHBoxLayout()
+        preview.addWidget(tile_preview)
+        preview.addWidget(tile_summary, 1)
+        tile_fields.addRow(preview)
+        options.addRow(tile_panel)
+
+        saved = (self.project.working.get("export") or {}).get("tile") or {}
+        tile_enabled.setChecked(saved.get("enabled") is True)
+        select(tile_paper, saved.get("paper") if saved.get("paper") in sizes else "tabloid")
+        select(tile_layout, saved.get("layout", "auto"))
+        select(tile_marks, saved.get("marks", "edge"))
+        for control, key, default in ((tile_margin, "margin", 6.4), (tile_overlap, "overlap", 12.7)):
+            value = saved.get(key)
+            control.setValue(value if isinstance(value, (int, float)) and math.isfinite(value) and
+                             control.minimum() <= value <= control.maximum() else default)
+
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         save = action_style(buttons.button(QDialogButtonBox.StandardButton.Ok))
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
         fields.addRow(buttons)
 
-        def show_output(index):
-            kind = formats.tabData(index)
+        plan = None
+        def show_output():
+            nonlocal plan
+            kind = formats.tabData(formats.currentIndex())
+            page_output = kind in ("pdf", "print")
+            tiled = tile_enabled.isChecked()
+            plan, problem = None, ""
+            options.setRowVisible(tile_panel, tiled)
+            if tiled:
+                try:
+                    plan = plan_tiles(sheet.width, sheet.height, *sizes[tile_paper.currentData()],
+                                      tile_layout.currentData(), tile_margin.value(), tile_overlap.value())
+                    floor_count = min(60, max(1, math.ceil((self.model.high[1] - self.model.low[1]) / storey_height)))
+                    total = len(plan.tiles) * (floor_count if page_output and floors.isChecked() else 1)
+                    direction = "landscape" if plan.width > plan.height else "portrait"
+                    rotation = " · some tiles rotated" if plan.mixed else ""
+                    tile_summary.setText(f"{total} {'page' if total == 1 else 'pages'} · {direction} output{rotation}. Print at 100%.")
+                except ValueError as error:
+                    problem = str(error)
+                    tile_summary.setText(problem)
+                tile_preview.set_plan(plan)
+
+            previous_ppi = resolution.currentData() or 300
+            resolution.clear()
+            size = plan or sheet
+            supported = []
+            for ppi in (72, 150, 300, 600):
+                width, height = exports.psd_size(size, ppi)
+                if width * height <= exports.PSD_MAX_PIXELS:
+                    supported.append(ppi)
+                    resolution.addItem(f"{ppi} ppi · {width:,} × {height:,} px", ppi)
+            if supported:
+                select(resolution, max((ppi for ppi in supported if ppi <= previous_ppi), default=supported[0]))
             for field in (paper, annotations):
                 options.setRowVisible(field, kind != "print")
-            options.setRowVisible(floors, kind in ("pdf", "print"))
+            options.setRowVisible(floors, page_output)
             options.setRowVisible(resolution, kind == "psd" and bool(supported))
             options.setRowVisible(psd_notice, kind == "psd" and not supported)
-            save.setEnabled(kind != "psd" or bool(supported))
-            save.setText("Choose printer…" if kind == "print" else f"Save {kind.upper()}…")
+            save.setEnabled(not problem and (kind != "psd" or bool(supported)))
+            tiled_labels = {"print": "Print tiles…", "pdf": "Save tiled PDF…", "svg": "Save SVG tiles (.zip)…",
+                            "psd": "Save PSD tiles (.zip)…"}
+            save.setText(tiled_labels[kind] if tiled else "Choose printer…" if kind == "print" else f"Save {kind.upper()}…")
 
         formats.currentChanged.connect(show_output)
+        for control in (tile_paper, tile_layout, tile_marks):
+            control.currentIndexChanged.connect(show_output)
+        for control in (tile_margin, tile_overlap):
+            control.valueChanged.connect(show_output)
+        for control in (tile_enabled, floors):
+            control.toggled.connect(show_output)
         if initial:
             for index in range(formats.count()):
                 if formats.tabData(index) == initial:
                     formats.setCurrentIndex(index)
                     break
-        show_output(formats.currentIndex())
+        show_output()
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         kind, model = formats.tabData(formats.currentIndex()), self.model
+        tile_preferences = {"enabled": tile_enabled.isChecked(), "paper": tile_paper.currentData(),
+                            "layout": tile_layout.currentData(), "margin": tile_margin.value(),
+                            "overlap": tile_overlap.value(), "marks": tile_marks.currentData()}
+        self.project.working.setdefault("export", {})["tile"] = tile_preferences
         path = None
         if kind != "print":
-            name = f"{self.project.name}-{self.project.settings.get('view', 'axo')}-1-{self.current_sheet.denominator}.{kind}"
-            path, _ = QFileDialog.getSaveFileName(self, "Export drawing", name, f"{kind.upper()} (*.{kind})")
+            ext = "zip" if plan and kind in ("svg", "psd") else kind
+            labels = f"-{kind}-tiles" if ext == "zip" else "-tiled" if plan else ""
+            name = f"{self.project.name}-{self.project.settings.get('view', 'axo')}-1-{sheet.denominator}{labels}.{ext}"
+            path, _ = QFileDialog.getSaveFileName(self, "Export drawing", name, f"{ext.upper()} (*.{ext})")
             if not path:
                 return
-            if not path.lower().endswith("." + kind):
-                path += "." + kind
+            if not path.lower().endswith("." + ext):
+                path += "." + ext
 
         def output(sheets):
             try:
                 options = {"paper": paper.isChecked(), "annotations": annotations.isChecked()}
+                count = len(sheets) * len(plan.tiles) if plan else len(sheets)
+                pages = exports.tiled_sheets(sheets, plan, tile_preferences["marks"]) if plan else sheets
                 if kind == "print":
-                    exports.printer(self, sheets)
+                    exports.printer(self, pages)
                 elif kind == "pdf":
-                    exports.pdf(path, sheets, **options)
+                    exports.pdf(path, pages, **options)
+                elif plan:
+                    exports.tile_archive(path, pages, kind, count, resolution.currentData(), **options)
                 elif kind == "svg":
                     exports.svg(path, sheets[0], **options)
                 else:

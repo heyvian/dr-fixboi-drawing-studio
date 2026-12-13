@@ -9,7 +9,7 @@
     .replaceAll('storey', 'story').replace(/[^a-z0-9]+/g, ' ').trim();
   // Supply domain terms and a useful destination when a setting needs a prerequisite.
   const labels = {
-    drawingPaper: ['Paper size', 'sheet format letter tabloid A4 A3 A2 A1 A0 custom'],
+    drawingPaper: ['Paper size', 'sheet format letter tabloid A4 A3 A2 A1 A0 ARCH A B C D E E1 E2 E3 custom'],
     drawingPaperColor: ['Paper colour', 'background'],
     drawingTitle: ['Sheet title', 'title block'],
     drawingViewTitle: ['View title', 'drawing name label title block'],
@@ -27,6 +27,7 @@
     addDrawingPlane: ['Add clipping plane', 'plan section horizontal vertical cut'],
     drawingPlaneAxis: ['Clipping plane orientation', 'horizontal vertical section', 'addDrawingPlane', 'Add or select a clipping plane to edit its orientation.'],
     drawingPlaneOffset: ['Clipping plane offset', 'move cut position', 'addDrawingPlane', 'Add or select a clipping plane to set its offset.'],
+    drawingPlaneTilt: ['Clipping plane normal elevation', 'rotate tilt gumball', 'addDrawingPlane', 'Add or select a clipping plane to change its tilt.'],
     drawingSectionProjection: ['Section projection', 'perspective orthographic', 'alignDrawingPlane', 'Align the view to a plane to set the section projection.'],
     drawingSectionLensNumber: ['Perspective lens', 'focal length mm', 'drawingSectionProjection', 'Choose Section perspective to adjust the lens.'],
     drawingCutTreatment: ['Cut fill and hatch', 'cut solids poche treatment pattern crosshatch diagonal solid', 'drawingVolumeKind', 'Add a cut to choose how to fill or hatch exposed faces.'],

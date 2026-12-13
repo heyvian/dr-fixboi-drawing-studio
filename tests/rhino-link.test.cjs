@@ -27,7 +27,7 @@ async function browserSnapshot(page, bytes, lastModified) {
 }
 
 async function dragLine(page, guide, dx, dy) {
-  const grip = await guide.locator('circle').boundingBox();
+  const grip = await guide.locator('.plane-guide-grip').boundingBox();
   assert(grip, 'Plane guide has a visible handle');
   const x = grip.x + grip.width / 2, y = grip.y + grip.height / 2;
   await page.mouse.move(x, y);

@@ -87,7 +87,7 @@
         <span class="registration-mark" aria-hidden="true"></span>
         <div>
           <h1 aria-label="Dr. FixBoi®’s Drawing Studio">Dr. FixBoi<sup>®</sup>’s</h1>
-          <p class="sub">Drawing studio <span class="app-version" id="appVersion">V3.2.3</span></p>
+          <p class="sub">Drawing studio <span class="app-version" id="appVersion">V3.3.0</span></p>
         </div>
       </div>
     </header>
@@ -344,6 +344,16 @@
                   <option value="a2">A2 · 420 × 594 mm</option>
                   <option value="a1">A1 · 594 × 841 mm</option>
                   <option value="a0">A0 · 841 × 1189 mm</option>
+                  <optgroup label="Architectural">
+                    <option value="arch-a">ARCH A · 9 × 12 in</option>
+                    <option value="arch-b">ARCH B · 12 × 18 in</option>
+                    <option value="arch-c">ARCH C · 18 × 24 in</option>
+                    <option value="arch-d">ARCH D · 24 × 36 in</option>
+                    <option value="arch-e">ARCH E · 36 × 48 in</option>
+                    <option value="arch-e1">ARCH E1 · 30 × 42 in</option>
+                    <option value="arch-e2">ARCH E2 · 26 × 38 in</option>
+                    <option value="arch-e3">ARCH E3 · 27 × 39 in</option>
+                  </optgroup>
                   <optgroup id="customPaperChoices" label="Saved custom sizes" hidden></optgroup>
                   <option value="custom">Custom size…</option>
                 </select>
@@ -520,7 +530,7 @@
               <p class="hint" id="drawingNoPlanes">Add a plane to cut the model and make a plan or section.</p>
               <button type="button" id="addDrawingPlane">Add plane</button>
               <div id="drawingPlanes" class="drawing-plane-list" hidden></div>
-              <p class="hint" id="drawingPlaneGuideHelp" hidden>Drag the arrow or a cut line to move its plane.</p>
+              <p class="hint" id="drawingPlaneGuideHelp" hidden>Drag the arrow or cut line to move the plane. In Plan or Elevation, drag the ring to rotate. Hold Shift to snap by 15°.</p>
               <div id="drawingPlaneFields" class="drawing-plane-fields" hidden>
                 <label class="drawing-view-field"
                   >Orientation
@@ -530,8 +540,11 @@
                   </select>
                 </label>
                 <label id="drawingAngleField" class="drawing-offset" hidden
-                  >Angle (°)
+                  >Direction (°)
                   <input type="number" id="drawingPlaneAngle" min="0" max="360" step="1" />
+                </label>
+                <label class="drawing-offset">Normal elevation (°)
+                  <input type="number" id="drawingPlaneTilt" min="-90" max="90" step="1" />
                 </label>
                 <label class="drawing-view-field" id="drawingFloorField" hidden
                   >Horizontal datum
@@ -714,6 +727,20 @@
               <label class="check"><input type="radio" id="exportPrintFloors" name="printScope" /> <span id="exportFloorCount">One sheet per floor</span></label>
             </fieldset>
             <p class="hint" id="exportFloorScale" hidden></p>
+            <fieldset class="export-options export-tiles" id="exportTileOptions">
+              <legend>Tiling</legend>
+              <label class="check"><input id="exportTiles" type="checkbox" /> Tile across smaller sheets</label>
+              <div id="exportTileControls" hidden>
+                <div class="tile-fields">
+                  <label>Tile paper <select id="exportTilePaper"></select></label>
+                  <label>Layout <select id="exportTileLayout"><option value="auto">Fewest sheets</option><option value="portrait">Portrait grid</option><option value="landscape">Landscape grid</option></select></label>
+                  <label>Printer margin (mm) <input id="exportTileMargin" type="number" min="0" max="25" step="0.1" value="6.4" required /></label>
+                  <label>Overlap (mm) <input id="exportTileOverlap" type="number" min="0" max="50" step="0.1" value="12.7" required /></label>
+                  <label>Trim marks <select id="exportTileMarks"><option value="edge">Edge ticks</option><option value="full">Light lines across the page</option><option value="none">None</option></select></label>
+                </div>
+                <div class="tile-preview"><svg id="exportTilePreview" aria-hidden="true"></svg><p class="hint" id="exportTileSummary" aria-live="polite"></p></div>
+              </div>
+            </fieldset>
           </section>
         </div>
         <footer class="export-footer">
@@ -874,6 +901,7 @@
     <script src="src/js/exchange-import.js"></script>
     <script src="src/js/rhino-link.js"></script>
     <script src="src/js/navigate.js"></script>
+    <script src="src/js/sheet-tiling.js"></script>
     <script src="src/js/drawing-export.js"></script>
     <script src="src/js/drawing-psd.js"></script>
     <script src="src/js/workspace.js"></script>

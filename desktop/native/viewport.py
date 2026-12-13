@@ -1,5 +1,5 @@
 """Native GPU viewport with persistent position, normal and colour buffers."""
-from math import cos, pi, sin
+from math import atan2, cos, pi, sin
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
@@ -298,6 +298,8 @@ class SheetViewport(QWidget):
     orbit = Signal()
     moved = Signal(float, float)
     handle_moved = Signal(object, float)
+    handle_preview = Signal(object, float)
+    handle_cancelled = Signal()
 
     def __init__(self):
         super().__init__()
@@ -309,6 +311,7 @@ class SheetViewport(QWidget):
         self.drag_delta = QPointF()
         self.pending_pan = QPointF()
         self.guide = None
+        self.plane_rotation = None
         self.cut_outline = None
         self.handle_hits = []
         self.drag_handle = None
@@ -369,6 +372,14 @@ class SheetViewport(QWidget):
                     painter.drawLine(centre, tip)
                     painter.drawEllipse(tip, 4, 4)
                     self.handle_hits.append((tip, command, direction, rate))
+                if self.plane_rotation is not None:
+                    painter.setPen(QPen(QColor("#754398"), 2))
+                    painter.setBrush(Qt.BrushStyle.NoBrush)
+                    painter.drawEllipse(centre, 26, 26)
+                    grip = centre + QPointF(18.4, -18.4)
+                    painter.setBrush(QColor("#e6fb57"))
+                    painter.drawEllipse(grip, 5, 5)
+                    self.handle_hits.append((grip, self.plane_rotation, centre, None))
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton and self.sheet:
@@ -378,19 +389,37 @@ class SheetViewport(QWidget):
                 self.mouse = point
 
     def mouseMoveEvent(self, event):
-        if self.mouse is not None and self.drag_handle is None:
-            self.drag_delta = event.position() - self.mouse
-            self.update()
+        if self.mouse is not None:
+            if self.drag_handle is None:
+                self.drag_delta = event.position() - self.mouse
+                self.update()
+            elif self.drag_handle[1][0].startswith("plane:"):
+                self.handle_preview.emit(self.drag_handle[1], self.handle_delta(event))
+
+    def handle_delta(self, event):
+        _, _, direction, rate = self.drag_handle
+        if rate is not None:
+            shift = event.position() - self.mouse
+            return float(np.dot(direction, [shift.x(), shift.y()]) / rate)
+        start, point = self.mouse - direction, event.position() - direction
+        amount = atan2(point.y(), point.x()) - atan2(start.y(), start.x())
+        if event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+            amount = round(amount / (pi / 12)) * pi / 12
+        return amount
 
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton and self.mouse is not None:
             movement = event.position() - self.mouse
+            amount = self.handle_delta(event) if self.drag_handle is not None else 0
             self.mouse = None
             self.drag_delta = QPointF()
             if self.drag_handle is not None:
-                _, command, direction, rate = self.drag_handle
+                _, command, _, _ = self.drag_handle
                 self.drag_handle = None
-                self.handle_moved.emit(command, float(np.dot(direction, [movement.x(), movement.y()]) / rate))
+                if amount:
+                    self.handle_moved.emit(command, amount)
+                else:
+                    self.handle_cancelled.emit()
             elif not movement.isNull():
                 self.moved.emit(movement.x() / self.factor, movement.y() / self.factor)
             self.update()
@@ -403,6 +432,10 @@ class SheetViewport(QWidget):
             self.orbit.emit()
 
     def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape and self.drag_handle is not None:
+            self.mouse = self.drag_handle = None
+            self.handle_cancelled.emit()
+            return
         delta = {Qt.Key.Key_Left: (-1, 0), Qt.Key.Key_Right: (1, 0),
                  Qt.Key.Key_Up: (0, -1), Qt.Key.Key_Down: (0, 1)}.get(event.key())
         if delta and self.sheet:

@@ -171,8 +171,12 @@
 .plane-guide-hit { stroke: transparent; stroke-width: 20; }
 .plane-guide-grip { fill: #f8f3ed; stroke: #53326f; stroke-width: 2; }
 #drawingPlaneGuides .selected .plane-guide-line,
-#drawingPlaneGuides [data-plane-guide]:focus .plane-guide-line { stroke: #53326f; stroke-width: 2; }
-#drawingPlaneGuides [data-plane-guide]:focus .plane-guide-grip { fill: #e6fb57; }
+#drawingPlaneGuides [data-plane-move]:focus .plane-guide-line { stroke: #53326f; stroke-width: 2; }
+#drawingPlaneGuides [data-plane-move]:focus .plane-guide-grip { fill: #e6fb57; }
+.plane-rotate-ring { fill: none; stroke: #754398; stroke-width: 2; pointer-events: stroke; }
+.plane-rotate-grip { fill: #e6fb57; stroke: #53326f; stroke-width: 1.5; }
+[data-plane-rotate] { cursor: grab; outline: none; }
+[data-plane-rotate]:focus .plane-rotate-ring, [data-plane-rotate]:hover .plane-rotate-ring { stroke-width: 4; }
 .clipping-objects:not([hidden]) { display: grid; gap: 8px; }
 section.clipping-objects { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .clipping-objects .drawing-plane-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
@@ -196,4 +200,4 @@ section.clipping-objects { padding-bottom: 12px; border-bottom: 1px solid var(--
 .clipping-arrow-shape { stroke: var(--guide-arrow); stroke-width: 2.5; }
 .clipping-arrow-hit { fill: transparent; }
 .clipping-guide-arrow:is(:hover, :focus) .clipping-arrow-halo,
-[data-plane-guide]:focus .clipping-arrow-halo { stroke: #e6fb57; stroke-width: 7; }
+[data-plane-move]:focus .clipping-arrow-halo { stroke: #e6fb57; stroke-width: 7; }

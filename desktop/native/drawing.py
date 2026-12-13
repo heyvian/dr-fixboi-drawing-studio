@@ -3,7 +3,7 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from copy import copy
 from dataclasses import dataclass, field, replace
-from math import ceil, cos, floor, log10, pi, radians, sin
+from math import atan2, ceil, cos, degrees, floor, hypot, log10, pi, radians, sin
 import re
 
 import numpy as np
@@ -14,7 +14,11 @@ from _drawing_engine import Scene
 
 PAPER = {
     "letter": (215.9, 279.4), "tabloid": (279.4, 431.8),
-    "a4": (210, 297), "a3": (297, 420), "a2": (420, 594), "a1": (594, 841), "a0": (841, 1189)
+    "a4": (210, 297), "a3": (297, 420), "a2": (420, 594), "a1": (594, 841), "a0": (841, 1189),
+    **{f"arch-{name.lower()}": (width * 25.4, height * 25.4) for name, width, height in (
+        ("A", 9, 12), ("B", 12, 18), ("C", 18, 24), ("D", 24, 36), ("E", 36, 48),
+        ("E1", 30, 42), ("E2", 26, 38), ("E3", 27, 39),
+    )}
 }
 SCALES = ("auto", "1", "2", "4", "5", "10", "20", "25", "50", "100", "200", "250",
           "500", "1000", "2000", "2500", "5000")
@@ -71,9 +75,9 @@ def camera_for(working):
         return base
     if view == "aligned" and (plane := cut_plane(settings)):
         flip = -1 if plane.get("flip") else 1
-        if plane["axis"] == "horizontal":
-            return {"az": -pi / 2, "el": flip * pi / 2}
-        return {"az": radians(plane["angle"]) + (pi if flip < 0 else 0), "el": 0}
+        tilt = plane_tilt(plane)
+        az = -pi / 2 if abs(tilt) == 90 else radians(plane["angle"]) + (pi if flip < 0 else 0)
+        return {"az": az, "el": radians(tilt) * flip}
     heading = settings.get("viewHeadings", {}).get(view)
     locked = base if settings.get("orbitLocked") else {}
     if view == "plan":
@@ -93,14 +97,36 @@ def camera_axes(camera):
     return right, np.cross(back, right), back
 
 
+def plane_tilt(plane):
+    value = plane.get("tilt")
+    return float(np.clip(value, -90, 90)) if isinstance(value, (int, float)) and np.isfinite(value) else 90 if plane["axis"] == "horizontal" else 0
+
+
+def plane_datum(plane, storey):
+    return (plane.get("floor") or 0) * storey if plane["axis"] == "horizontal" else 0
+
+
 def plane_equation(plane, storey):
     sign = -1 if plane.get("flip") else 1
-    offset = plane["offset"]
-    if plane["axis"] == "horizontal":
-        offset += (plane.get("floor") or 0) * storey
-        return [0, sign, 0, offset * sign]
-    angle = radians(plane["angle"])
-    return [cos(angle) * sign, 0, sin(angle) * sign, offset * sign]
+    tilt = plane_tilt(plane)
+    if abs(tilt) == 90:
+        normal = [0, 1 if tilt > 0 else -1, 0]
+    else:
+        angle, elevation = radians(plane["angle"]), radians(tilt)
+        normal = [cos(angle) * cos(elevation), sin(elevation), sin(angle) * cos(elevation)]
+    return [*(value * sign for value in normal), (plane["offset"] + plane_datum(plane, storey) * normal[1]) * sign]
+
+
+def rotate_plane(plane, camera, delta, pivot, storey):
+    normal = np.asarray(plane_equation({**plane, "flip": False}, storey)[:3])
+    right, up, back = camera_axes(camera)
+    x, y, z = normal @ right, normal @ up, normal @ back
+    c, s = cos(delta), sin(delta)
+    direction = right * (x * c + y * s) + up * (y * c - x * s) + back * z
+    direction /= np.linalg.norm(direction)
+    nx, ny, nz = direction
+    return dict(plane, angle=degrees(atan2(nz, nx)) % 360, tilt=degrees(atan2(ny, hypot(nx, nz))),
+                offset=float(direction @ pivot - plane_datum(plane, storey) * ny))
 
 
 def paper_for(manifest, settings):
@@ -157,7 +183,7 @@ def request(model, scene, manifest, working, *, floor_height=None, denominator=N
     storey = settings.get("storey", model.storey)
     planes = [plane_equation(p, storey) for p in settings["planes"]]
     if floor_height is not None:
-        planes = [p for p in planes if p[1] == 0] + [[0, 1, 0, floor_height]]
+        planes = [equation for plane, equation in zip(settings["planes"], planes) if plane["axis"] == "vertical"] + [[0, 1, 0, floor_height]]
         camera = {"az": camera["az"], "el": pi / 2}
     perspective = [0, 0, .5, .5, 0, 0, -float("inf")]
     camera_fallback = False
@@ -394,6 +420,9 @@ class Sheet:
     def drawing_rect(self):
         return QRectF(8, 8, self.width - 16, self.height - 24)
 
+    def layer_clip(self, name):
+        return None if name == "Title and scale" else self.drawing_rect
+
     def paint(self, painter, *, layers=None, paper=True, annotations=True, artwork_offset=None):
         if paper:
             painter.fillRect(QRectF(0, 0, self.width, self.height), self.paper)
@@ -401,8 +430,10 @@ class Sheet:
             if (layers is not None and name not in layers) or (not annotations and name == "Title and scale"):
                 continue
             painter.save()
+            clip = self.layer_clip(name)
+            if clip is not None:
+                painter.setClipRect(clip, Qt.ClipOperation.IntersectClip)
             if name != "Title and scale":
-                painter.setClipRect(self.drawing_rect)
                 if artwork_offset is not None:
                     painter.translate(artwork_offset)
             for mark in marks:

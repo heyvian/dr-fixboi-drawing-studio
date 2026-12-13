@@ -786,6 +786,12 @@ main:has(.drop-zone:not([hidden])) .drawing-workspace { visibility: hidden; }
   font: inherit;
 }
 #psdDimensions { font-variant-numeric: tabular-nums; color: var(--muted); }
+.export-tiles { border-top: 1px solid var(--control-border); }
+.tile-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.tile-fields label { display: grid; gap: 3px; min-width: 0; }
+.tile-fields input { width: 100%; min-width: 0; box-sizing: border-box; }
+.tile-preview { display: flex; align-items: center; gap: 12px; margin-block-start: 10px; }
+.tile-preview svg { flex: 0 0 75px; width: 75px; height: 64px; color: var(--accent); }
 .illustrator-steps { padding: 8px 10px; border-inline-start: 3px solid var(--accent); background: #eee9ef; }
 .illustrator-steps ol { margin: 8px 0 0; padding-inline-start: 21px; }
 .illustrator-steps li + li { margin-block-start: 4px; }

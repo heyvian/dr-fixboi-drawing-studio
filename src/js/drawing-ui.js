@@ -33,7 +33,9 @@ const openDrawingWorkspace = (() => {
       a3: [297 / 25.4, 420 / 25.4],
       a2: [420 / 25.4, 594 / 25.4],
       a1: [594 / 25.4, 841 / 25.4],
-      a0: [841 / 25.4, 1189 / 25.4]
+      a0: [841 / 25.4, 1189 / 25.4],
+      'arch-a': [9, 12], 'arch-b': [12, 18], 'arch-c': [18, 24], 'arch-d': [24, 36],
+      'arch-e': [36, 48], 'arch-e1': [30, 42], 'arch-e2': [26, 38], 'arch-e3': [27, 39]
     },
     projectionNames = { axo: 'Axonometric', plan: 'Plan', elevation: 'Elevation', nav: 'Captured view', aligned: 'Cut' },
     viewNames = Object.keys(projectionNames);
@@ -221,8 +223,9 @@ const openDrawingWorkspace = (() => {
       return Number.isFinite(heading) ? [[view, mod(heading, 360)]] : [];
     }));
     const planes = saved.planes.filter((plane) => plane && Number.isFinite(plane.id) && Number.isFinite(plane.offset) &&
-      Number.isFinite(plane.angle) && ['horizontal', 'vertical'].includes(plane.axis)).map(({ id, offset, angle, axis, floor, flip }) =>
-      ({ id, offset, angle: mod(angle, 360), axis, floor: Number.isInteger(floor) ? clamp(floor, 0, 59) : null, flip: flip === true }));
+      Number.isFinite(plane.angle) && ['horizontal', 'vertical'].includes(plane.axis)).map(({ id, offset, angle, axis, floor, flip, tilt }) =>
+      ({ id, offset, angle: mod(angle, 360), axis, floor: Number.isInteger(floor) ? clamp(floor, 0, 59) : null,
+        flip: flip === true, ...(Number.isFinite(tilt) ? { tilt: clamp(tilt, -90, 90) } : {}) }));
     return {
       ...sectionPreferences(saved),
       ...sheetAnnotationPreferences(saved),
@@ -657,18 +660,20 @@ const openDrawingWorkspace = (() => {
       // Export is independent of local storage.
     }
   }
+  const planeTilt = (plane) => plane.tilt ?? (plane.axis === 'horizontal' ? 90 : 0);
   function normalFor(plane) {
-    if (plane.axis === 'horizontal') return [0, 1, 0];
-    const angle = (plane.angle * Math.PI) / 180;
-    return [Math.cos(angle), 0, Math.sin(angle)];
+    const tilt = planeTilt(plane);
+    if (Math.abs(tilt) === 90) return [0, Math.sign(tilt), 0];
+    const angle = plane.angle * Math.PI / 180, elevation = tilt * Math.PI / 180;
+    return [Math.cos(angle) * Math.cos(elevation), Math.sin(elevation), Math.sin(angle) * Math.cos(elevation)];
   }
   const floorDatum = (plane) =>
     plane.axis === 'horizontal' && plane.floor != null ? plane.floor * settings.storey : 0;
-  const planeHeight = (plane) => floorDatum(plane) + plane.offset;
+  const planeHeight = (plane) => floorDatum(plane) * normalFor(plane)[1] + plane.offset;
   const allPlans = () => settings.view === 'plan' && settings.planSheet === 'floors';
   function offsetLimits(plane, includeCurrent = true) {
     const reach = Math.ceil(sourceModel.reach + 2);
-    const [min, max] = plane.axis === 'horizontal'
+    const [min, max] = plane.axis === 'horizontal' && planeTilt(plane) === 90
       ? [
           Math.floor(Math.min(0, sourceModel.elevations[0])) - floorDatum(plane),
           Math.ceil(Math.max(0, sourceModel.elevations[1])) - floorDatum(plane)
@@ -690,8 +695,9 @@ const openDrawingWorkspace = (() => {
       return { az: azimuth ?? compassAzimuth(settings.elevation), el: 0 };
     const plane = currentPlane();
     if (settings.view === 'aligned' && plane) {
-      if (plane.axis === 'horizontal') return { az: -Math.PI / 2, el: (plane.flip ? -1 : 1) * Math.PI / 2 };
-      return { az: (plane.angle * Math.PI) / 180 + (plane.flip ? Math.PI : 0), el: 0 };
+      const el = planeTilt(plane) * Math.PI / 180 * (plane.flip ? -1 : 1);
+      const az = Math.abs(planeTilt(plane)) === 90 ? -Math.PI / 2 : (plane.angle * Math.PI) / 180 + (plane.flip ? Math.PI : 0);
+      return { az, el };
     }
     // Plan north is world +Z. Moving clockwise on the compass follows the plan axes.
     return { az: azimuth ?? compassAzimuth(settings.azimuth * 45), el: 0.57 };
@@ -1491,7 +1497,7 @@ const openDrawingWorkspace = (() => {
       input.value = plane.offset;
     }
     const elevation = $('drawingCutElevation');
-    elevation.hidden = plane.axis !== 'horizontal';
+    elevation.hidden = plane.axis !== 'horizontal' || planeTilt(plane) !== 90;
     elevation.value = `Cut elevation ${planeHeight(plane).toFixed(2)} m`;
   }
   function drawingClips(planes) {
@@ -1520,23 +1526,42 @@ const openDrawingWorkspace = (() => {
     }
   }
 
-  function planeGuideProjection(plane, frame, offset = plane.offset) {
+  function planeAnchor(plane) {
+    const [bottom, top] = sourceModel.elevations, datum = [0, (bottom + top) / 2, 0], normal = normalFor(plane);
+    const distance = planeHeight(plane) - dot(normal, datum);
+    return datum.map((value, axis) => value + normal[axis] * distance);
+  }
+
+  function rotateDrawingPlane(plane, basis, delta, pivot) {
+    const normal = normalFor(plane), { right, up, back } = basis;
+    const x = dot(normal, right), y = dot(normal, up), z = dot(normal, back);
+    const c = Math.cos(delta), s = Math.sin(delta);
+    const next = unit(right.map((axis, i) => axis * (x * c + y * s) + up[i] * (y * c - x * s) + back[i] * z));
+    const tilt = Math.atan2(next[1], Math.hypot(next[0], next[2])) * 180 / Math.PI;
+    const angle = mod(Math.atan2(next[2], next[0]) * 180 / Math.PI, 360);
+    return { ...plane, tilt, angle, offset: dot(next, pivot) - floorDatum(plane) * next[1] };
+  }
+
+  function planeGuideProjection(plane, frame, pivot = planeAnchor(plane)) {
     const normal = normalFor(plane), { basis, scale, originX, originY, margin, width, drawingHeight } = frame;
     const across = [dot(normal, basis.right), -dot(normal, basis.up)];
     const length = Math.hypot(...across);
     if (!(scale > 0)) return null;
-    const level = floorDatum(plane) + offset;
-    const selected = plane === currentPlane();
-    const [bottom, top] = sourceModel.elevations, datum = [0, (bottom + top) / 2, 0];
-    const anchor = normal.map((value, axis) => datum[axis] + value * (level - dot(normal, datum)));
+    const level = planeHeight(plane);
+    const selected = plane.id === currentPlane()?.id;
+    const [bottom, top] = sourceModel.elevations;
     const reach = sourceModel.reach * 1.07;
-    const side = (plane.axis === 'horizontal' ? [1, 0, 0] : [normal[2], 0, -normal[0]]).map((axis) => axis * reach);
-    const up = plane.axis === 'horizontal' ? [0, 0, reach] : [0, (top - bottom) * 0.55, 0];
+    const tangent = Math.hypot(normal[0], normal[2]) < 1e-7 ? [1, 0, 0] : unit([normal[2], 0, -normal[0]]);
+    const side = tangent.map((axis) => axis * reach);
+    const upAxis = [normal[1] * tangent[2], normal[2] * tangent[0] - normal[0] * tangent[2], -normal[1] * tangent[0]];
+    const extentUp = Math.abs(upAxis[1]) * (top - bottom) * .55 + Math.hypot(upAxis[0], upAxis[2]) * reach;
+    const up = upAxis.map((axis) => axis * extentUp);
     const outline = selected ? [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([s, t]) =>
-      projectCutGuide(frame, anchor.map((value, axis) => value + s * side[axis] + t * up[axis]))) : null;
+      projectCutGuide(frame, pivot.map((value, axis) => value + s * side[axis] + t * up[axis]))) : null;
     if (length <= 0.1 || frame.optics) return selected ? { outline } : null;
+    const rotation = selected && ['plan', 'elevation'].includes(settings.view) ? projectCutGuide(frame, pivot) : null;
     if (Math.abs(dot(normal, basis.back)) > 0.01) {
-      return selected ? { center: projectCutGuide(frame, anchor), across, outline } : null;
+      return selected ? { center: projectCutGuide(frame, pivot), across, outline, rotation } : null;
     }
     const distance = level * scale / length ** 2;
     const center = [originX + across[0] * distance, originY + across[1] * distance];
@@ -1549,10 +1574,10 @@ const openDrawingWorkspace = (() => {
       { x: 0, y: -1, z: 0, level: -margin },
       { x: 0, y: 1, z: 0, level: margin + drawingHeight }
     ]);
-    return edge ? { edge, center: drawingMix(...edge, 0.5).slice(0, 2), across, outline } : null;
+    return edge ? { edge, center: rotation ?? drawingMix(...edge, 0.5).slice(0, 2), across, outline, rotation } : null;
   }
 
-  function paintPlaneGuide(guide, { edge, center, across, outline }, offset) {
+  function paintPlaneGuide(guide, { edge, center, across, outline, rotation }, plane) {
     const surface = guide.querySelector('polygon');
     surface.setAttribute('points', outline?.map((point) => point.join(',')).join(' ') ?? '');
     for (const stroke of guide.querySelectorAll('line')) {
@@ -1564,6 +1589,8 @@ const openDrawingWorkspace = (() => {
     }
     const grip = guide.querySelector('circle');
     const arrow = guide.querySelector('.clipping-guide-arrow');
+    const ring = guide.querySelector('[data-plane-rotate]');
+    ring.setAttribute('display', 'none');
     grip.setAttribute('display', center ? 'inline' : 'none');
     if (!center) {
       arrow.setAttribute('display', 'none');
@@ -1574,7 +1601,13 @@ const openDrawingWorkspace = (() => {
     const matrix = sheet.getScreenCTM();
     const magnification = guide.classList.contains('selected') && matrix ? Math.hypot(matrix.a, matrix.b) : 0;
     paintClippingArrow(arrow, center, across, magnification);
-    guide.setAttribute('aria-valuenow', offset);
+    if (rotation && magnification) {
+      ring.setAttribute('display', 'inline');
+      ring.setAttribute('transform', `translate(${rotation.join(' ')}) scale(${1 / magnification})`);
+      ring.setAttribute('aria-valuenow', Math.round(plane.angle));
+      ring.setAttribute('aria-valuetext', `Direction ${plane.angle.toFixed(1)} degrees, normal elevation ${planeTilt(plane).toFixed(1)} degrees`);
+    }
+    guide.querySelector('[data-plane-move]').setAttribute('aria-valuenow', plane.offset);
   }
 
   function updatePlaneGuides() {
@@ -1589,8 +1622,15 @@ const openDrawingWorkspace = (() => {
       let guide = guides.get(plane.id);
       guides.delete(plane.id);
       if (!guide) {
-        guide = svgElement('g', { tabindex: 0, role: 'slider', 'data-plane-guide': plane.id });
-        guide.append(
+        guide = svgElement('g', { 'data-plane-guide': plane.id });
+        const move = svgElement('g', { tabindex: 0, role: 'slider', 'data-plane-move': '' });
+        const rotation = svgElement('g', { tabindex: 0, role: 'slider', 'aria-label': 'Rotate clipping plane',
+          'aria-valuemin': 0, 'aria-valuemax': 360, 'data-plane-rotate': '' });
+        const label = svgElement('title', {});
+        label.textContent = 'Drag to rotate the plane. Hold Shift to snap to 15°.';
+        rotation.append(label, svgElement('circle', { r: 26, class: 'plane-rotate-ring' }),
+          svgElement('circle', { cx: 18.4, cy: -18.4, r: 5, class: 'plane-rotate-grip' }));
+        move.append(
           svgElement('polygon', { class: 'plane-guide-surface', 'vector-effect': 'non-scaling-stroke',
             'clip-path': `url(#${clip.id})` }),
           svgElement('line', { class: 'plane-guide-line', 'vector-effect': 'non-scaling-stroke' }),
@@ -1598,15 +1638,17 @@ const openDrawingWorkspace = (() => {
           svgElement('circle', { r: 7, class: 'plane-guide-grip', 'vector-effect': 'non-scaling-stroke' }),
           clippingGuideArrow()
         );
+        guide.append(move, rotation);
         planeGuides.append(guide);
       }
       const [min, max] = offsetLimits(plane);
       guide.classList.toggle('selected', plane === currentPlane());
-      guide.setAttribute('aria-label', 'Move ' + plane.axis + ' clipping plane ' + (index + 1));
+      const move = guide.querySelector('[data-plane-move]');
+      move.setAttribute('aria-label', 'Move ' + plane.axis + ' clipping plane ' + (index + 1));
       guide.querySelector('title').textContent = 'Move clipping plane along its normal';
-      guide.setAttribute('aria-valuemin', min);
-      guide.setAttribute('aria-valuemax', max);
-      paintPlaneGuide(guide, projection, plane.offset);
+      move.setAttribute('aria-valuemin', min);
+      move.setAttribute('aria-valuemax', max);
+      paintPlaneGuide(guide, projection, plane);
       visible++;
       movable ||= Boolean(projection.across);
     }
@@ -1945,7 +1987,8 @@ const openDrawingWorkspace = (() => {
     planeList.hidden = settings.planes.length === 0;
     if (!plane) return;
     $('drawingPlaneAxis').value = plane.axis;
-    $('drawingAngleField').hidden = plane.axis !== 'vertical';
+    $('drawingAngleField').hidden = Math.abs(planeTilt(plane)) === 90;
+    $('drawingPlaneTilt').value = Math.round(planeTilt(plane) * 10) / 10;
     $('drawingFloorField').hidden = plane.axis !== 'horizontal';
     $('centerDrawingPlane').hidden = plane.axis !== 'vertical';
     $('drawingPlaneMove').setAttribute(
@@ -2151,6 +2194,7 @@ const openDrawingWorkspace = (() => {
     const plane = currentPlane();
     plane.axis = event.target.value;
     plane.floor = null;
+    delete plane.tilt;
     plane.offset = plane.axis === 'horizontal' ? 1.2 : 0;
     syncSettings();
     queueDrawing();
@@ -2171,6 +2215,12 @@ const openDrawingWorkspace = (() => {
       : currentPlane().angle;
     event.target.value = currentPlane().angle;
     syncCutStyle();
+    queueDrawing();
+  };
+  $('drawingPlaneTilt').onchange = (event) => {
+    const plane = currentPlane();
+    if (Number.isFinite(event.target.valueAsNumber)) plane.tilt = clamp(event.target.valueAsNumber, -90, 90);
+    syncSettings();
     queueDrawing();
   };
   function boundedPlaneOffset(plane, value) {
@@ -2244,49 +2294,79 @@ const openDrawingWorkspace = (() => {
     if (!projection?.across) return;
     event.preventDefault();
     event.stopPropagation();
-    guide.focus({ preventScroll: true });
+    const ring = event.target.closest('[data-plane-rotate]');
+    (ring ?? guide.querySelector('[data-plane-move]')).focus({ preventScroll: true });
     guide.setPointerCapture(event.pointerId);
     const transform = sheet.getScreenCTM();
     planeDrag = {
       id: event.pointerId, guide, plane, frame, start: sheetPoint(event), offset: plane.offset, initial: plane.offset,
-      across: projection.across, snap: 6 / (frame.scale * Math.hypot(transform.a, transform.b) * Math.hypot(...projection.across))
+      across: projection.across, snap: 6 / (frame.scale * Math.hypot(transform.a, transform.b) * Math.hypot(...projection.across)),
+      rotation: ring ? projection.rotation : null, pivot: ring ? planeAnchor(plane) : null
     };
     setDrawingOutputAvailable(false);
   });
   planeGuides.addEventListener('pointermove', (event) => {
     if (planeDrag?.id !== event.pointerId) return;
-    const { guide, start, plane, frame, initial, across, snap } = planeDrag;
+    const { guide, start, plane, frame, initial, across, snap, rotation, pivot } = planeDrag;
     const point = sheetPoint(event);
+    if (rotation) {
+      const direction = ({ x, y }) => Math.atan2(y - rotation[1], x - rotation[0]);
+      let delta = direction(point) - direction(start);
+      if (event.shiftKey) delta = Math.round(delta / (Math.PI / 12)) * Math.PI / 12;
+      const rotated = rotateDrawingPlane(plane, frame.basis, delta, pivot);
+      planeDrag.rotated = rotated;
+      const projection = planeGuideProjection(rotated, frame, pivot);
+      if (projection) paintPlaneGuide(guide, projection, rotated);
+      return;
+    }
     const shift = ((point.x - start.x) * across[0] + (point.y - start.y) * across[1]) /
       (frame.scale * (across[0] ** 2 + across[1] ** 2));
     const proposed = initial + shift;
     const [min, max] = offsetLimits(plane);
     planeDrag.offset = min <= 0 && max >= 0 && Math.abs(proposed) <= snap
       ? 0 : boundedPlaneOffset(plane, proposed);
-    const projection = planeGuideProjection(plane, frame, planeDrag.offset);
-    if (projection) paintPlaneGuide(guide, projection, planeDrag.offset);
+    const shifted = { ...plane, offset: planeDrag.offset };
+    const projection = planeGuideProjection(shifted, frame);
+    if (projection) paintPlaneGuide(guide, projection, shifted);
   });
   planeGuides.addEventListener('pointercancel', (event) => {
     if (planeDrag?.id === event.pointerId) planeDrag.cancelled = true;
   });
   planeGuides.addEventListener('lostpointercapture', (event) => {
     if (planeDrag?.id !== event.pointerId) return;
-    const { plane, frame, offset, cancelled } = planeDrag;
+    const { plane, frame, offset, cancelled, rotated } = planeDrag;
     planeDrag = null;
-    if (!cancelled && rendered === frame && settings.planes.includes(plane) && offset !== plane.offset) {
-      movePlane(offset, plane);
-    } else {
-      updatePlaneGuides();
-      if (loading.hidden && rendered) setDrawingOutputAvailable(rendered.populated, true);
+    if (!cancelled && rendered === frame && settings.planes.includes(plane)) {
+      if (rotated) {
+        Object.assign(plane, rotated);
+        syncSettings();
+        queueDrawing();
+        return;
+      }
+      if (offset !== plane.offset) {
+        movePlane(offset, plane);
+        return;
+      }
     }
+    updatePlaneGuides();
+    if (loading.hidden && rendered) setDrawingOutputAvailable(rendered.populated, true);
   });
   planeGuides.addEventListener('keydown', (event) => {
     const direction = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
     if (!direction && event.key !== 'Home') return;
-    const plane = settings.planes.find(({ id }) => id === Number(event.target.dataset.planeGuide));
+    const guide = event.target.closest('[data-plane-guide]');
+    const plane = settings.planes.find(({ id }) => id === Number(guide?.dataset.planeGuide));
     if (!plane) return;
     event.preventDefault();
     event.stopPropagation();
+    if (event.target.closest('[data-plane-rotate]')) {
+      if (direction) Object.assign(plane, rotateDrawingPlane(plane, rendered.basis,
+        direction * (event.shiftKey ? 15 : 1) * Math.PI / 180, planeAnchor(plane)));
+      else delete plane.tilt;
+      syncSettings();
+      queueDrawing();
+      return;
+    }
     movePlane(event.key === 'Home' ? 0 : plane.offset + direction * (event.shiftKey ? 1 : 0.1), plane);
   });
   sheet.addEventListener('keydown', (event) => {
@@ -2512,12 +2592,14 @@ const openDrawingWorkspace = (() => {
     getSheet() {
       const paper = paperDimensions(), preset = customPapers.get(settings.paper),
         label = preset?.name ?? paperPicker.selectedOptions[0].textContent.split(' · ')[0],
-        unit = preset?.unit ?? (settings.paper.startsWith('a') ? 'mm' : 'in'),
+        unit = preset?.unit ?? (/^a[0-4]$/.test(settings.paper) ? 'mm' : 'in'),
         factor = unit === 'mm' ? 25.4 : 1;
       const size = [paper.width, paper.height].map((side) =>
         (side * factor).toLocaleString(undefined, { maximumFractionDigits: 2 })).join(' × ');
       return { title: sheetTitle(), view: $('sheetViewContext').textContent, paper, paperLabel: `${label} · ${size} ${unit}`, scale: settings.scale };
     },
+    getPaperOptions: () => [...paperPicker.options].filter(({ value }) => Object.hasOwn(paperSizes, value))
+      .map(({ value, text }) => ({ value, text, size: paperSizes[value].map((side) => side * 25.4) })),
     artwork: vectorDrawingSheet,
     filename: drawingFilename,
     prepareFloors: prepareFloorPages,

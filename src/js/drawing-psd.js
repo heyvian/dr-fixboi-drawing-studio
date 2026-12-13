@@ -20,7 +20,7 @@ const drawingPsdTooLarge = 'This sheet is too large to export at this resolution
 function drawingPsdGroup(layer) {
   const name = layer.dataset.layer;
   if (name === 'Paper') return '';
-  if (name === 'Title and scale' || name === 'Floor labels') return 'Sheet annotations';
+  if (name === 'Title and scale' || name === 'Floor labels' || name === 'Tile assembly') return 'Sheet annotations';
   if (name === 'Colour fills' || name === 'Surface texture') return 'Surfaces';
   if (name.startsWith('Cut ') || name === 'Section cuts') return 'Sections';
   if (name.startsWith('Pen ') || name.startsWith('Rhino print width')) return 'Pen weights';
@@ -69,6 +69,7 @@ async function drawPsdLayer(vector, layer, context) {
   svg.setAttribute('height', layer.height);
   svg.setAttribute('viewBox', layer.viewBox);
   svg.setAttribute('preserveAspectRatio', 'none');
+  svg.append(...[...vector.children].filter((node) => node.localName === 'defs').map((node) => node.cloneNode(true)));
   svg.append(layer.layer.cloneNode(true));
   const xml = new XMLSerializer().serializeToString(svg);
   const url = URL.createObjectURL(new Blob([xml], { type: 'image/svg+xml' }));
@@ -83,13 +84,13 @@ async function drawPsdLayer(vector, layer, context) {
 }
 
 let psdTools;
-async function createDrawingPsd(vector, paper, ppi, signal, progress) {
+async function createDrawingPsd(vector, paper, ppi, signal, progress, { allowEmpty = false } = {}) {
   const [width, height] = drawingPsdSize(paper, ppi);
   if (!drawingPsdCanFit(width, height)) throw Error(drawingPsdTooLarge);
   const layers = drawingPsdLayers(vector, width, height);
   const pixels = layers.reduce((sum, layer) => sum + layer.width * layer.height, width * height);
   if (pixels > DRAWING_PSD_MAX_LAYER_PIXELS) throw Error(drawingPsdTooLarge);
-  if (!layers.length) throw Error('There are no visible layers to export with these settings.');
+  if (!layers.length && !allowEmpty) throw Error('There are no visible layers to export with these settings.');
 
   psdTools ??= loadDrawingExportScript('ag-psd.min.js', 'The Photoshop exporter could not be loaded.').catch((error) => {
     psdTools = null;
